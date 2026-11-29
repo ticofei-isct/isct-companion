@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.core.CampusMapCandidate
 import app.isctcompanion.core.CampusMapCard
@@ -40,6 +39,7 @@ import app.isctcompanion.core.CampusMapEntranceRow
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
+import app.isctcompanion.design.RowOrStack
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
@@ -172,41 +172,6 @@ private fun Actions(
             maxLines = Int.MAX_VALUE,
             icon = Icons.Rounded.Map,
         )
-    }
-}
-
-/** The buttons side by side when each fits at its own width; otherwise one
- * per line, each as wide as the card, as iOS's `ViewThatFits` picks between
- * its `HStack` and `VStack`. Compose has no fit-or-stack layout (`FlowRow`
- * leaves a wrapped button at its own width), so this measures them itself. */
-@Composable
-private fun RowOrStack(content: @Composable () -> Unit) {
-    val spacing = Theme.space4
-    Layout(content) { measurables, constraints ->
-        val gap = spacing.roundToPx()
-        val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
-        val natural = measurables.sumOf { it.maxIntrinsicWidth(constraints.maxHeight) }
-        if (natural + gaps <= constraints.maxWidth) {
-            val buttons = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-            val height = buttons.maxOfOrNull { it.height } ?: 0
-            layout(buttons.sumOf { it.width } + gaps, height) {
-                var x = 0
-                buttons.forEach {
-                    it.placeRelative(x, (height - it.height) / 2)
-                    x += it.width + gap
-                }
-            }
-        } else {
-            val width = constraints.maxWidth
-            val buttons = measurables.map { it.measure(constraints.copy(minWidth = width, minHeight = 0)) }
-            layout(width, buttons.sumOf { it.height } + gaps) {
-                var y = 0
-                buttons.forEach {
-                    it.placeRelative(0, y)
-                    y += it.height + gap
-                }
-            }
-        }
     }
 }
 
