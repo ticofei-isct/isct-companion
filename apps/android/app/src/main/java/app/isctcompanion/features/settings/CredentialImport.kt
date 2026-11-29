@@ -108,6 +108,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import app.isctcompanion.design.RowOrStack
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
@@ -285,10 +286,24 @@ fun OtpImportField(
             // the longer label into a taller segment than its neighbour.
             RowOrStack(Modifier.selectableGroup()) {
                 listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")).forEach { (value, title) ->
+                    val selected = path == value
+                    // The card is accent-soft once chosen, which is also
+                    // Material's selected-chip fill, and a selected chip
+                    // drops its border: fill the chosen one with the accent
+                    // and keep a border of the same width on both.
                     FilterChip(
-                        selected = path == value, onClick = { path = value },
+                        selected = selected, onClick = { path = value },
                         shape = RoundedCornerShape(Theme.radiusControl),
                         label = { Text(title) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            labelColor = Theme.colors.ink,
+                            selectedContainerColor = Theme.colors.accent,
+                            selectedLabelColor = Theme.colors.accentInk,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true, selected = selected,
+                            borderColor = Theme.colors.line, selectedBorderColor = Theme.colors.accent,
+                        ),
                     )
                 }
             }
