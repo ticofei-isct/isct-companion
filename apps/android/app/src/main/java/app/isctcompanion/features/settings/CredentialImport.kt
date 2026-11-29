@@ -109,6 +109,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import app.isctcompanion.design.RowOrStack
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
@@ -290,9 +291,12 @@ fun OtpImportField(
                     // The card is accent-soft once chosen, which is also
                     // Material's selected-chip fill, and a selected chip
                     // drops its border: fill the chosen one with the accent
-                    // and keep a border of the same width on both.
+                    // and keep a border of the same width on both. Each fills
+                    // its whole touch target, so the two read as one group,
+                    // taller than the scan and photo chips that follow them.
                     FilterChip(
                         selected = selected, onClick = { path = value },
+                        modifier = Modifier.height(LocalMinimumInteractiveComponentSize.current),
                         shape = RoundedCornerShape(Theme.radiusControl),
                         label = { Text(title) },
                         colors = FilterChipDefaults.filterChipColors(
