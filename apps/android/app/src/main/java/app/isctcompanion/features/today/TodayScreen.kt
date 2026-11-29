@@ -130,8 +130,6 @@ fun TodayScreen() {
     val navigator = LocalNavigator.current
     val now = rememberNow(30)
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
-    // Core's upcoming exams for the next two weeks.
-    val exams = model.upcomingExams
     TabPage(
         t("common.today"),
         actions = {
@@ -181,7 +179,7 @@ fun TodayScreen() {
                     }
                     val today = model.today
                     if (today != null) {
-                        TodayContent(today, now, exams)
+                        TodayContent(today, now)
                     } else if (!model.needsAccount) {
                         // Before Core's first answer: the shape of a class card and a list.
                         Skeleton(Modifier.fillMaxWidth().height(140.dp), RoundedCornerShape(Theme.radiusPanel))
@@ -206,11 +204,11 @@ private fun subtitle(today: TodayView?): String {
 }
 
 @Composable
-private fun TodayContent(today: TodayView, now: Instant, exams: List<ExamView>) {
+private fun TodayContent(today: TodayView, now: Instant) {
     when (today.phase) {
         TodayPhase.BEFORE_CLASSES, TodayPhase.BETWEEN_CLASSES -> {
             ClassStack(today.upcoming, now)
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
         }
         TodayPhase.IN_CLASS -> {
             today.hero?.let { CurrentClassHero(it, now) }
@@ -223,10 +221,10 @@ private fun TodayContent(today: TodayView, now: Instant, exams: List<ExamView>) 
         TodayPhase.AFTER_CLASSES -> {
             today.deadlineHero?.let { TonightHero(it, now) }
             ClassStack(today.upcoming, now)
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
         }
         TodayPhase.NO_CLASSES -> {
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
             ClassStack(today.upcoming, now)
             if (today.recent.isNotEmpty()) {
                 RecentLabel()
@@ -620,7 +618,7 @@ private fun UpcomingExams(exams: List<ExamView>) {
                 CourseSquare(exam.color)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                     Text(exam.title.ifEmpty { exam.code }, color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(examDetail(exam), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1)
+                    Text(examDetail(exam), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 if (id != null) RowChevron()
@@ -691,7 +689,7 @@ private fun RecentRow(
         CourseSquare(color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
             Text(title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1) }
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         tag()
         if (courseId != null) RowChevron()
