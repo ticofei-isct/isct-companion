@@ -52,6 +52,11 @@ export function tokyoDate(date: Date): string {
     .join("-");
 }
 
+/** `2026/11/29` from a civil date: how a stored date is shown (`formatJst`). */
+export function shownDate(civil: string): string {
+  return civil.replaceAll("-", "/");
+}
+
 /** Minutes since midnight in Japan time. */
 export function jstMinutes(date: Date): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -88,7 +93,9 @@ export function formatTimestamp(
   return formatJst(date, locale, { date: true, time: true }) || undefined;
 }
 
-/** Full dates use ISO 8601. Only the weekday name follows the UI language. */
+/** Full dates read `2026/11/29` in every language: ISO order with slashes, so
+ * a dash only ever joins a range. Only the weekday name follows the UI
+ * language. */
 export function formatJst(
   value: Date | string,
   locale: string,
@@ -101,7 +108,7 @@ export function formatJst(
         ? parseIsoTimestamp(`${value}T00:00:00+09:00`)
         : parseIsoTimestamp(value);
   if (!date || !Number.isFinite(date.getTime())) return "";
-  const day = showDate ? tokyoDate(date) : undefined;
+  const day = showDate ? shownDate(tokyoDate(date)) : undefined;
   const name = weekday
     ? new Intl.DateTimeFormat(intlLocale(locale), {
         weekday,

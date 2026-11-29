@@ -36,6 +36,13 @@ object Format {
 
     fun civil(date: LocalDate): String = date.toString()
 
+    /** A complete Tokyo date as it is shown, `2026/11/29`: slashes, so a dash
+     * only ever joins a range. Stored and compared dates stay ISO ([civil]). */
+    fun shownDate(date: LocalDate): String = shownDate(civil(date))
+
+    /** `2026/11/29` from a civil date, `2026/11` from a civil month. */
+    fun shownDate(civil: String): String = civil.replace('-', '/')
+
     /** RFC 3339 in Tokyo time, as Core expects `now`. */
     fun timestamp(instant: Instant): String =
         DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(instant.atZone(Tokyo).truncatedTo(ChronoUnit.SECONDS))
@@ -47,7 +54,7 @@ object Format {
     /** A complete Tokyo date followed by the localized weekday. */
     fun dayTitle(civil: String): String = civilDate(civil)?.let(::dayTitle).orEmpty()
 
-    private fun dayTitle(date: LocalDate): String = "${civil(date)} (${weekday(date)})"
+    private fun dayTitle(date: LocalDate): String = "${shownDate(date)} (${weekday(date)})"
 
     /** `3Q` from a term id such as `2026-3Q`. */
     fun quarter(term: String): String = term.split("-").lastOrNull() ?: term
@@ -58,7 +65,7 @@ object Format {
         return "%d:%02d".format(at.hour, at.minute)
     }
 
-    /** `今日 23:59`, `Tomorrow 23:59`, `2026-10-18 (Sun) 23:59` */
+    /** `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59` */
     fun due(raw: String?, now: Instant = Instant.now()): String {
         val due = date(raw) ?: return t("common.noDeadline")
         val day = tokyo(due).toLocalDate()

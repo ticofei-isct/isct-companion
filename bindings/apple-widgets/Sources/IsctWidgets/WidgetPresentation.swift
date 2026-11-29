@@ -294,7 +294,8 @@ private struct ContentView: View {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = entry.zone
-        formatter.dateFormat = date ? "yyyy-MM-dd HH:mm" : "HH:mm"
+        // Slashes: a dash only ever joins a range.
+        formatter.dateFormat = date ? "yyyy/MM/dd HH:mm" : "HH:mm"
         return formatter.string(from: at)
     }
 

@@ -122,5 +122,5 @@ struct TimetableHeader: View {
 
 func weekDateRange(from monday: Date) -> String {
     let friday = Calendar.tokyo.date(byAdding: .day, value: 4, to: monday) ?? monday
-    return "\(AppModel.civil(monday)) – \(AppModel.civil(friday))"
+    return "\(Format.shownDate(monday)) – \(Format.shownDate(friday))"
 }

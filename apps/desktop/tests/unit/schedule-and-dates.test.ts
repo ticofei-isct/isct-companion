@@ -103,7 +103,7 @@ describe("JST timestamp display", () => {
   it("uses the Tokyo calendar date across a year boundary in every app language", () => {
     for (const locale of ["en", "zh", "ja"]) {
       expect(formatTimestamp("2026-12-31T15:01:00Z", locale)).toBe(
-        "2027-01-01 00:01",
+        "2027/01/01 00:01",
       );
     }
     for (const invalid of [
@@ -192,16 +192,16 @@ describe("timetable axis placement", () => {
 });
 
 describe("subscription status day formatting", () => {
-  it("keeps civil dates and timestamps in year-month-day order while translating the weekday", () => {
+  it("shows civil dates and timestamps as year/month/day while translating the weekday", () => {
     for (const value of ["2026-10-06T12:00:00Z", "2026-10-06"]) {
-      expect(formatDay(value, "en"), value).toBe("2026-10-06");
-      expect(formatDay(value, "ja"), value).toBe("2026-10-06");
+      expect(formatDay(value, "en"), value).toBe("2026/10/06");
+      expect(formatDay(value, "ja"), value).toBe("2026/10/06");
     }
     expect(formatDay("2026-12-01", "en", { weekday: "short" })).toBe(
-      "2026-12-01 (Tue)",
+      "2026/12/01 (Tue)",
     );
     expect(formatDay("2026-12-01", "ja", { weekday: "short" })).toBe(
-      "2026-12-01 (火)",
+      "2026/12/01 (火)",
     );
     expect(formatDay("not-a-date", "en")).toBe("");
     expect(formatDay("10/06/2026", "en")).toBe("");

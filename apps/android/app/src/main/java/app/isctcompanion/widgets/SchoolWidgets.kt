@@ -252,7 +252,8 @@ private fun courseColor(value: String?): Color? =
     value?.removePrefix("#")?.toLongOrNull(16)?.let { Color((0xFF000000L or it).toInt()) }
 
 private fun formatted(at: Instant, zone: ZoneId, date: Boolean): String =
-    DateTimeFormatter.ofPattern(if (date) "uuuu-MM-dd HH:mm" else "HH:mm", Locale.ROOT).withZone(zone).format(at)
+    // Slashes: a dash only ever joins a range.
+    DateTimeFormatter.ofPattern(if (date) "uuuu/MM/dd HH:mm" else "HH:mm", Locale.ROOT).withZone(zone).format(at)
 
 private fun open(context: Context, uri: Uri): Action =
     actionStartActivity(Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java))

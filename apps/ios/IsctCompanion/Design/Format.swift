@@ -16,7 +16,19 @@ enum Format {
     }
 
     private static func dayTitle(_ date: Date) -> String {
-        "\(AppModel.civil(date)) (\(weekday(date)))"
+        "\(shownDate(date)) (\(weekday(date)))"
+    }
+
+    /// A complete Tokyo date as it is shown, `2026/11/29`: slashes, so a dash
+    /// only ever joins a range. Stored and compared dates stay ISO
+    /// (`AppModel.civil`).
+    static func shownDate(_ date: Date) -> String {
+        shownDate(AppModel.civil(date))
+    }
+
+    /// `2026/11/29` from a civil date, `2026/11` from a civil month.
+    static func shownDate(_ civil: String) -> String {
+        civil.replacingOccurrences(of: "-", with: "/")
     }
 
     /// Short weekday names from Sunday, as Core numbers days (`日`, `Sun`, `周日`).
@@ -60,7 +72,7 @@ enum Format {
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    /// `今日 23:59`, `Tomorrow 23:59`, `2026-10-18 (Sun) 23:59`
+    /// `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59`
     static func due(_ raw: String?, now: Date = AppClock.now) -> String {
         guard let due = date(raw) else { return t("common.noDeadline") }
         let calendar = Calendar.tokyo
