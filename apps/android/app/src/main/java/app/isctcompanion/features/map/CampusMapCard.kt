@@ -39,7 +39,6 @@ import app.isctcompanion.core.CampusMapEntranceRow
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
-import app.isctcompanion.design.RowOrStack
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
@@ -132,7 +131,8 @@ internal fun Notice(title: String, detail: String, actionLabel: String? = null, 
 }
 
 /** The building (on a room's card) and the maps app: the
- * card moves the map, and only this button leaves the app. */
+ * card moves the map, and only this button leaves the app. One button per
+ * line, each as wide as the card, whatever the labels' lengths. */
 @Composable
 private fun Actions(
     card: CampusMapCard,
@@ -141,7 +141,8 @@ private fun Actions(
     photos: FloorPhotoUploads?,
     takePhoto: () -> Unit,
 ) {
-    RowOrStack {
+    val wide = Modifier.fillMaxWidth()
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         // Each tap opens the camera; the label tells how the photos went.
         if (photos != null) {
             ActionButton(
@@ -151,6 +152,7 @@ private fun Actions(
                     else -> t("campusMap.photos.upload")
                 },
                 onClick = takePhoto,
+                modifier = wide,
                 level = ButtonLevel.Secondary,
                 maxLines = Int.MAX_VALUE,
                 icon = Icons.Rounded.PhotoCamera,
@@ -160,7 +162,7 @@ private fun Actions(
             ActionButton(
                 card.buildingName,
                 onClick = { select(building) },
-                modifier = Modifier.semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
+                modifier = wide.semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
                 level = ButtonLevel.Secondary,
                 maxLines = Int.MAX_VALUE,
             )
@@ -168,6 +170,7 @@ private fun Actions(
         ActionButton(
             t("campusMap.openInMaps"),
             onClick = openInMaps,
+            modifier = wide,
             level = ButtonLevel.Secondary,
             maxLines = Int.MAX_VALUE,
             icon = Icons.Rounded.Map,
