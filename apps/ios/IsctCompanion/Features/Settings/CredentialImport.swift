@@ -54,6 +54,26 @@ private struct TileLabel: LabelStyle {
     }
 }
 
+/// Where an imported OTP comes from, one choice per button: accent-soft
+/// while chosen, grey otherwise, its label wrapping rather than cut short.
+private struct SourceChoice: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Theme.space6)
+            .padding(.vertical, Theme.space3)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(selected ? Theme.accent : Theme.ink)
+            .background(selected ? Theme.accentSoft : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
 // MARK: OTP
 
 /// One of the two ways in, as a Form row that picks it: the title, what the
@@ -185,6 +205,17 @@ struct OtpImportField: View {
         }
     }
 
+    @ViewBuilder private var sources: some View {
+        source(.export, t("settings.credentialImport.sourceAuthenticator"))
+        source(.paste, t("settings.credentialImport.sourceTitechApp"))
+    }
+
+    private func source(_ value: Path, _ title: String) -> some View {
+        Button(title) { path = value }
+            .buttonStyle(SourceChoice(selected: path == value))
+            .accessibilityAddTraits(path == value ? .isSelected : [])
+    }
+
     private func readText(_ name: String) -> String {
         t("settings.credentialImport.readAccountReadyOnceConnected", ["account": name.isEmpty ? t("settings.credentialImport.otpSecret") : name])
     }
@@ -217,11 +248,15 @@ struct OtpImportField: View {
     @ViewBuilder
     private var importing: some View {
         presenters(
-            Picker(t("settings.credentialImport.source"), selection: $path) {
-                Text(t("settings.credentialImport.sourceAuthenticator")).tag(Path.export)
-                Text(t("settings.credentialImport.sourceTitechApp")).tag(Path.paste)
+            // Side by side while both labels fit whole, else one per line as
+            // wide as the row, like the map card's actions: a segmented
+            // picker cuts a label it cannot fit short.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.space4) { sources }
+                VStack(spacing: Theme.space4) { sources }
             }
-            .pickerStyle(.segmented)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(t("settings.credentialImport.source"))
         )
         switch path {
         case .export:

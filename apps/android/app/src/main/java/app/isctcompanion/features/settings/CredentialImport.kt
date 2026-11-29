@@ -106,6 +106,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChip
+import app.isctcompanion.design.RowOrStack
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
 import app.isctcompanion.design.ActionButton
@@ -277,7 +280,18 @@ fun OtpImportField(
             }, level = ButtonLevel.Secondary)
         }
         OtpBranchCard(branch == "import", t("otpEnrollment.import"), t("otpEnrollment.importHint"), { branch = "import" }) {
-            Choices(listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")), path) { path = it }
+            // Side by side while both labels fit whole, else one per line as
+            // wide as the card: a segmented row halves the width and wraps
+            // the longer label into a taller segment than its neighbour.
+            RowOrStack(Modifier.selectableGroup()) {
+                listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")).forEach { (value, title) ->
+                    FilterChip(
+                        selected = path == value, onClick = { path = value },
+                        shape = RoundedCornerShape(Theme.radiusControl),
+                        label = { Text(title) },
+                    )
+                }
+            }
             if (path == "export") {
                 ChipRow {
                     SourceChip(t("settings.credentialImport.scanQR"), Icons.Rounded.QrCodeScanner) {

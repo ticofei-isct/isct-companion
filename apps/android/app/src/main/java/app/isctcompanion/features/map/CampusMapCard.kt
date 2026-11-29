@@ -6,8 +6,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +39,7 @@ import app.isctcompanion.core.CampusMapEntranceRow
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
+import app.isctcompanion.design.RowOrStack
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
@@ -134,7 +133,6 @@ internal fun Notice(title: String, detail: String, actionLabel: String? = null, 
 
 /** The building (on a room's card) and the maps app: the
  * card moves the map, and only this button leaves the app. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Actions(
     card: CampusMapCard,
@@ -143,10 +141,7 @@ private fun Actions(
     photos: FloorPhotoUploads?,
     takePhoto: () -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
-        verticalArrangement = Arrangement.spacedBy(Theme.space3),
-    ) {
+    RowOrStack {
         // Each tap opens the camera; the label tells how the photos went.
         if (photos != null) {
             ActionButton(
