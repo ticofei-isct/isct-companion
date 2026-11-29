@@ -61,8 +61,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -449,36 +450,36 @@ private fun WidgetCard() {
     val context = LocalContext.current
     val widgets = context.getSystemService(AppWidgetManager::class.java) ?: return
     if (!widgets.isRequestPinAppWidgetSupported) return
-    // HyperOS drops a pin request silently while its home-screen shortcut
-    // permission is off. So after a request, until one more of that widget
-    // is on the Home screen, the card offers the app's settings, as the
-    // notification card does when notifications are off. The count is read
-    // again whenever the page resumes, as it does after the launcher's prompt.
-    var asked by remember { mutableStateOf<Pair<ComponentName, Int>?>(null) }
-    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    fun placed(widget: ComponentName) = widgets.getAppWidgetIds(widget).size
+    val notices = LocalModel.current.notices
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
     fun pin(receiver: Class<*>) {
-        val widget = ComponentName(context, receiver)
-        asked = widget to placed(widget)
-        widgets.requestPinAppWidget(widget, null, null)
-    }
-    val notAdded = resumed && asked?.let { (widget, before) -> placed(widget) <= before } == true
-    Spacer(Modifier.height(Theme.space4))
-    SectionLabel(t("widget.pin"))
-    Card {
-        ActionRow(t("widget.courses"), Icons.Rounded.Widgets) { pin(ClassesWidgetReceiver::class.java) }
-        RowDivider(inset = ICON_ROW_INSET)
-        ActionRow(t("widget.assignments"), Icons.Rounded.Widgets) { pin(AssignmentsWidgetReceiver::class.java) }
-        if (notAdded) {
-            RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t("settings.main.openSettings"), null) {
+        // The launcher's confirmation covers the app. With HyperOS's
+        // home-screen shortcut permission off, none appears, so the app
+        // staying in front means the request was dropped: say why and
+        // offer the app's settings, where that permission is.
+        var covered = false
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) covered = true }
+        lifecycle.addObserver(observer)
+        val asked = widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
+        scope.launch {
+            if (asked) delay(1_500)
+            lifecycle.removeObserver(observer)
+            if (covered) return@launch
+            notices.confirm(t("widget.pinBlocked.title"), t("widget.pinBlocked.openSettings"), t("widget.pinBlocked.body")) {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                 )
             }
         }
     }
-    if (notAdded) Footer(t("widget.pinBlocked.body"), Theme.colors.danger)
+    Spacer(Modifier.height(Theme.space4))
+    SectionLabel(t("widget.pin"))
+    Card {
+        ActionRow(t("widget.courses"), Icons.Rounded.Widgets) { pin(ClassesWidgetReceiver::class.java) }
+        RowDivider(inset = ICON_ROW_INSET)
+        ActionRow(t("widget.assignments"), Icons.Rounded.Widgets) { pin(AssignmentsWidgetReceiver::class.java) }
+    }
 }
 
 @Composable
