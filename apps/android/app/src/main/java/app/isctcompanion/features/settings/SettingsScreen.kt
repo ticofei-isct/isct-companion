@@ -59,11 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import android.provider.Settings
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -450,29 +445,7 @@ private fun WidgetCard() {
     val context = LocalContext.current
     val widgets = context.getSystemService(AppWidgetManager::class.java) ?: return
     if (!widgets.isRequestPinAppWidgetSupported) return
-    val notices = LocalModel.current.notices
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val scope = rememberCoroutineScope()
-    fun pin(receiver: Class<*>) {
-        // The launcher's confirmation covers the app. With HyperOS's
-        // home-screen shortcut permission off, none appears, so the app
-        // staying in front means the request was dropped: say why and
-        // offer the app's settings, where that permission is.
-        var covered = false
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) covered = true }
-        lifecycle.addObserver(observer)
-        val asked = widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
-        scope.launch {
-            if (asked) delay(1_500)
-            lifecycle.removeObserver(observer)
-            if (covered) return@launch
-            notices.confirm(t("widget.pinBlocked.title"), t("widget.pinBlocked.openSettings"), t("widget.pinBlocked.body")) {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-                )
-            }
-        }
-    }
+    fun pin(receiver: Class<*>) = widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
     Spacer(Modifier.height(Theme.space4))
     SectionLabel(t("widget.pin"))
     Card {
