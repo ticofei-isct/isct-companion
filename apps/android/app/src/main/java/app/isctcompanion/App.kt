@@ -19,6 +19,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +103,7 @@ import app.isctcompanion.design.LocalSharedTransition
 import app.isctcompanion.design.courseZoomDestination
 import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.t
+import app.isctcompanion.design.Motion
 import app.isctcompanion.design.Theme
 import app.isctcompanion.features.assignments.AssignmentListScreen
 import app.isctcompanion.features.assignments.RecordScreen
@@ -481,7 +485,15 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
             SharedTransitionLayout {
             CompositionLocalProvider(LocalSharedTransition provides this) {
             Box(Modifier.fillMaxSize()) {
-            NavHost(controller, startDestination = AppTab.Today.route, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
+            NavHost(
+                controller, startDestination = AppTab.Today.route, modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                // Going back from the map is quick. The map draws in a
+                // SurfaceView, which ignores the fade and stays whole until
+                // the whole transition ends, so the library's fade left it
+                // standing after its buildings had gone.
+                popEnterTransition = { if (initialState.destination.route == MAP_ROUTE) fadeIn(Motion.fast()) else fadeIn(tween(NAV_FADE_MILLIS)) },
+                popExitTransition = { if (initialState.destination.route == MAP_ROUTE) fadeOut(Motion.fast()) else fadeOut(tween(NAV_FADE_MILLIS)) },
+            ) {
                 tab(AppTab.Today) { TodayScreen() }
                 tab(AppTab.Timetable) { TimetableScreen() }
                 tab(AppTab.Lectures) { LecturesScreen() }
@@ -568,7 +580,7 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
                 destination("assignments") { AssignmentListScreen() }
                 destination("record") { RecordScreen() }
                 destination("print-guide") { PrintGuideScreen() }
-                destination("map?room={room}", listOf(navArgument("room") { type = NavType.StringType; defaultValue = "" })) {
+                destination(MAP_ROUTE, listOf(navArgument("room") { type = NavType.StringType; defaultValue = "" })) {
                     CampusMapScreen(it.arguments?.getString("room")?.ifEmpty { null })
                 }
                 destination(
@@ -601,6 +613,11 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
         AppNoticeLayer(snackbar, userFlow = SharedInbox.selection != null) { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
     }
 }
+
+private const val MAP_ROUTE = "map?room={room}"
+
+/** navigation-compose's own NavHost fade, kept for every page but the map. */
+private const val NAV_FADE_MILLIS = 700
 
 /** A tab's graph; `pages` adds destinations that belong to the tab (設定's
  * pages), so the tab stays selected on them. */
