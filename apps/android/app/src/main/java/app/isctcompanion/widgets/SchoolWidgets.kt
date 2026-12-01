@@ -3,13 +3,13 @@ package app.isctcompanion.widgets
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -39,6 +39,7 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import app.isctcompanion.R
 import app.isctcompanion.design.courseMix
+import app.isctcompanion.design.parseCourseColor
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -71,6 +72,9 @@ internal suspend fun refreshWidgets(context: Context, courses: Boolean, assignme
     if (courses) ClassesWidget.refresh(context)
     if (assignments) AssignmentsWidget.refresh(context)
 }
+
+// Glance text consumes sizes directly, so use the standard Material type roles.
+private val typography = Typography()
 
 private val refreshKey = longPreferencesKey("snapshot-refresh")
 
@@ -157,7 +161,7 @@ private fun WidgetContent(context: Context, display: WidgetDisplay, catalog: Mes
 private fun Heading(text: String) {
     Text(
         text,
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = typography.labelMedium.fontSize, fontWeight = FontWeight.Medium),
         maxLines = 1,
     )
     Spacer(GlanceModifier.height(IsctTokens.space1))
@@ -172,7 +176,7 @@ private fun Status(text: String, icon: Int) {
             colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
         )
         Spacer(GlanceModifier.width(IsctTokens.space3))
-        Text(text, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium))
+        Text(text, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = typography.bodyMedium.fontSize, fontWeight = FontWeight.Medium))
     }
 }
 
@@ -183,7 +187,7 @@ private fun Freshness(display: WidgetDisplay, catalog: MessageCatalog) {
     Spacer(GlanceModifier.height(IsctTokens.space1))
     Text(
         catalog.string("widget.updated", "time" to formatted(at, display.zone, true)),
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = typography.labelSmall.fontSize),
         maxLines = 1,
     )
 }
@@ -192,23 +196,23 @@ private fun Freshness(display: WidgetDisplay, catalog: MessageCatalog) {
  * line of its own, later ones with room and time on one line. */
 @Composable
 private fun ClassRow(context: Context, row: WidgetRow, zone: ZoneId, hero: Boolean, link: Boolean) {
-    val tint = courseColor(row.color)?.let { ColorProvider(it.copy(alpha = IsctTokens.courseTintSoft.toFloat())) }
+    val tint = parseCourseColor(row.color)?.let { ColorProvider(it.copy(alpha = IsctTokens.courseTintSoft.toFloat())) }
     var modifier = GlanceModifier.fillMaxWidth()
     if (tint != null) modifier = modifier.background(tint).cornerRadius(IsctTokens.radiusBlock)
     modifier = modifier.padding(horizontal = IsctTokens.space3, vertical = IsctTokens.space1)
     if (link) modifier = modifier.clickable(open(context, row.destination))
-    val muted = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
+    val muted = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = typography.labelMedium.fontSize)
     val interval = listOfNotNull(row.starts?.let { formatted(it, zone, row.dated) }, row.ends?.let { formatted(it, zone, false) })
         .joinToString("–")
     Column(modifier = modifier) {
         Text(
             row.title,
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (hero) 16.sp else 12.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (hero) typography.titleMedium.fontSize else typography.labelMedium.fontSize, fontWeight = FontWeight.Bold),
             maxLines = if (hero) 2 else 1,
         )
         if (hero) {
             row.detail?.let {
-                Text(it, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                Text(it, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = typography.bodyMedium.fontSize, fontWeight = FontWeight.Medium), maxLines = 1)
             }
             Text(interval, style = muted, maxLines = 1)
         } else {
@@ -225,31 +229,28 @@ private fun AssignmentRow(context: Context, row: WidgetRow, zone: ZoneId, catalo
     Column(modifier = if (link) modifier.clickable(open(context, row.destination)) else modifier) {
         Text(
             row.title,
-            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (hero) 16.sp else 12.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (hero) typography.titleMedium.fontSize else typography.labelMedium.fontSize, fontWeight = FontWeight.Bold),
             maxLines = if (hero) 2 else 1,
         )
         row.detail?.let {
-            val ink = courseColor(row.color)?.let { course ->
+            val ink = parseCourseColor(row.color)?.let { course ->
                 ColorProvider(
                     day = courseMix(course, IsctTokens.courseTintInk.toFloat(), IsctTokens.colorInk),
                     night = courseMix(course, IsctTokens.courseTintInk.toFloat(), IsctTokensDark.colorInk),
                 )
             } ?: GlanceTheme.colors.onSurfaceVariant
-            Text(it, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = 1)
+            Text(it, style = TextStyle(color = ink, fontSize = typography.labelMedium.fontSize), maxLines = 1)
         }
         row.starts?.let {
             val due = formatted(it, zone, true)
             Text(
                 if (row.overdue) catalog.string("widget.overdue", "time" to due) else due,
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = typography.labelMedium.fontSize),
                 maxLines = 1,
             )
         }
     }
 }
-
-private fun courseColor(value: String?): Color? =
-    value?.removePrefix("#")?.toLongOrNull(16)?.let { Color((0xFF000000L or it).toInt()) }
 
 private fun formatted(at: Instant, zone: ZoneId, date: Boolean): String =
     // Slashes: a dash only ever joins a range.
