@@ -81,6 +81,7 @@ import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import kotlin.math.cos
@@ -134,7 +135,12 @@ fun FloorMapView(
     val view = remember {
         // MapLibre is initialised once before its first view.
         MapLibre.getInstance(context)
-        MapView(context)
+        // A TextureView, not MapLibre's default SurfaceView: a SurfaceView is
+        // a window of its own that ignores the screen's fade, so a quick back
+        // left the map standing full size until the fade ended, and showed
+        // black before its first frame. MapLibre warns texture mode costs
+        // some drawing speed.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
     }
     val painter = remember { FloorPainter(view) }
     var placed by remember { mutableStateOf(emptyList<PlacedMark>()) }
