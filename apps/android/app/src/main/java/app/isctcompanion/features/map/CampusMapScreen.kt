@@ -163,7 +163,7 @@ fun CampusMapScreen(room: String?) {
         }
     }
     // Intents reach Core one after another, in the order sent.
-    val intents = remember { Channel<CampusMapIntent>(Channel.UNLIMITED) }
+    val intents = remember { Channel<Pair<String, CampusMapIntent>>(Channel.UNLIMITED) }
     val search = rememberTextFieldState()
     val photoCamera = rememberFloorPhotoCamera()
     val searchInteraction = remember { MutableInteractionSource() }
@@ -184,6 +184,11 @@ fun CampusMapScreen(room: String?) {
     val card = scene?.card
     val showsCard = card != null && !searching
 
+    fun endSearch() {
+        focus.clearFocus()
+        search.clearText()
+    }
+
     // Opens the page; a retry sets `Loading` and opens it again.
     if (load == MapLoad.Loading) {
         LaunchedEffect(Unit) {
@@ -197,17 +202,18 @@ fun CampusMapScreen(room: String?) {
     val page = scene?.page
     LaunchedEffect(page) {
         if (page == null) return@LaunchedEffect
-        for (intent in intents) {
+        for ((hash, intent) in intents) {
             val drawnBefore = (load as? MapLoad.Ready)?.scene
-            val next = model.campusMapSend(page, intent) ?: continue
+            val next = model.campusMapSend(page, hash, intent) ?: continue
             // Unless a newer scene is already drawn.
             val drawn = (load as? MapLoad.Ready)?.scene
             if (drawn != null && next.revision > drawn.revision) {
                 load = MapLoad.Ready(next)
                 // A place picked on the map, by search or by position ticks.
-                val picked = intent is CampusMapIntent.Tap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
-                if (picked && next.card != null && next.card != drawnBefore?.card) {
+                val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.StackTap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
+                if (picked && next.dataHash == hash && next.card != null && next.card != drawnBefore?.card) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    if (intent !is CampusMapIntent.Tap && intent !is CampusMapIntent.StackTap) endSearch()
                 }
             }
         }
@@ -216,22 +222,24 @@ fun CampusMapScreen(room: String?) {
     DisposableEffect(Unit) { onDispose { model.campusMapClose() } }
 
     fun send(intent: CampusMapIntent) {
-        if (scene != null) intents.trySend(intent)
+        if (scene != null) intents.trySend(scene.dataHash to intent)
     }
 
-    fun endSearch() {
-        focus.clearFocus()
-        search.clearText()
+    LaunchedEffect(page, model.contentRevision, model.syncSource("references")?.lastUpdated) {
+        if (load == MapLoad.Missing) load = MapLoad.Loading else send(CampusMapIntent.Refresh)
     }
 
     // A place picked on the map while searching ends the search.
-    LaunchedEffect(card) { if (card != null && searching) endSearch() }
     // Each new place opens at its content's height.
     LaunchedEffect(card?.title) { detent = CardDetent.Fit }
     // Core's places for the text; the map does not move while they type.
-    val answer by produceState<Result<CampusMapSearch>?>(null, query) {
+    val answer by produceState<Result<CampusMapSearch>?>(null, page, scene?.dataHash, query) {
         value = null
-        if (query.isNotBlank()) value = model.campusMapSearch(query)
+        if (page != null && query.isNotBlank()) {
+            val answer = model.campusMapSearch(page, query)
+            if (answer.getOrNull()?.let { it.dataHash != scene?.dataHash } == true) send(CampusMapIntent.Refresh)
+            else value = answer
+        }
     }
     // Back closes the open place first, then the page.
     BackHandler(enabled = showsCard) { send(CampusMapIntent.Clear) }
@@ -274,8 +282,11 @@ fun CampusMapScreen(room: String?) {
             showsPosition = position.allowed,
             onCamera = { send(CampusMapIntent.Camera(it)) },
             // Core ignores a tap on a floor it has already left.
-            onTap = { point, level, metresPerPoint, roomsOnly -> send(CampusMapIntent.Tap(point, level, metresPerPoint, roomsOnly)) },
-            onSelect = { send(CampusMapIntent.Select(it)) },
+            onTap = {
+                if (searching) endSearch()
+                send(it)
+            },
+            onSelect = { place, level -> send(CampusMapIntent.Activate(place, level)) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -294,7 +305,6 @@ fun CampusMapScreen(room: String?) {
                     .width(Control),
             ) {
                 // The building's floors as a stack seen at an angle, and back
-                // (this fork).
                 val stacked = scene.stacked
                 val stackLabel = t(if (stacked) "campusMap.stackOff" else "campusMap.stackOn")
                 Box(
@@ -317,8 +327,10 @@ fun CampusMapScreen(room: String?) {
                 }
                 Spacer(Modifier.height(with(density) { gap.toDp() }))
                 LevelPicker(scene.levels, scene.levelId, scene.markedLevelId, Modifier.weight(1f, fill = false)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    send(CampusMapIntent.Level(it))
+                    if (it != scene.levelId) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        send(CampusMapIntent.Level(it))
+                    }
                 }
             }
         }
@@ -449,11 +461,11 @@ fun CampusMapScreen(room: String?) {
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = PageInset)
-                .padding(top = ControlGap / 2),
+                .padding(top = ControlGap / 2)
+                .onGloballyPositioned { barBottom = (it.positionInRoot().y + it.size.height).roundToInt() },
             verticalArrangement = Arrangement.spacedBy(ControlGap),
         ) {
             Row(
-                Modifier.onGloballyPositioned { barBottom = (it.positionInRoot().y + it.size.height).roundToInt() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ControlGap),
             ) {
@@ -469,7 +481,9 @@ fun CampusMapScreen(room: String?) {
                 SearchBar(search, searchInteraction, enabled = scene != null, Modifier.weight(1f))
                 if (searching) TextButton(onClick = ::endSearch) { Text(t("common.cancel")) }
             }
-            if (searching && answer != null) {
+            val resultSet = answer?.getOrNull()
+            if (searching && answer != null && (resultSet == null ||
+                    (resultSet.page == page && resultSet.dataHash == scene?.dataHash && resultSet.query == query))) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -479,7 +493,7 @@ fun CampusMapScreen(room: String?) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         // A second tap on a result only selects it again.
                         Results(query, answer) { result ->
-                            send(CampusMapIntent.Select(result.place))
+                            if (resultSet != null) intents.trySend(resultSet.dataHash to CampusMapIntent.Select(result.place))
                             endSearch()
                         }
                     }
