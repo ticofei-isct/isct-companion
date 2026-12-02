@@ -69,6 +69,19 @@ fn look(page: &mut Page, view: &Viewport) -> CampusMapScene {
     page.render(1)
 }
 
+/// A page on a room string, which opens in the overview, turned to the flat
+/// map: the selection, its floor and its card stay across the switch.
+fn open_flat(map: &Arc<Map>, room: &str) -> Page {
+    let mut page = Page::open(map.clone(), PREFERENCES, Some(room));
+    let overview = page.render(1);
+    assert!(overview.stacked && overview.card.is_some());
+    page.apply(CampusMapIntent::Stack { on: false });
+    let flat = page.render(1);
+    assert!(!flat.stacked);
+    assert_eq!((flat.card, flat.level_id), (overview.card, overview.level_id));
+    page
+}
+
 fn send(page: &mut Page, intent: CampusMapIntent) -> CampusMapScene {
     page.apply(intent);
     page.render(1)
@@ -217,7 +230,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
             _ => None,
         })
     };
-    let mut page = Page::open(map.clone(), PREFERENCES, Some("W9-202"));
+    let mut page = open_flat(&map, "W9-202");
     // The room's floor shows at once with the room lit, marked in the picker.
     let opened = page.render(1);
     let room_floor = opened.level_id.clone();
@@ -287,7 +300,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
 fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
     let map = map();
     let code = "S4-情報ネットワーク演習室";
-    let mut page = Page::open(map.clone(), PREFERENCES, Some(code));
+    let mut page = open_flat(&map, code);
     let opened = page.render(1);
     let record = map.export.rooms.iter().find(|r| r.code == code).unwrap();
     let highlight = |scene: &CampusMapScene| {
@@ -324,7 +337,7 @@ fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
     // W2's physics lab spans 2F and 3F. A course hint and a hit on the
     // upper floor both select that occurrence; unqualified search starts below.
     let lab = "W2-物理学実験室";
-    let mut page = Page::open(map.clone(), PREFERENCES, Some("W2-物理学実験室,3F"));
+    let mut page = open_flat(&map, "W2-物理学実験室,3F");
     let upper = page.render(1);
     assert_eq!(
         upper.card.as_ref().unwrap().level_name.as_deref(),

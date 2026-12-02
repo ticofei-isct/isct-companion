@@ -104,6 +104,10 @@ impl Page {
             }
         } else {
             page.choose(0);
+            // A room opens in the overview, its floor among the building's others.
+            if matches!(page.selection, Selection::Room(_)) {
+                page.stack(true);
+            }
         }
         page
     }
@@ -464,10 +468,10 @@ impl Page {
             return;
         }
         self.stacked = on;
-        if on {
-            self.clear();
-        }
+        // The selection stays across the switch, so the room picked stays
+        // highlighted: the overview frames its building, the flat map the room.
         let bounds = match &self.selection {
+            _ if on => self.map.building_bounds(building),
             Selection::Room(target) => target.focus,
             Selection::Unit { unit, .. } => geometry::bounds(&self.map.export.units[*unit].polygon)
                 .unwrap_or_else(|| self.map.building_bounds(building)),
