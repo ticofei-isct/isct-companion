@@ -25,6 +25,7 @@ const BY_THE_SPORTS_CENTER: [f64; 2] = [139.6821654, 35.6057532];
 const PREFERENCES: Preferences = Preferences {
     language: ContentLanguage::Ja,
     maps: MapsApp::Apple,
+    rooms_in_overview: false,
 };
 
 fn map() -> Arc<Map> {
@@ -67,19 +68,6 @@ fn look(page: &mut Page, view: &Viewport) -> CampusMapScene {
         },
     });
     page.render(1)
-}
-
-/// A page on a room string, which opens in the overview, turned to the flat
-/// map: the selection, its floor and its card stay across the switch.
-fn open_flat(map: &Arc<Map>, room: &str) -> Page {
-    let mut page = Page::open(map.clone(), PREFERENCES, Some(room));
-    let overview = page.render(1);
-    assert!(overview.stacked && overview.card.is_some());
-    page.apply(CampusMapIntent::Stack { on: false });
-    let flat = page.render(1);
-    assert!(!flat.stacked);
-    assert_eq!((flat.card, flat.level_id), (overview.card, overview.level_id));
-    page
 }
 
 fn send(page: &mut Page, intent: CampusMapIntent) -> CampusMapScene {
@@ -130,6 +118,33 @@ fn room(map: &Map, code: &str) -> CampusMapPlace {
 
 fn building_of(map: &Map, level_id: Option<&str>) -> Option<usize> {
     level_id.map(|id| map.levels[id].0)
+}
+
+#[test]
+fn a_room_picked_by_name_opens_in_the_view_the_person_chose() {
+    let map = map();
+    let overview = Preferences {
+        rooms_in_overview: true,
+        ..PREFERENCES
+    };
+    // A course's room opens in the flat map by default, in the overview when
+    // chosen, the same room and floor picked either way.
+    let flat = Page::open(map.clone(), PREFERENCES, Some("W9-202")).render(1);
+    assert!(!flat.stacked && flat.card.is_some());
+    let stacked = Page::open(map.clone(), overview, Some("W9-202")).render(1);
+    assert!(stacked.stacked);
+    assert_eq!(
+        (&stacked.card, &stacked.level_id),
+        (&flat.card, &flat.level_id)
+    );
+    // A search pick follows the same choice, from either view.
+    let mut browse = Page::open(map.clone(), overview, None);
+    let picked = select(&mut browse, room(&map, "W9-202"));
+    assert!(picked.stacked && picked.card == flat.card);
+    let mut page = Page::open(map.clone(), PREFERENCES, Some("W9-202"));
+    assert!(send(&mut page, CampusMapIntent::Stack { on: true }).stacked);
+    let back = select(&mut page, room(&map, "W9-202"));
+    assert!(!back.stacked && back.card == flat.card);
 }
 
 #[test]
@@ -230,7 +245,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
             _ => None,
         })
     };
-    let mut page = open_flat(&map, "W9-202");
+    let mut page = Page::open(map.clone(), PREFERENCES, Some("W9-202"));
     // The room's floor shows at once with the room lit, marked in the picker.
     let opened = page.render(1);
     let room_floor = opened.level_id.clone();
@@ -300,7 +315,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
 fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
     let map = map();
     let code = "S4-情報ネットワーク演習室";
-    let mut page = open_flat(&map, code);
+    let mut page = Page::open(map.clone(), PREFERENCES, Some(code));
     let opened = page.render(1);
     let record = map.export.rooms.iter().find(|r| r.code == code).unwrap();
     let highlight = |scene: &CampusMapScene| {
@@ -337,7 +352,7 @@ fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
     // W2's physics lab spans 2F and 3F. A course hint and a hit on the
     // upper floor both select that occurrence; unqualified search starts below.
     let lab = "W2-物理学実験室";
-    let mut page = open_flat(&map, "W2-物理学実験室,3F");
+    let mut page = Page::open(map.clone(), PREFERENCES, Some("W2-物理学実験室,3F"));
     let upper = page.render(1);
     assert_eq!(
         upper.card.as_ref().unwrap().level_name.as_deref(),

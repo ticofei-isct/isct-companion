@@ -66,9 +66,8 @@ fn camera(bounds: CampusMapBounds) -> CampusMapIntent {
 #[test]
 fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
     with_map(|service| {
-        // A room opens in the overview; browsing opens the flat map.
         let course = service.open(service.reserve(), Some("W9-324")).unwrap();
-        assert!(course.stacked);
+        assert!(!course.stacked);
         assert_eq!(
             course.card.as_ref().unwrap().level_name.as_deref(),
             Some("3F")
@@ -84,7 +83,6 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         );
         assert_eq!(found.card, course.card);
         assert_eq!(found.level_id, course.level_id);
-        assert!(!found.stacked);
         // The room picked stays across the switch: its card, and its
         // highlight on the floor plan.
         let overview = send(service, &found, CampusMapIntent::Stack { on: true });
@@ -253,9 +251,13 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             },
         );
         assert!(by_search.stacked && by_search.card == another.card);
+        // A room picked by search shows in the view chosen for rooms, the
+        // flat map by default; the overview then keeps it.
         let searched = send(service, &by_search, CampusMapIntent::Select { place: room });
         assert_eq!(searched.card, course.card);
-        assert!(searched.stacked);
+        assert!(!searched.stacked);
+        let searched = send(service, &searched, CampusMapIntent::Stack { on: true });
+        assert!(searched.stacked && searched.card == course.card);
         let street = searched.levels.iter().find(|l| l.street).unwrap();
         let changed = send(
             service,
@@ -292,9 +294,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .unwrap()
             .is_none());
 
-        // The focus rule is the flat map's: the room opens in the overview.
-        let opened = service.open(service.reserve(), Some("W9-324")).unwrap();
-        let course = send(service, &opened, CampusMapIntent::Stack { on: false });
+        let course = service.open(service.reserve(), Some("W9-324")).unwrap();
         let left = send(
             service,
             &course,
@@ -336,9 +336,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
 #[test]
 fn a_committed_export_replaces_the_active_geometry_search_and_hit_context() {
     with_map(|service| {
-        // The room opens in the overview; the flat map draws its floor's outline.
-        let opened = service.open(service.reserve(), Some("W9-324")).unwrap();
-        let old = send(service, &opened, CampusMapIntent::Stack { on: false });
+        let old = service.open(service.reserve(), Some("W9-324")).unwrap();
         let search = |code| service.search(old.page, code).unwrap();
         let previous = search("W9-720");
         assert!(!previous.results.iter().any(|r| r.title == "W9-720"));
