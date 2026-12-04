@@ -205,10 +205,12 @@ private struct TodayContent: View {
         case .noClasses:
             UpcomingExams(exams: today.upcomingExams)
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            if !today.recent.isEmpty {
-                RecentLabel(all: today.recent + today.moreRecent, held: !today.moreRecent.isEmpty)
-                RecentCard(items: today.recent)
-            }
+        }
+        // Every phase, under the classes and this class's materials: Core
+        // lists what is new and unopened, even an item the class card shows too.
+        if !today.recent.isEmpty {
+            RecentLabel(all: today.recent + today.moreRecent, held: !today.moreRecent.isEmpty)
+            RecentCard(items: today.recent)
         }
     }
 }

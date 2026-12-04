@@ -211,11 +211,13 @@ private fun TodayContent(today: TodayView, now: Instant) {
         TodayPhase.NO_CLASSES -> {
             UpcomingExams(today.upcomingExams)
             ClassStack(today.upcoming, now)
-            if (today.recent.isNotEmpty()) {
-                RecentLabel(today.recent + today.moreRecent, held = today.moreRecent.isNotEmpty())
-                RecentCard(today.recent)
-            }
         }
+    }
+    // Every phase, under the classes and this class's materials: Core lists
+    // what is new and unopened, even an item the class card shows too.
+    if (today.recent.isNotEmpty()) {
+        RecentLabel(today.recent + today.moreRecent, held = today.moreRecent.isNotEmpty())
+        RecentCard(today.recent)
     }
 }
 
