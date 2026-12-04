@@ -3,8 +3,9 @@ import SwiftUI
 
 /// 今日's 課題: what is left to do this quarter, in the groups of Core's task
 /// timeline (`AssignmentBoard.today`), as sections of 今日's list so the rows
-/// keep the system swipes: right pins, left hides. Every assignment,
-/// submitted and hidden included, sits behind すべて.
+/// keep the system swipes: right pins, left hides; then the person's own
+/// deadlines. Every assignment, submitted and hidden included, sits behind
+/// すべて.
 struct TodayAssignmentSections: View {
     let now: Date
     @Environment(AppModel.self) private var model
@@ -40,11 +41,23 @@ struct TodayAssignmentSections: View {
                 .textCase(nil)
                 .padding(.top, Theme.space4)
             }
-            group(t("common.pinned"), board.today.pinned)
-            group(t("common.thisWeek"), board.today.dueThisWeek)
-            group(t("assignments.nextWeekAndLater"), board.today.later)
-            group(t("common.overdue"), board.today.pastRecent)
+            OpenDeadlineSections(groups: board.today, now: now)
+            CustomDeadlineSections(groups: board.customToday, now: now)
         }
+    }
+}
+
+/// The groups 今日 shows of what is left to do, rows that pin and hide by
+/// swiping.
+private struct OpenDeadlineSections: View {
+    let groups: DeadlineGroups
+    let now: Date
+
+    var body: some View {
+        group(t("common.pinned"), groups.pinned)
+        group(t("common.thisWeek"), groups.dueThisWeek)
+        group(t("assignments.nextWeekAndLater"), groups.later)
+        group(t("common.overdue"), groups.pastRecent)
     }
 
     @ViewBuilder
@@ -62,6 +75,47 @@ struct TodayAssignmentSections: View {
                     .foregroundStyle(Theme.muted)
                     .textCase(nil)
             }
+        }
+    }
+}
+
+/// The person's own deadlines (`AssignmentBoard.customToday`, or with
+/// `record` `customRecord`), which belong to no quarter and stay until they
+/// complete, hide or delete them, under the way to add one.
+struct CustomDeadlineSections: View {
+    let groups: DeadlineGroups
+    let now: Date
+    var record = false
+    @State private var adding = false
+
+    var body: some View {
+        Section {
+            if groups.isOpenEmpty && (!record || (groups.pastEarlier.isEmpty && groups.hidden.isEmpty)) {
+                Text(t("assignments.shownUntilDone"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .listRowBackground(Color.clear)
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
+                Text(t("assignments.myDeadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: Theme.space2)
+                Button {
+                    adding = true
+                } label: {
+                    Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
+                }
+                .fixedSize()
+                .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
+            }
+            .textCase(nil)
+            .padding(.top, Theme.space4)
+        }
+        if record {
+            RecordSections(record: groups)
+        } else {
+            OpenDeadlineSections(groups: groups, now: now)
         }
     }
 }
@@ -94,15 +148,17 @@ extension DeadlineGroups {
     }
 }
 
-/// Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
-/// older past work stays folded, hidden work comes back from here.
+/// Every assignment of the quarter whatever its state (`AssignmentBoard.record`),
+/// then the person's own deadlines, done ones included; older past work
+/// stays folded, hidden work comes back from here.
 struct RecordScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         List {
-            if let record = model.board?.record {
-                RecordSections(record: record)
+            if let board = model.board {
+                RecordSections(record: board.record)
+                CustomDeadlineSections(groups: board.customRecord, now: AppClock.now, record: true)
             }
         }
         .listStyle(.insetGrouped)
@@ -172,6 +228,8 @@ struct AssignmentListRow<Content: View>: View {
     @Environment(\.push) private var push
     /// Bumped by every pin or hide, so each one answers with a tap.
     @State private var acted = 0
+    @State private var editing = false
+    @State private var deleting = false
 
     var body: some View {
         Button {
@@ -185,12 +243,20 @@ struct AssignmentListRow<Content: View>: View {
                 Button(t("common.openCourse"), systemImage: "book") { push(CourseRoute(id: course)) }
             }
             if let url = item.sourceUrl {
-                Button(t("common.submitInLMS"), systemImage: "arrow.up.forward.square") {
+                Button(t(item.custom ? "assignments.openLink" : "common.submitInLMS"), systemImage: "arrow.up.forward.square") {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
                 }
             }
+            if item.custom {
+                CustomDeadlineButtons(item: item) { editing = true }
+            }
             AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+            if item.custom {
+                Button(t("common.delete"), systemImage: "trash", role: .destructive) { deleting = true }
+            }
         }
+        .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: item.customValue) }
+        .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: item.title, assignmentId: item.assignmentId))
         .swipeActions(edge: .leading) {
             if !hidden {
                 Button {
@@ -222,6 +288,21 @@ struct AssignmentListRow<Content: View>: View {
     private func setHidden(_ hide: Bool) {
         acted += 1
         Task { await model.setHidden(item, hide) }
+    }
+}
+
+/// Done (or not done again) and edit, for a deadline the person added: a
+/// row's context menu and the assignment page's menu.
+struct CustomDeadlineButtons: View {
+    let item: DeadlineItem
+    let edit: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button(t(item.submitted ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle") {
+            Task { await model.setCustomDeadlineDone(item.assignmentId, !item.submitted) }
+        }
+        Button(t("common.edit"), systemImage: "pencil", action: edit)
     }
 }
 

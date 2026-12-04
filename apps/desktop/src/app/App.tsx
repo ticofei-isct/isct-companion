@@ -64,6 +64,7 @@ import { useCoursePlanningTerm } from "../pages/courses/useCoursePlanningTerm";
 import { CoursePlanningPage } from "../pages/courses/CoursePlanningPage";
 import { CourseEditors } from "../pages/courses/CourseEditors";
 import { courseEditors } from "../store/course-editors";
+import type { CustomDeadlineActions } from "../components/assignments/custom-deadlines";
 import { Web } from "../pages/web/WebPage";
 import { Settings } from "../pages/settings/SettingsPage";
 import { saveVpnOnDemand } from "../store/vpn-settings";
@@ -473,6 +474,68 @@ export function WorkspaceApp() {
     });
     void navigate(paths.web());
   };
+  /** The person's own deadlines, which open their link in the built-in
+   * browser and return to the page they came from. */
+  const deadlineActions = (
+    from: "home" | "lectures",
+  ): CustomDeadlineActions | undefined =>
+    readOnly
+      ? undefined
+      : {
+          add: () => courseEditors.editDeadline({}),
+          open: (url) => openWeb(url, from),
+          edit: (assignment) => courseEditors.editDeadline({ assignment }),
+          setDone: (assignmentId, done) =>
+            void academicIntentOrThrow({
+              kind: "setCustomDeadlineDone",
+              assignmentId,
+              done,
+            }).then(
+              () =>
+                done &&
+                notify.undoable(
+                  t("assignments.deadlineDone"),
+                  () =>
+                    void academicIntent({
+                      kind: "setCustomDeadlineDone",
+                      assignmentId,
+                      done: false,
+                    }),
+                ),
+              notify.error,
+            ),
+          remove: ({
+            id,
+            title,
+            dueAt,
+            courseId,
+            courseCode,
+            courseTitle,
+            sourceUrl,
+          }) =>
+            void academicIntentOrThrow({
+              kind: "deleteCustomDeadline",
+              assignmentId: id,
+            }).then(
+              () =>
+                // Undo adds it again as it reads; it comes back not done.
+                dueAt &&
+                notify.undoable(
+                  t("assignments.deadlineDeleted"),
+                  () =>
+                    void academicIntent({
+                      kind: "saveCustomDeadline",
+                      title,
+                      dueAt,
+                      courseId: courseCode ? undefined : courseId || undefined,
+                      courseCode,
+                      courseTitle,
+                      url: sourceUrl,
+                    }),
+                ),
+              notify.error,
+            ),
+        };
   /** Opens a lecture on Lecture Desk, optionally at one assignment. */
   const openLecture = (
     courseId: string,
@@ -549,6 +612,7 @@ export function WorkspaceApp() {
       openAccounts={openAccounts}
       openPastExams={openPastExams}
       openWeb={(url) => openWeb(url, "lectures")}
+      deadlines={deadlineActions("lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
       sync={sync}
@@ -638,6 +702,7 @@ export function WorkspaceApp() {
                 notify.error,
               )
             }
+            deadlines={deadlineActions("home")}
             openAssignments={() => {
               setAssignmentsRequest(Date.now());
               void navigate(paths.lectures());

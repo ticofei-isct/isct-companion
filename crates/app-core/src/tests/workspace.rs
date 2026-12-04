@@ -481,6 +481,235 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
+/// A deadline the person adds belongs to no quarter and stays on Today,
+/// however long past, until it is completed, hidden or deleted; its marks
+/// keep it whole.
+#[test]
+fn a_custom_deadline_stays_until_completed_hidden_or_deleted() {
+    use crate::schedule::{query, AssignmentState, HandInAvailability, WorkspaceQuery};
+    let service = service("custom-deadlines");
+    let save = |title: &str, due: &str, url: Option<&str>, existing: Option<&str>| {
+        try_mutate(
+            &service,
+            WorkspaceIntent::SaveCustomDeadline {
+                title: title.into(),
+                due_at: due.into(),
+                course_id: None,
+                course_code: None,
+                course_title: None,
+                url: url.map(Into::into),
+                existing_id: existing.map(Into::into),
+            },
+        )
+    };
+    let board = |snapshot: &ReadBack| {
+        let crate::schedule::WorkspaceQueryResult::AssignmentBoard(board) = query(
+            &snapshot.workspace,
+            &snapshot.school,
+            WorkspaceQuery::AssignmentBoard {
+                now: "2026-12-04T12:00:00+09:00".into(),
+                term: None,
+            },
+        )
+        .unwrap() else {
+            panic!("board expected")
+        };
+        board
+    };
+    fn titles<T: serde::Serialize>(items: &[T]) -> Vec<String> {
+        items
+            .iter()
+            .map(|item| serde_json::to_value(item).unwrap()["title"].as_str().unwrap().into())
+            .collect()
+    }
+
+    // A name, a valid deadline, a known course and a web address only.
+    let before = service.read_back().unwrap();
+    for (title, due, url) in [
+        (" ", "2026-12-06T23:59:00+09:00", None),
+        ("Essay", "Friday", None),
+        ("Essay", "2026-12-06T23:59:00+09:00", Some("ftp://example.com")),
+        ("Essay", "2026-12-06T23:59:00+09:00", Some("not a url")),
+    ] {
+        assert!(matches!(
+            save(title, due, url, None).unwrap_err(),
+            DataError::InvalidInput(_)
+        ));
+    }
+    let unknown_course = try_mutate(
+        &service,
+        WorkspaceIntent::SaveCustomDeadline {
+            title: "Essay".into(),
+            due_at: "2026-12-06T23:59:00+09:00".into(),
+            course_id: Some("missing".into()),
+            course_code: None,
+            course_title: None,
+            url: None,
+            existing_id: None,
+        },
+    );
+    assert!(unknown_course.is_err());
+    assert_eq!(service.read_back().unwrap().revision, before.revision);
+
+    save(
+        " Essay ",
+        "2026-12-06T23:59:00+09:00",
+        Some(" https://example.com/form "),
+        None,
+    )
+    .unwrap();
+    let saved = save("Old", "2026-01-10T10:00:00+09:00", None, None).unwrap();
+    let read = board(&saved);
+    // Not a quarter's work: only the custom groups list them.
+    assert!(read.today.due_this_week.is_empty() && read.today.past_recent.is_empty());
+    assert_eq!(titles(&read.custom_today.due_this_week), ["Essay"]);
+    // Missed eleven months ago and still to do.
+    assert_eq!(titles(&read.custom_today.past_recent), ["Old"]);
+    let essay = &read.custom_today.due_this_week[0];
+    assert!(essay.custom && essay.assignment_id.starts_with("custom:"));
+    assert_eq!(essay.source_url.as_deref(), Some("https://example.com/form"));
+    assert_eq!(essay.hand_in_availability, HandInAvailability::OpenLms);
+    assert_eq!(read.custom_today.past_recent[0].state, AssignmentState::Overdue);
+    let essay_id = essay.assignment_id.clone();
+    let old_id = read.custom_today.past_recent[0].assignment_id.clone();
+
+    // Hiding and pinning keep the deadline itself; editing keeps the marks.
+    for intent in [
+        WorkspaceIntent::SetAssignmentMark {
+            assignment_id: old_id,
+            hidden: Some(true),
+            pinned: None,
+            completed_at: None,
+        },
+        WorkspaceIntent::SetAssignmentMark {
+            assignment_id: essay_id.clone(),
+            hidden: None,
+            pinned: Some(true),
+            completed_at: None,
+        },
+    ] {
+        mutate(&service, intent);
+    }
+    let edited = save(
+        "Final essay",
+        "2026-12-20T17:00:00+09:00",
+        None,
+        Some(&essay_id),
+    )
+    .unwrap();
+    let read = board(&edited);
+    assert!(read.custom_today.past_recent.is_empty());
+    assert_eq!(titles(&read.custom_record.hidden), ["Old"]);
+    assert_eq!(titles(&read.custom_today.pinned), ["Final essay"]);
+    assert_eq!(read.custom_today.pinned[0].assignment_id, essay_id);
+    assert_eq!(read.custom_today.pinned[0].source_url, None);
+    let custom_rows = edited.workspace["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["custom"] == true)
+        .count();
+    assert_eq!(custom_rows, 2);
+
+    // Completing leaves Today and the record keeps it; reopening returns it.
+    let done = mutate(
+        &service,
+        WorkspaceIntent::SetCustomDeadlineDone {
+            assignment_id: essay_id.clone(),
+            done: true,
+        },
+    );
+    let read = board(&done);
+    assert!(read.custom_today.pinned.is_empty() && read.custom_today.later.is_empty());
+    assert_eq!(titles(&read.custom_record.later), ["Final essay"]);
+    assert!(read.custom_record.later[0].submitted);
+    let reopened = mutate(
+        &service,
+        WorkspaceIntent::SetCustomDeadlineDone {
+            assignment_id: essay_id.clone(),
+            done: false,
+        },
+    );
+    assert_eq!(titles(&board(&reopened).custom_today.pinned), ["Final essay"]);
+
+    // Deleting removes it, and only the person's own deadlines delete.
+    let deleted = mutate(
+        &service,
+        WorkspaceIntent::DeleteCustomDeadline {
+            assignment_id: essay_id.clone(),
+        },
+    );
+    let read = board(&deleted);
+    assert!(read.custom_today.pinned.is_empty() && read.custom_record.later.is_empty());
+    assert!(try_mutate(
+        &service,
+        WorkspaceIntent::DeleteCustomDeadline {
+            assignment_id: essay_id
+        },
+    )
+    .is_err());
+
+    // A school-catalog course the person only sits in on: the deadline names
+    // it and stays theirs, through a mark, until they add a course of that
+    // code, whose work it then is.
+    let audit = || {
+        mutate(
+            &service,
+            WorkspaceIntent::SaveCustomDeadline {
+                title: "Audit report".into(),
+                due_at: "2026-12-06T23:59:00+09:00".into(),
+                course_id: None,
+                course_code: Some(" CSC.T999 ".into()),
+                course_title: Some("Audit class".into()),
+                url: None,
+                existing_id: None,
+            },
+        )
+    };
+    let read = board(&audit());
+    let item = &read.custom_today.due_this_week[0];
+    assert_eq!(
+        (item.course_id.as_deref(), item.course_code.as_deref(), item.course_title.as_deref()),
+        (None, Some("CSC.T999"), Some("Audit class"))
+    );
+    let audit_id = item.assignment_id.clone();
+    let pinned = mutate(
+        &service,
+        WorkspaceIntent::SetAssignmentMark {
+            assignment_id: audit_id.clone(),
+            hidden: None,
+            pinned: Some(true),
+            completed_at: None,
+        },
+    );
+    assert_eq!(board(&pinned).custom_today.pinned[0].course_code.as_deref(), Some("CSC.T999"));
+    let joined = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"CSC.T999","title":"Sitting in","instructor":"Teacher","credits":1,"meetings":[]}),
+            term_id: "2026-3Q".into(),
+            existing_id: None,
+        },
+    );
+    let course_id = joined.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|course| course["code"] == "CSC.T999")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let read = board(&joined);
+    assert!(read.custom_today.pinned.is_empty());
+    let item = &read.today.pinned[0];
+    assert_eq!(item.assignment_id, audit_id);
+    assert_eq!(
+        (item.course_id.as_deref(), item.course_code.as_deref(), item.course_title.as_deref()),
+        (Some(course_id.as_str()), None, Some("Sitting in"))
+    );
+}
+
 #[test]
 fn schedule_override_periods_must_name_a_class_slot() {
     let service = service("override-periods");

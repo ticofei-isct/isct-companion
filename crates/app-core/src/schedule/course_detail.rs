@@ -216,6 +216,13 @@ pub struct AssignmentDetail {
     /// Notes the assignment row carries besides the LMS text.
     pub details: String,
     pub attachments: Vec<AssignmentAttachment>,
+    /// A deadline the person added: no LMS behind it; they complete, edit
+    /// and delete it, and `source_url` is the page they gave it.
+    pub custom: bool,
+    /// The school-catalog course a deadline the person added names, while
+    /// they have no course of that code.
+    pub course_code: Option<String>,
+    pub course_title: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -266,6 +273,9 @@ pub(crate) fn assignment_detail(
         body_html: html.preferred,
         original_body_html: html.original,
         details: text(assignment, "details").unwrap_or_default().into(),
+        custom: super::is_custom_assignment(assignment),
+        course_code: owned("courseCode").filter(|_| course_id.is_empty()),
+        course_title: owned("courseTitle").filter(|_| course_id.is_empty()),
     })
 }
 

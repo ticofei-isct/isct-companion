@@ -29,6 +29,7 @@ import {
 } from "../../platform/core-query";
 import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
+import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
 import { LectureExamList, LectureExamDetails } from "./LectureExams";
 import type { LectureMeeting } from "../../generated/persistence";
 
@@ -72,6 +73,7 @@ function LectureDeskBody({
   active,
   renderWorkspace,
   restoreAssignment,
+  deadlines,
   assignmentsRequest,
   railHovered = false,
 }: {
@@ -90,6 +92,7 @@ function LectureDeskBody({
   ) => ReactNode;
   /** Brings a hidden assignment back to Today and this list. */
   restoreAssignment?: (assignmentId: string) => void;
+  deadlines?: CustomDeadlineActions;
   /** Changes when Today asks for the current quarter's assignment list. */
   assignmentsRequest?: number;
 }) {
@@ -367,6 +370,7 @@ function LectureDeskBody({
               entry={entry}
               choose={choose}
               restoreAssignment={restoreAssignment}
+              deadlines={deadlines}
             />
           )}
           {mode === "lectures" && listLoading && <Skeleton count={5} />}

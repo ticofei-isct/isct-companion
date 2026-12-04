@@ -425,6 +425,7 @@ pub fn run() {
             commands::workspace::workspace_revision,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::deadline_courses,
             commands::workspace::mutate_workspace,
             commands::workspace::run_scheduled_task,
             commands::reset::reset_caches,

@@ -2419,6 +2419,19 @@ summary,
   font-size: calc(var(--type-note-size) * var(--text));
   padding-bottom: var(--space-2);
 }
+/* Lecture Desk: the person's own deadlines below the quarter's work */
+.deadlineHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+  padding: var(--space-4) 0 var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.deadlineHead > b {
+  font-size: calc(var(--type-row-size) * var(--text));
+}
 
 /* Today: assignments heading with its count and link */
 .dueSection > header {

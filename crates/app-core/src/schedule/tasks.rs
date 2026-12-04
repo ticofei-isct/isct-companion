@@ -76,7 +76,8 @@ pub struct TermTaskView {
     /// What is left to do: unsubmitted upcoming or pinned work, and work
     /// missed during the last week.
     pub today: AssignmentGroups,
-    /// Every assignment of the quarter, whatever its submission state.
+    /// Every assignment of the quarter, whatever its submission state. The
+    /// current quarter also lists other quarters' work still left to do.
     pub record: AssignmentGroups,
 }
 
@@ -89,6 +90,11 @@ pub struct TaskView {
     pub hand_in_availability: BTreeMap<String, HandInAvailability>,
     pub nearest_by_course: BTreeMap<String, String>,
     pub by_term: BTreeMap<String, TermTaskView>,
+    /// Deadlines the person added without a course, which belong to no
+    /// quarter: `today` keeps every one not yet completed, however long
+    /// past; `record` lists them all. One with a course is that course's
+    /// work, in `by_term`.
+    pub custom: TermTaskView,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -117,6 +123,18 @@ pub enum HandInAvailability {
     PrepareDraft,
 }
 
+/// A deadline the person added (`workspace::save_custom_deadline`), not an
+/// LMS assignment.
+pub(crate) fn is_custom_assignment(row: &Value) -> bool {
+    row.get("custom").and_then(Value::as_bool) == Some(true)
+}
+
+/// A deadline the person added that names a course still in the workspace:
+/// it is that course's work, listed with its quarter's assignments.
+fn course_deadline(row: &Value, known_courses: &HashSet<&str>) -> bool {
+    is_custom_assignment(row) && text(row, "courseId").is_some_and(|id| known_courses.contains(id))
+}
+
 pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> AssignmentState {
     if let Some(state) = assignment_completion(row) {
         return state;
@@ -125,7 +143,10 @@ pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> Assig
         .and_then(|at| parse_timestamp(at).ok())
         .is_some_and(|due| due <= now)
     {
-        if row.get("acceptsSubmission").and_then(Value::as_bool) == Some(true) {
+        // The person's own deadline stays to do until they complete it.
+        if is_custom_assignment(row)
+            || row.get("acceptsSubmission").and_then(Value::as_bool) == Some(true)
+        {
             AssignmentState::Overdue
         } else {
             AssignmentState::Closed
@@ -138,6 +159,8 @@ pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> Assig
 pub(crate) fn hand_in_availability(row: &Value, state: AssignmentState) -> HandInAvailability {
     match (text(row, "sourceUrl").filter(|url| !url.is_empty()), state) {
         (None, _) => HandInAvailability::Unavailable,
+        // The person's own deadline has no LMS submission: its page opens.
+        (Some(_), _) if is_custom_assignment(row) => HandInAvailability::OpenLms,
         (Some(_), AssignmentState::Open | AssignmentState::Overdue) => {
             HandInAvailability::PrepareDraft
         }
@@ -146,6 +169,9 @@ pub(crate) fn hand_in_availability(row: &Value, state: AssignmentState) -> HandI
 }
 
 fn assignment_completion(row: &Value) -> Option<AssignmentState> {
+    if is_custom_assignment(row) {
+        return text(row, "completedAt").map(|_| AssignmentState::Submitted);
+    }
     match text(row, "submission") {
         Some("graded") => Some(AssignmentState::Graded),
         Some("submitted") => Some(AssignmentState::Submitted),
@@ -251,7 +277,9 @@ pub(crate) fn task_view(
     for term in terms {
         // A course on several quarters' timetables (3Q–4Q) lists its work in
         // each. Work whose course is unknown joins the current quarter while
-        // it is still recent.
+        // it is still recent, and so does unfinished work of other quarters.
+        // A deadline the person added for a course is that course's work, and
+        // like their other deadlines it stays to do until they complete it.
         let course_ids: HashSet<String> = scheduled_courses(workspace, &term)
             .iter()
             .filter_map(|row| text(row, "id").map(str::to_owned))
@@ -266,28 +294,39 @@ pub(crate) fn task_view(
         let mut today_pinned = Vec::new();
         for row in array(workspace, "assignments")
             .iter()
-            .filter(|row| visible(row))
+            .filter(|row| {
+                visible(row) && (!is_custom_assignment(row) || course_deadline(row, &known_courses))
+            })
         {
             let Some(id) = text(row, "id") else { continue };
             let due = parsed.get(id).copied();
+            let stays = is_custom_assignment(row);
+            let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
+            let submitted = states.get(id).is_some_and(|state| state.is_submitted());
+            let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
             let belongs = match text(row, "courseId") {
                 Some(course) if known_courses.contains(course) => course_ids.contains(course),
                 _ => current && due.is_some_and(|due| due >= missed_since),
             };
-            if !belongs {
+            // Work still left to do for a course of another quarter (3Q work
+            // due after 4Q starts) stays with the current quarter for as long
+            // as Today would list it, so no shell loses it at the turn.
+            let carried = current
+                && !is_hidden
+                && !submitted
+                && (pinned || stays || due.is_some_and(|due| due >= missed_since));
+            if !belongs && !carried {
                 continue;
             }
-            if row.get("hidden").and_then(Value::as_bool) == Some(true) {
+            if is_hidden {
                 hidden.push((due, id));
                 continue;
             }
-            let submitted = states.get(id).is_some_and(|state| state.is_submitted());
-            let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
             if pinned && !submitted {
                 today_pinned.push((due, id));
             }
             match due {
-                Some(due) if due <= now => past.push((due, id, submitted, pinned)),
+                Some(due) if due <= now => past.push((due, id, submitted, pinned, stays)),
                 Some(due) => upcoming.push((due, id, submitted, pinned)),
                 None => undated.push((id, pinned)),
             }
@@ -324,8 +363,8 @@ pub(crate) fn task_view(
         today_pinned.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
         view.today.pinned_ids = today_pinned.into_iter().map(|(_, id)| id.into()).collect();
         past.sort_by_key(|(due, id, ..)| std::cmp::Reverse((*due, *id)));
-        for (due, id, submitted, pinned) in past {
-            if !submitted && !pinned && due >= missed_since {
+        for (due, id, submitted, pinned, stays) in past {
+            if !submitted && !pinned && (stays || due >= missed_since) {
                 view.today.past_recent_ids.push(id.into());
             }
             if !current || due >= recent_since {
@@ -338,6 +377,7 @@ pub(crate) fn task_view(
         view.record.hidden_ids = hidden.into_iter().map(|(_, id)| id.into()).collect();
         by_term.insert(term, view);
     }
+    let custom = custom_task_view(workspace, &known_courses, &parsed, &states, now);
     Ok(TaskView {
         deadlines,
         states,
@@ -347,7 +387,69 @@ pub(crate) fn task_view(
             .map(|(k, (_, v))| (k, v))
             .collect(),
         by_term,
+        custom,
     })
+}
+
+/// The deadlines the person added without a course, grouped like a
+/// quarter's work, except that nothing leaves `today` by age: only
+/// completing, hiding or deleting one does.
+fn custom_task_view(
+    workspace: &Value,
+    known_courses: &HashSet<&str>,
+    parsed: &BTreeMap<String, DateTime<FixedOffset>>,
+    states: &BTreeMap<String, AssignmentState>,
+    now: DateTime<FixedOffset>,
+) -> TermTaskView {
+    let week = now + Duration::days(7);
+    let mut rows: Vec<_> = array(workspace, "assignments")
+        .iter()
+        .filter(|row| {
+            visible(row) && is_custom_assignment(row) && !course_deadline(row, known_courses)
+        })
+        .filter_map(|row| {
+            let id = text(row, "id")?;
+            Some((parsed.get(id).copied(), id, row))
+        })
+        .collect();
+    // Upcoming first by deadline; past ones newest first.
+    rows.sort_by_key(|(due, id, _)| {
+        let past = due.is_some_and(|due| due <= now);
+        (
+            past,
+            due.filter(|_| !past),
+            std::cmp::Reverse(due.filter(|_| past)),
+            *id,
+        )
+    });
+    let mut view = TermTaskView::default();
+    for (due, id, row) in rows {
+        if row.get("hidden").and_then(Value::as_bool) == Some(true) {
+            view.record.hidden_ids.push(id.into());
+            continue;
+        }
+        let done = states.get(id).is_some_and(|state| state.is_submitted());
+        let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
+        let groups: &mut [&mut AssignmentGroups] = if done {
+            &mut [&mut view.record]
+        } else {
+            &mut [&mut view.today, &mut view.record]
+        };
+        for group in groups.iter_mut() {
+            let ids = match due {
+                _ if pinned && !done => &mut group.pinned_ids,
+                Some(due) if due <= now => &mut group.past_recent_ids,
+                Some(due) if due <= week => &mut group.due_this_week_ids,
+                Some(_) => &mut group.later_ids,
+                None => &mut group.undated_ids,
+            };
+            ids.push(id.into());
+        }
+        if !done && due.is_some_and(|due| due > now) {
+            view.pending_ids.push(id.into());
+        }
+    }
+    view
 }
 
 pub(crate) fn deadline_view(

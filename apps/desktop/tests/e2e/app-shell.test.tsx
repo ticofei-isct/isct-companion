@@ -15,6 +15,7 @@ import {
   planItemFor,
   planningWeekFor,
   lectureListFor,
+  noCustomDeadlines,
   typeInto,
   until,
   watchConsoleErrors,
@@ -173,6 +174,7 @@ function shellQueries(): QueryTable {
       planningWeekFor(core.workspace),
     taskView: {
       byTerm: {},
+      custom: noCustomDeadlines(),
       nearestByCourse: {},
       deadlines: {},
       states: {},

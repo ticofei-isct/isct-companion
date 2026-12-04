@@ -894,6 +894,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let mut ended = data.clone();
     ended["currentTerm"] = json!("2026-2Q");
     let ended = task_view(&ended, now).unwrap();
+    let next = &ended.by_term["2026-2Q"];
     let ended = &ended.by_term["2026-1Q"].record;
     assert_eq!(
         ended.past_recent_ids,
@@ -901,6 +902,46 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     assert!(ended.past_earlier_ids.is_empty());
     assert_eq!(ended.hidden_ids, vec!["hidden"]);
+    // The next quarter keeps the old quarter's work still left to do (open,
+    // pinned, missed this week) on Today and in its record, but not what is
+    // submitted, hidden, undated or missed longer ago.
+    assert_eq!(next.pending_ids, term.pending_ids);
+    for groups in [&next.today, &next.record] {
+        assert_eq!(groups.due_this_week_ids, vec!["soon"]);
+        assert!(groups.later_ids.is_empty() && groups.undated_ids.is_empty());
+        assert!(groups.past_earlier_ids.is_empty() && groups.hidden_ids.is_empty());
+    }
+    assert_eq!(next.today.pinned_ids, term.today.pinned_ids);
+    assert_eq!(next.today.past_recent_ids, term.today.past_recent_ids);
+    assert_eq!(next.record.pinned_ids, vec!["later"]);
+    assert_eq!(
+        next.record.past_recent_ids,
+        vec!["orphan", "past", "missed"]
+    );
+    // A deadline the person added for a course is that course's work, and it
+    // stays on Today, however long missed, until completed; one without a
+    // course stays apart in `custom`.
+    let mut own = data.clone();
+    own["assignments"].as_array_mut().unwrap().extend([
+        json!({"id":"own-old","courseId":"course","title":"Own report","dueAt":"2026-03-01T10:00:00+09:00","custom":true}),
+        json!({"id":"own-done","courseId":"course","title":"Own done","dueAt":"2026-04-12T09:00:00+09:00","custom":true,"completedAt":"2026-04-12T08:00:00.000Z"}),
+        json!({"id":"own-free","courseId":"","title":"Free","dueAt":"2026-03-01T10:00:00+09:00","custom":true}),
+    ]);
+    let with_own = task_view(&own, now).unwrap();
+    let mine = &with_own.by_term["2026-1Q"];
+    assert_eq!(mine.today.past_recent_ids, vec!["orphan", "missed", "own-old"]);
+    assert_eq!(
+        mine.record.past_recent_ids,
+        vec!["orphan", "past", "own-done", "past-done", "missed"]
+    );
+    assert_eq!(mine.record.past_earlier_ids, vec!["old", "own-old"]);
+    assert_eq!(with_own.custom.today.past_recent_ids, vec!["own-free"]);
+    assert_eq!(with_own.custom.record.past_recent_ids, vec!["own-free"]);
+    own["currentTerm"] = json!("2026-2Q");
+    let carried = task_view(&own, now).unwrap();
+    let carried = &carried.by_term["2026-2Q"];
+    assert_eq!(carried.today.past_recent_ids, vec!["orphan", "missed", "own-old"]);
+    assert!(!carried.record.past_recent_ids.contains(&"own-done".to_owned()));
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,

@@ -69,6 +69,9 @@ pub struct DeadlineItem {
     pub assignment_id: String,
     pub course_id: Option<String>,
     pub course_title: Option<String>,
+    /// The school-catalog course a deadline the person added names, while
+    /// they have no course of that code; `course_title` is its title.
+    pub course_code: Option<String>,
     pub color: Option<String>,
     pub title: String,
     pub due_at: Option<String>,
@@ -80,6 +83,8 @@ pub struct DeadlineItem {
     pub hidden: bool,
     pub grade: Option<String>,
     pub source_url: Option<String>,
+    /// A deadline the person added: they complete, edit and delete it.
+    pub custom: bool,
 }
 
 impl DeadlineItem {
@@ -215,7 +220,9 @@ impl DeadlineGroups {
 }
 
 /// The quarter's assignment timeline as rows: `today` is what is left to do,
-/// `record` every assignment whatever its state (`TermTaskView`).
+/// `record` every assignment whatever its state (`TermTaskView`). The
+/// deadlines the person added belong to no quarter and come apart, in
+/// `custom_today` and `custom_record` (`TaskView::custom`).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +230,33 @@ pub struct AssignmentBoard {
     pub term: String,
     pub today: DeadlineGroups,
     pub record: DeadlineGroups,
+    pub custom_today: DeadlineGroups,
+    pub custom_record: DeadlineGroups,
+    /// The courses a deadline the person adds can name: the board's
+    /// quarter's. A course page adds one for its own course, of any quarter.
+    pub course_choices: Vec<DeadlineCourse>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DeadlineCourse {
+    pub course_id: String,
+    pub title: String,
+    pub color: String,
+}
+
+fn course_choices(workspace: &Value, term: &str) -> Vec<DeadlineCourse> {
+    super::scheduled_courses(workspace, term)
+        .iter()
+        .filter_map(|course| {
+            Some(DeadlineCourse {
+                course_id: text(course, "id")?.into(),
+                title: text(course, "title").unwrap_or_default().into(),
+                color: display_color(course),
+            })
+        })
+        .collect()
 }
 
 pub(super) fn jst() -> Result<FixedOffset, ScheduleError> {
@@ -281,7 +315,8 @@ pub(super) fn deadline_item(
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
-    let course_id = text(row, "courseId");
+    // A deadline the person added without a course stores "".
+    let course_id = text(row, "courseId").filter(|id| !id.is_empty());
     let course = course_id.and_then(|id| super::visible_by_id(workspace, "courses", id));
     let deadline = text(row, "dueAt")
         .and_then(|raw| super::parse_timestamp(raw).ok())
@@ -290,7 +325,15 @@ pub(super) fn deadline_item(
     Some(DeadlineItem {
         assignment_id: id.into(),
         course_id: course_id.map(str::to_owned),
-        course_title: course.and_then(|c| text(c, "title")).map(str::to_owned),
+        // A deadline the person added for a catalog course they do not have
+        // names that course.
+        course_title: course
+            .and_then(|c| text(c, "title"))
+            .or_else(|| text(row, "courseTitle"))
+            .map(str::to_owned),
+        course_code: text(row, "courseCode")
+            .filter(|_| course_id.is_none())
+            .map(str::to_owned),
         color: course.map(display_color),
         title: text(row, "title").unwrap_or_default().into(),
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
@@ -304,6 +347,7 @@ pub(super) fn deadline_item(
             .filter(|grade| !grade.trim().is_empty())
             .map(str::to_owned),
         source_url: text(row, "sourceUrl").map(str::to_owned),
+        custom: super::is_custom_assignment(row),
     })
 }
 
@@ -690,8 +734,26 @@ pub(super) fn open_assignment_groups(
 ) -> Result<DeadlineGroups, ScheduleError> {
     let term = reminder_term(workspace);
     let mut view = task_view(workspace, now)?;
-    let groups = view.by_term.remove(&term).unwrap_or_default();
-    Ok(deadline_groups(workspace, &groups.today, now))
+    let mut groups = view.by_term.remove(&term).unwrap_or_default().today;
+    // Widgets list the person's own deadlines with the quarter's work.
+    let custom = view.custom.today;
+    let by_due = |ids: &mut Vec<String>, more: Vec<String>, newest_first: bool| {
+        ids.extend(more);
+        ids.sort_by_key(|id| {
+            view.deadlines
+                .get(id)
+                .and_then(|deadline| super::parse_timestamp(&deadline.at).ok())
+        });
+        if newest_first {
+            ids.reverse();
+        }
+    };
+    by_due(&mut groups.pinned_ids, custom.pinned_ids, false);
+    by_due(&mut groups.due_this_week_ids, custom.due_this_week_ids, false);
+    by_due(&mut groups.later_ids, custom.later_ids, false);
+    by_due(&mut groups.past_recent_ids, custom.past_recent_ids, true);
+    groups.undated_ids.extend(custom.undated_ids);
+    Ok(deadline_groups(workspace, &groups, now))
 }
 
 pub(crate) fn assignment_board(
@@ -706,6 +768,9 @@ pub(crate) fn assignment_board(
     Ok(AssignmentBoard {
         today: deadline_groups(workspace, &groups.today, now),
         record: deadline_groups(workspace, &groups.record, now),
+        custom_today: deadline_groups(workspace, &view.custom.today, now),
+        custom_record: deadline_groups(workspace, &view.custom.record, now),
+        course_choices: course_choices(workspace, &term),
         term,
     })
 }

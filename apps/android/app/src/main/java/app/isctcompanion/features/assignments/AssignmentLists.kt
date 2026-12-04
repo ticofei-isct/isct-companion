@@ -76,9 +76,9 @@ import java.time.Instant
 import kotlinx.coroutines.launch
 
 /** 今日's 課題: what is left to do this quarter, in the groups of Core's task
- * timeline (`AssignmentBoard.today`), as items of 今日's list. Swipe right
- * pins, swipe left hides; every assignment, submitted and hidden included,
- * sits behind すべて. */
+ * timeline (`AssignmentBoard.today`), as items of 今日's list, then the
+ * person's own deadlines. Swipe right pins, swipe left hides; every
+ * assignment, submitted and hidden included, sits behind すべて. */
 fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled: Boolean = true, openRecord: () -> Unit) {
     board ?: return
     item(key = "assignments-header") {
@@ -114,22 +114,62 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
             EmptyState(Icons.Rounded.CheckCircle, t("assignments.noUnsubmittedAssignments"))
         }
     }
+    customDeadlines(board.customToday, now, record = false)
+}
+
+/** The person's own deadlines (`AssignmentBoard.customToday` or
+ * `customRecord`), which belong to no quarter and stay until they complete,
+ * hide or delete them, under the way to add one. */
+private fun LazyListScope.customDeadlines(groups: DeadlineGroups, now: Instant, record: Boolean) {
+    item(key = "deadlines-header") {
+        var adding by remember { mutableStateOf(false) }
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.fillMaxWidth().padding(top = Theme.space9, start = Theme.space2),
+        ) {
+            Text(
+                t("assignments.myDeadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                color = Theme.colors.ink, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { adding = true }) { Text(t("assignments.addDeadline")) }
+        }
+        if (adding) CustomDeadlineEditor(null) { adding = false }
+    }
+    val key = "deadlines"
+    group(t("common.pinned"), groups.pinned, now, key = key)
+    group(t("common.thisWeek"), groups.dueThisWeek, now, key = key)
+    group(t("assignments.nextWeekAndLater"), groups.later, now, key = key)
+    group(t(if (record) "common.past" else "common.overdue"), groups.pastRecent, now, key = key)
+    if (record) {
+        group(t("common.earlier"), groups.pastEarlier, now, key = key)
+        group(t("assignments.hidden"), groups.hidden, now, restores = true, key = key)
+    }
+    if (groups.isEmpty() && (!record || groups.pastEarlier.isEmpty() && groups.hidden.isEmpty())) {
+        item(key = "deadlines-empty") {
+            Text(
+                t("assignments.shownUntilDone"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
+                modifier = Modifier.padding(top = Theme.space3, start = Theme.space2),
+            )
+        }
+    }
 }
 
 private fun DeadlineGroups.isEmpty() =
     pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
 
-/** One titled card of rows; open rows pin and hide by swiping. */
+/** One titled card of rows; open rows pin and hide by swiping. [key] tells
+ * apart two lists' groups of the same title. */
 private fun LazyListScope.group(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
     restores: Boolean = false,
+    key: String = "",
 ) {
     if (items.isEmpty()) return
-    item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
+    item(key = "label-$key$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
     items.forEachIndexed { index, row ->
-        item(key = "$title-${row.assignmentId}") {
+        item(key = "$key$title-${row.assignmentId}") {
             val shape = RoundedCornerShape(
                 topStart = if (index == 0) Theme.radiusSurface else 0.dp,
                 topEnd = if (index == 0) Theme.radiusSurface else 0.dp,
@@ -254,8 +294,9 @@ fun AssignmentListScreen() {
     }
 }
 
-/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
- * older past work stays folded, hidden work comes back from here. */
+/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`),
+ * then the person's own deadlines, done ones included; older past work stays
+ * folded, hidden work comes back from here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordScreen() {
@@ -295,6 +336,7 @@ fun RecordScreen() {
                 }
                 group(t("assignments.hidden"), record.hidden, now, restores = true)
             }
+            model.board?.let { customDeadlines(it.customRecord, now, record = true) }
         }
     }
 }

@@ -4,7 +4,10 @@ import type {
   WorkspaceMutation,
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
-import type { FinderPage } from "../generated/persistence";
+import type {
+  DeadlineCourseSearch,
+  FinderPage,
+} from "../generated/persistence";
 import type { Localized } from "../lib/model";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
@@ -264,6 +267,8 @@ export interface DesktopBridge
   /** Commits one intent; answers what it changed and the next revision. */
   mutateWorkspace(mutation: WorkspaceMutation): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** The courses beyond this quarter's a deadline the person adds can name. */
+  deadlineCourses(input: string): Promise<DeadlineCourseSearch>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
     /** The changes the values read (`WorkspaceQuery::reads`). */
@@ -339,6 +344,7 @@ export function createTauriDesktopBridge(
     },
     mutateWorkspace: (mutation) => result("mutate_workspace", { mutation }),
     finderQuery: (request) => result("finder_query", { request }),
+    deadlineCourses: (input) => result("deadline_courses", { input }),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),

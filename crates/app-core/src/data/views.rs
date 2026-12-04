@@ -82,6 +82,46 @@ fn latest_overlay<'a>(rows: &'a [Value], names: impl Fn(&Value) -> bool) -> Opti
         .max_by_key(|row| written(row))
 }
 
+/// The assignment a mark of a deadline the person added carries. Its id is
+/// the mark's source key, which every device's mark for it shares. One that
+/// names a school-catalog course belongs to the person's course of that code
+/// (`codes`, code to course id) once they have one.
+fn custom_assignment(mark: &Value, codes: &BTreeMap<String, String>) -> Option<Value> {
+    let custom = mark.get("custom")?;
+    let key = mark.get("sourceKey").and_then(Value::as_str)?;
+    let code = custom_course_code(mark);
+    let course_id = match code {
+        Some(code) => codes.get(code).map(String::as_str).unwrap_or_default(),
+        None => custom.get("courseId").and_then(Value::as_str).unwrap_or_default(),
+    };
+    Some(json!({
+        "id": key,
+        "rev": mark.get("rev").cloned().unwrap_or(json!(1)),
+        "updatedAt": mark.get("updatedAt"),
+        "updatedBy": mark.get("updatedBy"),
+        "kind": "assignment",
+        "courseId": course_id,
+        "courseCode": code,
+        "courseTitle": code.and(custom.get("courseTitle")),
+        "title": custom.get("title"),
+        "details": "",
+        "dueAt": custom.get("dueAt"),
+        "sourceKey": key,
+        "sourceUrl": custom.get("url"),
+        "hidden": mark.get("hidden").and_then(Value::as_bool).unwrap_or(false),
+        "pinned": mark.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+        "completedAt": mark.get("completedAt"),
+        "custom": true,
+        "source": {"provider": "manual"},
+    }))
+}
+
+fn custom_course_code(mark: &Value) -> Option<&str> {
+    mark.pointer("/custom/courseCode")
+        .and_then(Value::as_str)
+        .filter(|code| !code.is_empty())
+}
+
 pub(super) struct ViewReader {
     /// A read connection of its own, because its authorizer records what a
     /// view reads.
@@ -438,11 +478,35 @@ impl DataStore {
         } else {
             Vec::new()
         };
+        // A deadline the person added that names a catalog course needs the
+        // person's courses, read here when the view left them out.
+        let mut codes = BTreeMap::new();
+        if marks.iter().any(|mark| custom_course_code(mark).is_some()) {
+            let read;
+            let courses = match workspace["courses"].as_array().filter(|_| wants("courses")) {
+                Some(courses) => courses,
+                None => {
+                    read = course_merge::read(connection, "course")?;
+                    &read
+                }
+            };
+            for course in courses
+                .iter()
+                .filter(|course| course.get("deletedAt").is_none_or(Value::is_null))
+            {
+                if let (Some(code), Some(id)) = (
+                    course.get("code").and_then(Value::as_str),
+                    course.get("id").and_then(Value::as_str),
+                ) {
+                    codes.entry(code.to_owned()).or_insert_with(|| id.to_owned());
+                }
+            }
+        }
         if let Some(assignments) = workspace
             .get_mut("assignments")
             .and_then(Value::as_array_mut)
         {
-            for assignment in assignments {
+            for assignment in assignments.iter_mut() {
                 let Some(id) = assignment.get("id").and_then(Value::as_str) else {
                     continue;
                 };
@@ -469,6 +533,19 @@ impl DataStore {
                     }
                 }
             }
+            // Deadlines the person added are marks that carry their own
+            // assignment; every reader sees them as assignments.
+            let keys: BTreeSet<&str> = marks
+                .iter()
+                .filter(|mark| mark.get("deletedAt").is_none() && mark.get("custom").is_some())
+                .filter_map(|mark| mark.get("sourceKey").and_then(Value::as_str))
+                .collect();
+            assignments.extend(keys.into_iter().filter_map(|key| {
+                latest_overlay(&marks, |mark| {
+                    mark.get("sourceKey").and_then(Value::as_str) == Some(key)
+                })
+                .and_then(|mark| custom_assignment(mark, &codes))
+            }));
         }
         Self::settings_into(connection, &mut workspace)?;
         if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
