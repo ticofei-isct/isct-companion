@@ -80,7 +80,7 @@
   "assignments.noCourse": "No course",
   "assignments.openLink": "Open link",
   "assignments.reopen": "Not done",
-  "assignments.deadlineCourseHint": "With a course it is that course's assignment; without one it sits under Other on Today and is deleted once completed",
+  "assignments.deadlineCourseHint": "With a course it is that course's assignment; without one it sits under Other on Today and is deleted once completed or a day after it is due",
   "cameraPreview.cameraPreview": "Camera preview",
   "capabilities.aDesktopScheduleIsActive": "A desktop schedule is active while the app is open.",
   "capabilities.addYourOwnGoogleOr": "Add your own Google or Microsoft OAuth client ID.",

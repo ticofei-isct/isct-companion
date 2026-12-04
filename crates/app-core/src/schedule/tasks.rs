@@ -218,22 +218,40 @@ pub(crate) fn assignment_submitted(row: &Value) -> bool {
 const TODAY_MISSED_DAYS: i64 = 7;
 /// The current quarter's record shows the last two weeks of past work.
 const RECORD_RECENT_DAYS: i64 = 14;
+/// A deadline of その他 is gone a day after it is due.
+const OTHER_KEPT_DAYS: i64 = 1;
+
+/// A deadline of その他 whose day of grace is over: no list shows it any more.
+/// One the person added for a course is that course's work and keeps its rules.
+fn other_deadline_expired(row: &Value, now: DateTime<FixedOffset>) -> bool {
+    text(row, "dueAt")
+            .and_then(|at| parse_timestamp(at).ok())
+            .is_some_and(|due| due + Duration::days(OTHER_KEPT_DAYS) <= now)
+}
 
 /// Instants at which Today can move or remove an open assignment.
 pub(super) fn assignment_boundaries(
     workspace: &Value,
 ) -> impl Iterator<Item = DateTime<FixedOffset>> + '_ {
+    let known_courses = known_courses(workspace);
     array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row))
-        .filter_map(|row| {
+        .filter_map(move |row| {
             let due = parse_timestamp(text(row, "dueAt")?).ok()?;
-            // Missed work leaves the recent list just after the grace date.
-            Some([
-                due - Duration::days(7),
-                due,
-                due + Duration::days(TODAY_MISSED_DAYS) + Duration::milliseconds(1),
-            ])
+            // Missed work leaves the recent list just after the grace date;
+            // a deadline of その他 leaves every list a day after it is due.
+            let gone = (is_custom_assignment(row) && !course_deadline(row, &known_courses))
+                .then(|| due + Duration::days(OTHER_KEPT_DAYS));
+            Some(
+                [
+                    due - Duration::days(7),
+                    due,
+                    due + Duration::days(TODAY_MISSED_DAYS) + Duration::milliseconds(1),
+                ]
+                .into_iter()
+                .chain(gone),
+            )
         })
         .flatten()
 }
@@ -416,8 +434,8 @@ pub(crate) fn task_view(
 }
 
 /// The deadlines the person added for no course of theirs (その他), grouped
-/// like a quarter's work except that nothing leaves by age: completing one
-/// deletes it, and deleting is the only way out.
+/// like a quarter's work. Completing one deletes it, and a day after it is
+/// due it is gone, done or not.
 fn other_deadlines(
     workspace: &Value,
     known_courses: &HashSet<&str>,
@@ -432,6 +450,7 @@ fn other_deadlines(
             visible(row)
                 && is_custom_assignment(row)
                 && !course_deadline(row, known_courses)
+                && !other_deadline_expired(row, now)
                 && row.get("hidden").and_then(Value::as_bool) != Some(true)
         })
         .filter_map(|row| {

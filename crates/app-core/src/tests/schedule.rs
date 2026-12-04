@@ -920,12 +920,14 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     // A deadline the person added for a course is that course's work, which
     // leaves Today a week after it is missed like the rest; one without a
-    // course stays apart in `other`, however long missed.
+    // course stays apart in `other`, and is gone a day after it is due, when
+    // Core plans a wake.
     let mut own = data.clone();
     own["assignments"].as_array_mut().unwrap().extend([
         json!({"id":"own-old","courseId":"course","title":"Own report","dueAt":"2026-03-01T10:00:00+09:00","custom":true}),
         json!({"id":"own-done","courseId":"course","title":"Own done","dueAt":"2026-04-12T09:00:00+09:00","custom":true,"completedAt":"2026-04-12T08:00:00.000Z"}),
-        json!({"id":"own-free","courseId":"","title":"Free","dueAt":"2026-03-01T10:00:00+09:00","custom":true}),
+        json!({"id":"own-free","courseId":"","title":"Free","dueAt":"2026-04-12T10:00:00+09:00","custom":true}),
+        json!({"id":"own-gone","courseId":"","title":"Gone","dueAt":"2026-04-12T08:00:00+09:00","custom":true}),
     ]);
     let with_own = task_view(&own, now).unwrap();
     let mine = &with_own.by_term["2026-1Q"];
@@ -936,6 +938,10 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     assert_eq!(mine.record.past_earlier_ids, vec!["old", "own-old"]);
     assert_eq!(with_own.other.past_recent_ids, vec!["own-free"]);
+    let day_after = |due: &str| DateTime::parse_from_rfc3339(due).unwrap() + chrono::Duration::days(1);
+    let boundaries: Vec<_> = super::tasks::assignment_boundaries(&own).collect();
+    assert!(boundaries.contains(&day_after("2026-04-12T10:00:00+09:00")));
+    assert!(!boundaries.contains(&day_after("2026-04-12T09:00:00+09:00")));
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,

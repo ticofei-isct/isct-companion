@@ -80,7 +80,7 @@
   "assignments.noCourse": "授業なし",
   "assignments.openLink": "リンクを開く",
   "assignments.reopen": "未完了に戻す",
-  "assignments.deadlineCourseHint": "授業を選ぶとその授業の課題になります。選ばないものは今日の「その他」に入り、完了すると削除されます",
+  "assignments.deadlineCourseHint": "授業を選ぶとその授業の課題になります。選ばないものは今日の「その他」に入り、完了するか締切の1日後に削除されます",
   "cameraPreview.cameraPreview": "カメラプレビュー",
   "capabilities.aDesktopScheduleIsActive": "アプリの起動中にスケジュールが実行されます。",
   "capabilities.addYourOwnGoogleOr": "GoogleまたはMicrosoftのOAuthクライアントIDを設定してください。",

@@ -558,12 +558,12 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
         None,
     )
     .unwrap();
-    let saved = save("Old", "2026-01-10T10:00:00+09:00", None, None).unwrap();
+    let saved = save("Old", "2026-12-04T09:00:00+09:00", None, None).unwrap();
     let read = board(&saved);
     // Of no course: not a quarter's work, only その他 lists them.
     assert!(read.today.due_this_week.is_empty() && read.today.past_recent.is_empty());
     assert_eq!(titles(&read.other.due_this_week), ["Essay"]);
-    // Missed eleven months ago and still to do.
+    // Missed this morning and still to do.
     assert_eq!(titles(&read.other.past_recent), ["Old"]);
     let essay = &read.other.due_this_week[0];
     assert!(essay.custom && essay.other && essay.assignment_id.starts_with("custom:"));

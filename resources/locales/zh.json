@@ -79,7 +79,7 @@
   "assignments.noCourse": "不关联课程",
   "assignments.openLink": "打开链接",
   "assignments.reopen": "标为未完成",
-  "assignments.deadlineCourseHint": "选了课程就算该课的作业；不选课程的放在今日的“其他”，完成后删除",
+  "assignments.deadlineCourseHint": "选了课程就算该课的作业；不选课程的放在今日的“其他”，完成后或截止一天后删除",
   "assignments.showCountEarlier": "显示更早的 {{count}} 项",
   "cameraPreview.cameraPreview": "摄像头预览",
   "capabilities.aDesktopScheduleIsActive": "桌面端任务在应用运行期间执行。",

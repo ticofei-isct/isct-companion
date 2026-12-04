@@ -86,21 +86,27 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
     board ?: return
     item(key = "assignments-header") {
         var adding by remember { mutableStateOf(false) }
+        // Title, note and button share one baseline, as iOS lines them up: a
+        // TextButton is taller than its label, so bottoms would lift the label.
         Row(
-            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(Theme.space4),
             modifier = Modifier.fillMaxWidth().padding(top = if (titled) Theme.space9 else 0.dp, start = Theme.space2),
         ) {
             // On its own page the top bar already names the list.
             if (titled) {
-                Text(t("today.deadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
+                Text(
+                    t("today.deadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
+                )
             }
             Text(
                 t("assignments.quarterUnsubmittedOnly", "quarter" to Format.quarter(board.term)),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.weight(1f).padding(bottom = 3.dp),
+                modifier = Modifier.weight(1f).alignByBaseline(),
             )
-            TextButton(onClick = { adding = true }) { Text(t("assignments.addDeadline")) }
+            TextButton(onClick = { adding = true }, modifier = Modifier.alignByBaseline()) {
+                Text(t("assignments.addDeadline"))
+            }
         }
         if (adding) CustomDeadlineEditor(null) { adding = false }
     }
