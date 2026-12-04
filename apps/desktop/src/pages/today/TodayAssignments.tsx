@@ -53,7 +53,9 @@ export function TodayAssignments({
         key={assignment.id}
         actions={
           assignment.custom && deadlines
-            ? customDeadlineMenu(assignment, deadlines, hideAssignment)
+            ? customDeadlineMenu(assignment, deadlines, {
+                hide: hideAssignment,
+              })
             : []
         }
       >
@@ -91,7 +93,7 @@ export function TodayAssignments({
       </ContextMenu>
     );
   };
-  const customRow = (assignment: Assignment) => {
+  const otherRow = (assignment: Assignment) => {
     const course = data.courses.find(
       (item) => item.id === assignment.courseId && !item.deletedAt,
     );
@@ -105,7 +107,7 @@ export function TodayAssignments({
         key={assignment.id}
         actions={
           deadlines
-            ? customDeadlineMenu(assignment, deadlines, hideAssignment)
+            ? customDeadlineMenu(assignment, deadlines, { other: true })
             : []
         }
       >
@@ -134,7 +136,7 @@ export function TodayAssignments({
           {deadlines && (
             <UiButton
               className="textButton"
-              onClick={() => deadlines.setDone(assignment.id, true)}
+              onClick={() => deadlines.finish(assignment)}
             >
               {t("common.done")}
             </UiButton>
@@ -143,71 +145,70 @@ export function TodayAssignments({
       </ContextMenu>
     );
   };
-  const custom = taskView?.custom.today;
-  const customCount = taskView?.custom.pendingIds.length ?? 0;
+  const other = taskView?.other;
+  const otherCount = Object.values(other ?? {}).flat().length;
+  const reveal = `dueList${tasksReveal ? ` ${tasksReveal}` : ""}`;
+  // 締切: the quarter's 課題 always, then その他, the person's deadlines of no
+  // course, only while there is one.
   return (
-    <>
-      <section
-        className="todaySection dueSection"
-        data-today-section="assignments"
-      >
-        <header>
-          <h2>{t("common.assignments")}</h2>
-          <span>
-            {pendingCount
-              ? t("today.countActive", { count: pendingCount })
-              : t("today.allClear")}
-          </span>
-          {openAssignments && (
-            <UiButton className="textButton" onClick={openAssignments}>
-              {t("common.allAssignments")} →
-            </UiButton>
-          )}
-        </header>
-        {tasksLoading ? (
-          <Skeleton count={3} />
-        ) : (
-          <div className={`dueList${tasksReveal ? ` ${tasksReveal}` : ""}`}>
-            <AssignmentGroupList
-              groups={taskTerm?.today}
-              assignments={byAssignment}
-              row={row}
-              thisWeekLimit={DUE_ROWS}
-              pastLabel={t("today.missed")}
-              empty={t("today.nothingDueThisWeek")}
-            />
-          </div>
+    <section
+      className="todaySection dueSection"
+      data-today-section="assignments"
+    >
+      <header>
+        <h2>{t("today.deadlines")}</h2>
+        <span>
+          {pendingCount + otherCount
+            ? t("today.countActive", { count: pendingCount + otherCount })
+            : t("today.allClear")}
+        </span>
+        {deadlines && (
+          <UiButton className="textButton" onClick={() => deadlines.add()}>
+            + {t("assignments.addDeadline")}
+          </UiButton>
         )}
-      </section>
-      {(deadlines || customCount > 0) && (
-        <section
-          className="todaySection dueSection"
-          data-today-section="deadlines"
-        >
-          <header>
-            <h2>{t("assignments.myDeadlines")}</h2>
-            {customCount > 0 && (
-              <span>{t("today.countActive", { count: customCount })}</span>
-            )}
-            {deadlines && (
-              <UiButton className="textButton" onClick={() => deadlines.add()}>
-                + {t("assignments.addDeadline")}
-              </UiButton>
-            )}
-          </header>
-          {!tasksLoading && (
-            <div className={`dueList${tasksReveal ? ` ${tasksReveal}` : ""}`}>
+      </header>
+      {tasksLoading ? (
+        <Skeleton count={3} />
+      ) : (
+        <>
+          <div className="dueKind">
+            <header>
+              <h3>{t("common.assignments")}</h3>
+              {openAssignments && (
+                <UiButton className="textButton" onClick={openAssignments}>
+                  {t("common.allAssignments")} →
+                </UiButton>
+              )}
+            </header>
+            <div className={reveal}>
               <AssignmentGroupList
-                groups={custom}
+                groups={taskTerm?.today}
                 assignments={byAssignment}
-                row={customRow}
+                row={row}
+                thisWeekLimit={DUE_ROWS}
                 pastLabel={t("today.missed")}
-                empty={t("assignments.shownUntilDone")}
+                empty={t("today.nothingDueThisWeek")}
               />
             </div>
+          </div>
+          {otherCount > 0 && (
+            <div className="dueKind">
+              <header>
+                <h3>{t("today.otherDeadlines")}</h3>
+              </header>
+              <div className={reveal}>
+                <AssignmentGroupList
+                  groups={other}
+                  assignments={byAssignment}
+                  row={otherRow}
+                  pastLabel={t("today.missed")}
+                />
+              </div>
+            </div>
           )}
-        </section>
+        </>
       )}
-    </>
+    </section>
   );
 }

@@ -918,9 +918,9 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         next.record.past_recent_ids,
         vec!["orphan", "past", "missed"]
     );
-    // A deadline the person added for a course is that course's work, and it
-    // stays on Today, however long missed, until completed; one without a
-    // course stays apart in `custom`.
+    // A deadline the person added for a course is that course's work, which
+    // leaves Today a week after it is missed like the rest; one without a
+    // course stays apart in `other`, however long missed.
     let mut own = data.clone();
     own["assignments"].as_array_mut().unwrap().extend([
         json!({"id":"own-old","courseId":"course","title":"Own report","dueAt":"2026-03-01T10:00:00+09:00","custom":true}),
@@ -929,19 +929,13 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     ]);
     let with_own = task_view(&own, now).unwrap();
     let mine = &with_own.by_term["2026-1Q"];
-    assert_eq!(mine.today.past_recent_ids, vec!["orphan", "missed", "own-old"]);
+    assert_eq!(mine.today.past_recent_ids, vec!["orphan", "missed"]);
     assert_eq!(
         mine.record.past_recent_ids,
         vec!["orphan", "past", "own-done", "past-done", "missed"]
     );
     assert_eq!(mine.record.past_earlier_ids, vec!["old", "own-old"]);
-    assert_eq!(with_own.custom.today.past_recent_ids, vec!["own-free"]);
-    assert_eq!(with_own.custom.record.past_recent_ids, vec!["own-free"]);
-    own["currentTerm"] = json!("2026-2Q");
-    let carried = task_view(&own, now).unwrap();
-    let carried = &carried.by_term["2026-2Q"];
-    assert_eq!(carried.today.past_recent_ids, vec!["orphan", "missed", "own-old"]);
-    assert!(!carried.record.past_recent_ids.contains(&"own-done".to_owned()));
+    assert_eq!(with_own.other.past_recent_ids, vec!["own-free"]);
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,

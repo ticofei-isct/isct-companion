@@ -2419,24 +2419,27 @@ summary,
   font-size: calc(var(--type-note-size) * var(--text));
   padding-bottom: var(--space-2);
 }
-/* Lecture Desk: the person's own deadlines below the quarter's work */
-.deadlineHead {
+/* Today: 締切's heading with its count and the way to add one, then its
+   parts (課題, その他), each under a heading of its own */
+.dueSection > header {
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+.dueKind + .dueKind {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.dueKind > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  margin-top: var(--space-8);
-  padding: var(--space-4) 0 var(--space-2);
-  border-top: 1px solid var(--line);
+  padding-bottom: var(--space-2);
 }
-.deadlineHead > b {
-  font-size: calc(var(--type-row-size) * var(--text));
-}
-
-/* Today: assignments heading with its count and link */
-.dueSection > header {
-  flex-wrap: wrap;
-  gap: var(--space-5);
+.dueKind > header h3 {
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 600;
 }
 .dueScope {
   display: inline-flex;

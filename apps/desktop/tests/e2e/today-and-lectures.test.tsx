@@ -12,7 +12,7 @@ import {
   overviewFor,
   planningWeekFor,
   lectureListFor,
-  noCustomDeadlines,
+  noOtherDeadlines,
   lectureSearchFor,
   until,
   workspaceFixture,
@@ -188,7 +188,7 @@ function taskViewFor(workspace: Workspace, term: TermId = TERM): TaskView {
     ),
     handInAvailability: {},
     nearestByCourse: {},
-    custom: noCustomDeadlines(),
+    other: noOtherDeadlines(),
     byTerm: {
       [term]: {
         pendingIds: pick("upcoming"),

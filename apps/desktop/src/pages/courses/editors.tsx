@@ -675,12 +675,15 @@ export type DeadlineDraft = {
  * validates and stores it. */
 export function CustomDeadlineEditor({
   assignment,
+  courseId,
   courses,
   onClose,
   onSave,
   onDelete,
 }: {
   assignment?: Assignment;
+  /** The course a new one starts with: the course page's it was added on. */
+  courseId?: string;
   courses: readonly DeadlineCourse[];
   onClose: () => void;
   onSave: (draft: DeadlineDraft) => Promise<unknown> | void;
@@ -692,7 +695,9 @@ export function CustomDeadlineEditor({
   const [date, setDate] = useState(tokyoDate(due ?? new Date(wallNow())));
   const [time, setTime] = useState(due ? jstClock(due) : "23:59");
   const [course, setCourse] = useState<DeadlineCourseChoice | undefined>(() => {
-    const own = courses.find((item) => item.courseId === assignment?.courseId);
+    const own = courses.find(
+      (item) => item.courseId === (assignment?.courseId ?? courseId),
+    );
     if (own) return { courseId: own.courseId, title: own.title };
     if (assignment?.courseCode)
       return {
@@ -720,7 +725,7 @@ export function CustomDeadlineEditor({
       title={t(
         assignment ? "assignments.editDeadline" : "assignments.newDeadline",
       )}
-      subtitle={t("assignments.shownUntilDone")}
+      subtitle={t("assignments.deadlineCourseHint")}
       width={440}
       busy={submission.busy}
       onClose={onClose}

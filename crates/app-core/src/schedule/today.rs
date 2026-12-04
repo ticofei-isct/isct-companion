@@ -85,6 +85,9 @@ pub struct DeadlineItem {
     pub source_url: Option<String>,
     /// A deadline the person added: they complete, edit and delete it.
     pub custom: bool,
+    /// One of その他, for no course of theirs: completing deletes it, and it
+    /// neither pins nor hides.
+    pub other: bool,
 }
 
 impl DeadlineItem {
@@ -221,8 +224,8 @@ impl DeadlineGroups {
 
 /// The quarter's assignment timeline as rows: `today` is what is left to do,
 /// `record` every assignment whatever its state (`TermTaskView`). The
-/// deadlines the person added belong to no quarter and come apart, in
-/// `custom_today` and `custom_record` (`TaskView::custom`).
+/// deadlines the person added for no course belong to no quarter and come
+/// apart, in `other` (`TaskView::other`).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -230,11 +233,13 @@ pub struct AssignmentBoard {
     pub term: String,
     pub today: DeadlineGroups,
     pub record: DeadlineGroups,
-    pub custom_today: DeadlineGroups,
-    pub custom_record: DeadlineGroups,
+    pub other: DeadlineGroups,
     /// The courses a deadline the person adds can name: the board's
     /// quarter's. A course page adds one for its own course, of any quarter.
     pub course_choices: Vec<DeadlineCourse>,
+    /// The quarters whose record lists any assignment, newest first, the
+    /// board's own among them: the ones すべて can switch to.
+    pub record_terms: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -348,6 +353,7 @@ pub(super) fn deadline_item(
             .map(str::to_owned),
         source_url: text(row, "sourceUrl").map(str::to_owned),
         custom: super::is_custom_assignment(row),
+        other: super::is_custom_assignment(row) && course.is_none(),
     })
 }
 
@@ -735,8 +741,8 @@ pub(super) fn open_assignment_groups(
     let term = reminder_term(workspace);
     let mut view = task_view(workspace, now)?;
     let mut groups = view.by_term.remove(&term).unwrap_or_default().today;
-    // Widgets list the person's own deadlines with the quarter's work.
-    let custom = view.custom.today;
+    // Widgets list the person's その他 deadlines with the quarter's work.
+    let custom = view.other;
     let by_due = |ids: &mut Vec<String>, more: Vec<String>, newest_first: bool| {
         ids.extend(more);
         ids.sort_by_key(|id| {
@@ -748,7 +754,6 @@ pub(super) fn open_assignment_groups(
             ids.reverse();
         }
     };
-    by_due(&mut groups.pinned_ids, custom.pinned_ids, false);
     by_due(&mut groups.due_this_week_ids, custom.due_this_week_ids, false);
     by_due(&mut groups.later_ids, custom.later_ids, false);
     by_due(&mut groups.past_recent_ids, custom.past_recent_ids, true);
@@ -765,12 +770,22 @@ pub(crate) fn assignment_board(
     let term = term.unwrap_or_else(|| reminder_term(workspace));
     let view = task_view(workspace, now)?;
     let groups = view.by_term.get(&term).cloned().unwrap_or_default();
+    let mut record_terms: Vec<String> = view
+        .by_term
+        .iter()
+        .filter(|(key, quarter)| **key == term || quarter.record.ids().next().is_some())
+        .map(|(key, _)| key.clone())
+        .collect();
+    if !record_terms.contains(&term) {
+        record_terms.push(term.clone());
+    }
+    record_terms.sort_by(|a, b| b.cmp(a));
     Ok(AssignmentBoard {
         today: deadline_groups(workspace, &groups.today, now),
         record: deadline_groups(workspace, &groups.record, now),
-        custom_today: deadline_groups(workspace, &view.custom.today, now),
-        custom_record: deadline_groups(workspace, &view.custom.record, now),
+        other: deadline_groups(workspace, &view.other, now),
         course_choices: course_choices(workspace, &term),
+        record_terms,
         term,
     })
 }

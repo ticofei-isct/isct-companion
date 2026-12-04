@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import app.isctcompanion.design.EmptyState
@@ -74,6 +75,7 @@ import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
+import app.isctcompanion.features.assignments.CustomDeadlineEditor
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
@@ -364,6 +366,7 @@ private fun examLine(exam: ExamView): String {
 private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     if (detail == null) return
     val navigator = LocalNavigator.current
+    var adding by remember { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
         detail.lmsUrl?.let { url ->
             LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
@@ -372,7 +375,9 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
             LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
         }
         LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
+        LinkChip(t("assignments.addDeadline"), Icons.Rounded.Add) { adding = true }
     }
+    if (adding) CustomDeadlineEditor(null, courseId) { adding = false }
 }
 
 /** The way to the campus map, one chip per distinct room string in meeting

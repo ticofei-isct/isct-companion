@@ -5,12 +5,16 @@ import type { ContextAction } from "../ui";
 /** What a deadline the person added offers in a list. Absent where nothing
  * may change (the browser preview). */
 export type CustomDeadlineActions = {
-  /** Opens the editor for a new deadline. */
-  add: () => void;
+  /** Opens the editor for a new deadline, for `courseId` when given. */
+  add: (courseId?: string) => void;
   /** Opens the deadline's link in the built-in browser. */
   open: (url: string) => void;
   edit: (assignment: Assignment) => void;
+  /** Completes a course's deadline, or reopens it. */
   setDone: (assignmentId: string, done: boolean) => void;
+  /** Completes one of その他, which deletes it; the notice that follows can
+   * bring it back. */
+  finish: (assignment: Assignment) => void;
   /** Deletes it at once; the notice that follows can bring it back. */
   remove: (assignment: Assignment) => void;
 };
@@ -25,12 +29,17 @@ export function openCustomDeadline(
   else actions.edit(assignment);
 }
 
-/** The right-click menu every list gives a deadline the person added; a
- * course's own one opens on its course page as its other work does. */
+/** The right-click menu every list gives a deadline the person added: a
+ * course's one completes and reopens, hides where `hide` is given, and opens
+ * on its course page as its other work does; one of その他 (`other`) only
+ * completes, which deletes it. */
 export function customDeadlineMenu(
   assignment: Assignment,
   actions: CustomDeadlineActions,
-  hide?: (assignmentId: string) => void,
+  {
+    hide,
+    other = false,
+  }: { hide?: (id: string) => void; other?: boolean } = {},
 ): ContextAction[] {
   const done = Boolean(assignment.completedAt);
   const url = assignment.sourceUrl;
@@ -38,10 +47,12 @@ export function customDeadlineMenu(
     ...(url
       ? [{ label: t("assignments.openLink"), run: () => actions.open(url) }]
       : []),
-    {
-      label: t(done ? "assignments.reopen" : "common.done"),
-      run: () => actions.setDone(assignment.id, !done),
-    },
+    other
+      ? { label: t("common.done"), run: () => actions.finish(assignment) }
+      : {
+          label: t(done ? "assignments.reopen" : "common.done"),
+          run: () => actions.setDone(assignment.id, !done),
+        },
     { label: t("common.edit"), run: () => actions.edit(assignment) },
     ...(hide && !assignment.hidden
       ? [{ label: t("common.hide"), run: () => hide(assignment.id) }]

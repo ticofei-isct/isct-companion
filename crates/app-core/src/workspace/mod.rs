@@ -287,7 +287,8 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         existing_id: Option<String>,
     },
-    /// Completes a deadline the person added, or reopens it.
+    /// Completes a deadline the person added, or reopens it; completing one
+    /// of no course of theirs (その他) deletes it.
     SetCustomDeadlineDone {
         assignment_id: String,
         done: bool,

@@ -79,7 +79,7 @@ pub use search::LectureSearch;
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
-pub(crate) use tasks::is_custom_assignment;
+pub(crate) use tasks::{is_custom_assignment, is_other_deadline};
 pub use tasks::TaskView;
 pub(crate) use timing::{clock_for_periods, validate_period_range};
 #[cfg(feature = "agent")]

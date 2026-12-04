@@ -2149,12 +2149,11 @@ export type TaskView = {
   nearestByCourse: { [key in string]: string };
   byTerm: { [key in string]: TermTaskView };
   /**
-   * Deadlines the person added without a course, which belong to no
-   * quarter: `today` keeps every one not yet completed, however long
-   * past; `record` lists them all. One with a course is that course's
-   * work, in `by_term`.
+   * Deadlines the person added without a course (その他), which belong to
+   * no quarter and stay, however long past, until completing deletes
+   * them. One with a course is that course's work, in `by_term`.
    */
-  custom: TermTaskView;
+  other: AssignmentGroups;
 };
 
 export type TodayPhase =
@@ -2194,6 +2193,11 @@ export type DeadlineItem = {
    * A deadline the person added: they complete, edit and delete it.
    */
   custom: boolean;
+  /**
+   * One of その他, for no course of theirs: completing deletes it, and it
+   * neither pins nor hides.
+   */
+  other: boolean;
 };
 
 export type MaterialItem = {
@@ -2305,13 +2309,17 @@ export type AssignmentBoard = {
   term: string;
   today: DeadlineGroups;
   record: DeadlineGroups;
-  customToday: DeadlineGroups;
-  customRecord: DeadlineGroups;
+  other: DeadlineGroups;
   /**
    * The courses a deadline the person adds can name: the board's
    * quarter's. A course page adds one for its own course, of any quarter.
    */
   courseChoices: Array<DeadlineCourse>;
+  /**
+   * The quarters whose record lists any assignment, newest first, the
+   * board's own among them: the ones すべて can switch to.
+   */
+  recordTerms: Array<string>;
 };
 
 export type DeadlineCourse = { courseId: string; title: string; color: string };

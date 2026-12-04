@@ -41,9 +41,8 @@ struct AssignmentScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            // Pin and hide, as the lists' swipes do, for this quarter's work
-            // and the person's own deadlines.
-            if let item = model.board?.record.item(assignmentId) ?? model.board?.customRecord.item(assignmentId) {
+            // Pin and hide, as the lists' swipes do, for this quarter's work.
+            if let item = model.board?.record.item(assignmentId) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         AssignmentMarkButtons(item: item, hidden: item.hidden)

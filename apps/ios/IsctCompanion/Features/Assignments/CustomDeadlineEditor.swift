@@ -98,11 +98,13 @@ struct CustomDeadlineEditor: View {
     @State private var url: String
     @State private var busy = false
 
-    init(existing: CustomDeadlineValue?) {
+    /// `course` is the course a new one starts with: the course page's it is
+    /// added on.
+    init(existing: CustomDeadlineValue?, course: DeadlineCourseChoice? = nil) {
         self.existing = existing
         _due = State(initialValue: Format.date(existing?.dueAt) ?? Self.tonight())
         _title = State(initialValue: existing?.title ?? "")
-        _course = State(initialValue: existing?.course)
+        _course = State(initialValue: existing?.course ?? course)
         _url = State(initialValue: existing?.url ?? "")
     }
 
@@ -131,7 +133,7 @@ struct CustomDeadlineEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
-                    Text(t("assignments.shownUntilDone"))
+                    Text(t("assignments.deadlineCourseHint"))
                 }
                 if searching {
                     OtherCourseSearch { picked in

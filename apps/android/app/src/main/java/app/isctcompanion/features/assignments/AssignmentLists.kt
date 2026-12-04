@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,13 +77,15 @@ import app.isctcompanion.shared.rememberNow
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 課題: what is left to do this quarter, in the groups of Core's task
- * timeline (`AssignmentBoard.today`), as items of 今日's list, then the
- * person's own deadlines. Swipe right pins, swipe left hides; every
+/** 今日's 締切: what is left to do this quarter under 課題, in the groups of
+ * Core's task timeline (`AssignmentBoard.today`), then under その他 the
+ * person's own deadlines of no course (`AssignmentBoard.other`) while there
+ * is one, as items of 今日's list. Swipe right pins, swipe left hides; every
  * assignment, submitted and hidden included, sits behind すべて. */
 fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled: Boolean = true, openRecord: () -> Unit) {
     board ?: return
     item(key = "assignments-header") {
+        var adding by remember { mutableStateOf(false) }
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(Theme.space4),
@@ -89,15 +93,16 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         ) {
             // On its own page the top bar already names the list.
             if (titled) {
-                Text(t("common.assignments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
+                Text(t("today.deadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
             }
             Text(
                 t("assignments.quarterUnsubmittedOnly", "quarter" to Format.quarter(board.term)),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
                 modifier = Modifier.weight(1f).padding(bottom = 3.dp),
             )
-            TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
+            TextButton(onClick = { adding = true }) { Text(t("assignments.addDeadline")) }
         }
+        if (adding) CustomDeadlineEditor(null) { adding = false }
     }
     val today = board.today
     if (!today.isEmpty()) {
@@ -105,53 +110,45 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
             GuideTip("assignment-swipe", "guide.pinOrHide", "guide.swipeRightToPinAn", Modifier.padding(top = Theme.space4))
         }
     }
-    group(t("common.pinned"), today.pinned, now)
-    group(t("common.thisWeek"), today.dueThisWeek, now)
-    group(t("assignments.nextWeekAndLater"), today.later, now)
-    group(t("common.overdue"), today.pastRecent, now)
+    item(key = "kind-assignments") {
+        KindHeading(t("common.assignments")) {
+            TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
+        }
+    }
+    openGroups(today, now, key = "")
     if (today.isEmpty()) {
         item(key = "assignments-empty") {
             EmptyState(Icons.Rounded.CheckCircle, t("assignments.noUnsubmittedAssignments"))
         }
     }
-    customDeadlines(board.customToday, now, record = false)
+    if (!board.other.isEmpty()) {
+        item(key = "kind-other") { KindHeading(t("today.otherDeadlines")) }
+        openGroups(board.other, now, key = "other")
+    }
 }
 
-/** The person's own deadlines (`AssignmentBoard.customToday` or
- * `customRecord`), which belong to no quarter and stay until they complete,
- * hide or delete them, under the way to add one. */
-private fun LazyListScope.customDeadlines(groups: DeadlineGroups, now: Instant, record: Boolean) {
-    item(key = "deadlines-header") {
-        var adding by remember { mutableStateOf(false) }
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.fillMaxWidth().padding(top = Theme.space9, start = Theme.space2),
-        ) {
-            Text(
-                t("assignments.myDeadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                color = Theme.colors.ink, modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { adding = true }) { Text(t("assignments.addDeadline")) }
-        }
-        if (adding) CustomDeadlineEditor(null) { adding = false }
+/** The heading of one part of 今日's 締切, with its [action] on the right. */
+@Composable
+private fun KindHeading(title: String, action: @Composable () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2),
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            color = Theme.colors.ink, modifier = Modifier.weight(1f),
+        )
+        action()
     }
-    val key = "deadlines"
+}
+
+/** The groups 今日 shows of what is left to do. */
+private fun LazyListScope.openGroups(groups: DeadlineGroups, now: Instant, key: String) {
     group(t("common.pinned"), groups.pinned, now, key = key)
     group(t("common.thisWeek"), groups.dueThisWeek, now, key = key)
     group(t("assignments.nextWeekAndLater"), groups.later, now, key = key)
-    group(t(if (record) "common.past" else "common.overdue"), groups.pastRecent, now, key = key)
-    if (record) {
-        group(t("common.earlier"), groups.pastEarlier, now, key = key)
-        group(t("assignments.hidden"), groups.hidden, now, restores = true, key = key)
-    }
-    if (groups.isEmpty() && (!record || groups.pastEarlier.isEmpty() && groups.hidden.isEmpty())) {
-        item(key = "deadlines-empty") {
-            Text(
-                t("assignments.shownUntilDone"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.padding(top = Theme.space3, start = Theme.space2),
-            )
-        }
-    }
+    group(t("common.noDeadline"), groups.undated, now, key = key)
+    group(t("common.overdue"), groups.pastRecent, now, key = key)
 }
 
 private fun DeadlineGroups.isEmpty() =
@@ -178,7 +175,12 @@ private fun LazyListScope.group(
             )
             Column(Modifier.clip(shape).background(Theme.colors.surface)) {
                 if (index > 0) RowDivider()
-                if (restores) RestoreRow(row, now) else SwipeRow(row, now)
+                when {
+                    restores -> RestoreRow(row, now)
+                    // その他 neither pins nor hides: its menu completes it.
+                    row.other -> Box(Modifier.background(Theme.colors.surface)) { DeadlineLink(row) { DeadlineRow(row, now) } }
+                    else -> SwipeRow(row, now)
+                }
             }
         }
     }
@@ -294,21 +296,32 @@ fun AssignmentListScreen() {
     }
 }
 
-/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`),
- * then the person's own deadlines, done ones included; older past work stays
- * folded, hidden work comes back from here. */
+/** Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
+ * this quarter's at first; the top bar turns back to any quarter that has
+ * work (`recordTerms`). Older past work stays folded, hidden work comes back
+ * from here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val now = rememberNow(60)
-    var unfolded by remember { mutableStateOf(false) }
+    var term by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<AssignmentBoard?>(null) }
+    var unfolded by remember(term) { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    val record = model.board?.record
+    LaunchedEffect(term, model.contentRevision) { picked = term?.let { model.assignmentBoard(it) } }
+    val current = model.board
+    val shown = if (term == null || term == current?.term) current else picked
+    val record = shown?.record
     TabPage(
         t("common.allAssignments"),
         navigationIcon = { BackButton { navigator.back() } },
+        actions = {
+            current?.let { board ->
+                QuarterMenu(board.recordTerms, term ?: board.term) { term = it }
+            }
+        },
         onRefresh = { model.refreshFromSchool() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
@@ -336,7 +349,30 @@ fun RecordScreen() {
                 }
                 group(t("assignments.hidden"), record.hidden, now, restores = true)
             }
-            model.board?.let { customDeadlines(it.customRecord, now, record = true) }
         }
     }
 }
+
+/** The quarter すべて shows, as a menu of the quarters that have work. */
+@Composable
+private fun QuarterMenu(terms: List<String>, shown: String, pick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text(quarterLabel(shown)) }
+        DropdownMenu(open, { open = false }) {
+            for (term in terms) {
+                DropdownMenuItem(
+                    text = { Text(quarterLabel(term)) },
+                    onClick = {
+                        open = false
+                        pick(term)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** `2026-3Q` as `2026年度 3Q`. */
+private fun quarterLabel(term: String): String =
+    "${t("timetable.academicYear", "year" to term.substringBefore("-"))} ${Format.quarter(term)}"

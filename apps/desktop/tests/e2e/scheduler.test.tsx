@@ -8,7 +8,7 @@ import {
   overviewFor,
   planningWeekFor,
   lectureListFor,
-  noCustomDeadlines,
+  noOtherDeadlines,
   until,
   workspaceFixture,
   type FakeCore,
@@ -238,7 +238,7 @@ describe("The weekly event editor", () => {
                 handInAvailability: {},
                 nearestByCourse: {},
                 byTerm: {},
-                custom: noCustomDeadlines(),
+                other: noOtherDeadlines(),
               },
               nextBoundary: new Date(
                 Date.parse(now) + 86_400_000,

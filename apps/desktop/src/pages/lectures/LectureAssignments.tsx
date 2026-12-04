@@ -6,11 +6,9 @@ import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { type TaskView } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
-import { ContextMenu, UiButton } from "../../components/ui";
+import { ContextMenu } from "../../components/ui";
 import {
-  customDeadlineLabel,
   customDeadlineMenu,
-  openCustomDeadline,
   type CustomDeadlineActions,
 } from "../../components/assignments/custom-deadlines";
 
@@ -100,79 +98,20 @@ export function LectureAssignments({
       </div>
     );
   };
-  const customRow = (assignment: Assignment) => {
-    const course = courseById.get(assignment.courseId);
-    const due = taskView?.deadlines?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(
-      taskView?.states?.[assignment.id],
-      due,
-    );
-    return (
-      <ContextMenu
-        key={assignment.id}
-        actions={deadlines ? customDeadlineMenu(assignment, deadlines) : []}
-      >
-        <button
-          type="button"
-          className={`lectureRow${tone}`}
-          style={{ "--course": course?.color } as React.CSSProperties}
-          title={assignment.sourceUrl}
-          disabled={!deadlines}
-          onClick={() => deadlines && openCustomDeadline(assignment, deadlines)}
-        >
-          <b>{assignment.title}</b>
-          <small>{customDeadlineLabel(assignment, course)}</small>
-          {due && (
-            <DueChip
-              due={due}
-              submitted={submitted}
-              locale={data.settings.locale}
-            />
-          )}
-        </button>
-      </ContextMenu>
-    );
-  };
-  const custom = taskView?.custom.record;
-  // The person's own deadlines belong to no quarter, so they follow the
-  // shown quarter's work; a search reaches only the quarter's.
-  const showCustom = !needle && custom !== undefined;
   return (
-    <>
-      <AssignmentGroupList
-        key={shownTerm}
-        groups={taskTerm?.record}
-        assignments={byAssignment}
-        row={workRow}
-        hiddenRow={restoreAssignment ? hiddenRow : undefined}
-        matches={needle ? matchesWork : undefined}
-        pastLabel={t("lectures.pastDeadline")}
-        empty={t(
-          needle
-            ? "lectures.noMatchingAssignments"
-            : "lectures.noAssignmentsThisQuarter",
-        )}
-      />
-      {showCustom && (
-        <>
-          <div className="deadlineHead">
-            <b>{t("assignments.myDeadlines")}</b>
-            {deadlines && (
-              <UiButton className="textButton" onClick={() => deadlines.add()}>
-                + {t("assignments.addDeadline")}
-              </UiButton>
-            )}
-          </div>
-          <AssignmentGroupList
-            groups={custom}
-            assignments={byAssignment}
-            row={customRow}
-            hiddenRow={restoreAssignment ? hiddenRow : undefined}
-            pastLabel={t("lectures.pastDeadline")}
-            empty={t("assignments.shownUntilDone")}
-          />
-        </>
+    <AssignmentGroupList
+      key={shownTerm}
+      groups={taskTerm?.record}
+      assignments={byAssignment}
+      row={workRow}
+      hiddenRow={restoreAssignment ? hiddenRow : undefined}
+      matches={needle ? matchesWork : undefined}
+      pastLabel={t("lectures.pastDeadline")}
+      empty={t(
+        needle
+          ? "lectures.noMatchingAssignments"
+          : "lectures.noAssignmentsThisQuarter",
       )}
-    </>
+    />
   );
 }

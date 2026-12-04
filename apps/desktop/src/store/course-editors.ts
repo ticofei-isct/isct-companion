@@ -7,8 +7,9 @@ import type { Assignment, Course, PersonalEvent, TermId } from "../lib/model";
 type CourseEditorsState = {
   course: { course?: Course; term: TermId } | null;
   event: { event?: PersonalEvent; term: TermId } | null;
-  /** A deadline the person adds (no assignment) or edits. */
-  deadline: { assignment?: Assignment } | null;
+  /** A deadline the person adds (no assignment), for `courseId` when a
+   * course page adds it, or edits. */
+  deadline: { assignment?: Assignment; courseId?: string } | null;
   intensiveCourseId: string | null;
   addingTerm: boolean;
 };

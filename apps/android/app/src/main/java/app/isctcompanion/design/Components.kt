@@ -248,7 +248,15 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
     var editing by remember { mutableStateOf(false) }
     Box(
         Modifier.combinedClickable(
-            onClick = { navigator.openAssignment(item.assignmentId) },
+            // その他 has no assignment page: its link opens, or its editor.
+            onClick = {
+                if (!item.other) {
+                    navigator.openAssignment(item.assignmentId)
+                } else {
+                    item.sourceUrl?.let { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, it, item.title)) }
+                        ?: run { editing = true }
+                }
+            },
             onLongClick = { menu = true },
         ),
     ) {
@@ -261,7 +269,7 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             content()
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            item.courseId?.let { course ->
+            item.courseId?.takeUnless { item.other }?.let { course ->
                 MenuItem(t("common.openCourse"), Icons.AutoMirrored.Rounded.MenuBook) {
                     menu = false
                     navigator.openCourse(course)
@@ -287,19 +295,22 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
                     model.confirmDeleteCustomDeadline(item.title, item.assignmentId, scope)
                 }
             }
-            if (hidden) {
-                MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
-                    menu = false
-                    scope.launch { model.setHidden(item, false) }
-                }
-            } else {
-                MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
-                    menu = false
-                    scope.launch { model.setPinned(item, !item.pinned) }
-                }
-                MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
-                    menu = false
-                    scope.launch { model.setHidden(item, true) }
+            // その他 neither pins nor hides: completing deletes it.
+            if (!item.other) {
+                if (hidden) {
+                    MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
+                        menu = false
+                        scope.launch { model.setHidden(item, false) }
+                    }
+                } else {
+                    MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
+                        menu = false
+                        scope.launch { model.setPinned(item, !item.pinned) }
+                    }
+                    MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
+                        menu = false
+                        scope.launch { model.setHidden(item, true) }
+                    }
                 }
             }
         }

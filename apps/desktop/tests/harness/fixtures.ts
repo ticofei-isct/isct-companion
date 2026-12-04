@@ -3,7 +3,7 @@ import type { Course, PlanItem, Workspace } from "@app/lib/model";
 import type {
   FinderCourse,
   LectureSearch,
-  TermTaskView,
+  AssignmentGroups,
   TimetableAxis,
   WorkspaceChange,
   SchoolSessionSnapshot,
@@ -235,9 +235,9 @@ export function planningWeekFor(
   };
 }
 
-/** `TaskView::custom` with no deadline the person added. */
-export function noCustomDeadlines(): TermTaskView {
-  const groups = {
+/** `TaskView::other` with none of the person's deadlines of no course. */
+export function noOtherDeadlines(): AssignmentGroups {
+  return {
     pinnedIds: [],
     dueThisWeekIds: [],
     laterIds: [],
@@ -246,7 +246,6 @@ export function noCustomDeadlines(): TermTaskView {
     pastEarlierIds: [],
     hiddenIds: [],
   };
-  return { pendingIds: [], today: groups, record: groups };
 }
 
 export function lectureListFor(workspace: Workspace) {

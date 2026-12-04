@@ -90,7 +90,7 @@ import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import type { TermId, Workspace } from "../lib/model";
+import type { Assignment, TermId, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
@@ -482,9 +482,21 @@ export function WorkspaceApp() {
     readOnly
       ? undefined
       : {
-          add: () => courseEditors.editDeadline({}),
+          add: (courseId) => courseEditors.editDeadline({ courseId }),
           open: (url) => openWeb(url, from),
           edit: (assignment) => courseEditors.editDeadline({ assignment }),
+          finish: (assignment) =>
+            void academicIntentOrThrow({
+              kind: "setCustomDeadlineDone",
+              assignmentId: assignment.id,
+              done: true,
+            }).then(
+              () =>
+                notify.undoable(t("assignments.deadlineDone"), () =>
+                  restoreDeadline(assignment),
+                ),
+              notify.error,
+            ),
           setDone: (assignmentId, done) =>
             void academicIntentOrThrow({
               kind: "setCustomDeadlineDone",
@@ -504,38 +516,38 @@ export function WorkspaceApp() {
                 ),
               notify.error,
             ),
-          remove: ({
-            id,
-            title,
-            dueAt,
-            courseId,
-            courseCode,
-            courseTitle,
-            sourceUrl,
-          }) =>
+          remove: (assignment) =>
             void academicIntentOrThrow({
               kind: "deleteCustomDeadline",
-              assignmentId: id,
+              assignmentId: assignment.id,
             }).then(
               () =>
-                // Undo adds it again as it reads; it comes back not done.
-                dueAt &&
-                notify.undoable(
-                  t("assignments.deadlineDeleted"),
-                  () =>
-                    void academicIntent({
-                      kind: "saveCustomDeadline",
-                      title,
-                      dueAt,
-                      courseId: courseCode ? undefined : courseId || undefined,
-                      courseCode,
-                      courseTitle,
-                      url: sourceUrl,
-                    }),
+                notify.undoable(t("assignments.deadlineDeleted"), () =>
+                  restoreDeadline(assignment),
                 ),
               notify.error,
             ),
         };
+  /** Undo for a deadline deleted or completed away: adds it again as it
+   * read; it comes back not done. */
+  const restoreDeadline = ({
+    title,
+    dueAt,
+    courseId,
+    courseCode,
+    courseTitle,
+    sourceUrl,
+  }: Assignment) =>
+    dueAt &&
+    void academicIntent({
+      kind: "saveCustomDeadline",
+      title,
+      dueAt,
+      courseId: courseCode ? undefined : courseId || undefined,
+      courseCode,
+      courseTitle,
+      url: sourceUrl,
+    });
   /** Opens a lecture on Lecture Desk, optionally at one assignment. */
   const openLecture = (
     courseId: string,

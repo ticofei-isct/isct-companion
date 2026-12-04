@@ -100,7 +100,7 @@ fun AppModel.confirmDeleteCustomDeadline(
  * reason shows as the app's problem notice. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CustomDeadlineEditor(existing: CustomDeadlineValue?, dismiss: () -> Unit) {
+fun CustomDeadlineEditor(existing: CustomDeadlineValue?, courseId: String? = null, dismiss: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val due = Format.date(existing?.dueAt)?.atZone(Tokyo)
@@ -112,7 +112,8 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, dismiss: () -> Unit) {
     var chosen by remember {
         // A course of another quarter reads its title from the records.
         mutableStateOf(
-            existing?.course?.let { course ->
+            // A new one from a course page starts with that course.
+            (existing?.course ?: courseId?.let { DeadlineCourseChoice(it, null, "") })?.let { course ->
                 course.courseId?.let { id ->
                     courses.firstOrNull { it.courseId == id }
                         ?: course.copy(title = model.records.courses[id]?.text("title") ?: course.title)
@@ -130,7 +131,7 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, dismiss: () -> Unit) {
         title = { Text(t(if (existing == null) "assignments.newDeadline" else "assignments.editDeadline")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
-                Text(t("assignments.shownUntilDone"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+                Text(t("assignments.deadlineCourseHint"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                     Field(t("assignments.dueDate"), Modifier.weight(1f)) {
                         OutlinedButton({ pickingDate = true }, Modifier.fillMaxWidth()) { Text(Format.civil(date)) }

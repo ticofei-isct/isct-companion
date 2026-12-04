@@ -19,6 +19,7 @@ struct CourseDetailScreen: View {
     @State private var opened: Set<String> = []
     /// Bumped when a lesson mark is recorded, for its haptic.
     @State private var marks = 0
+    @State private var addingDeadline = false
 
     var body: some View {
         let course = model.records.courses[courseId] ?? [:]
@@ -282,8 +283,19 @@ struct CourseDetailScreen: View {
             NavigationLink(value: PastExamsRoute(courseId: courseId)) {
                 LinkChip(title: t("examShare.openCourse"), icon: "doc.on.doc")
             }
+            Button {
+                addingDeadline = true
+            } label: {
+                LinkChip(title: t("assignments.addDeadline"), icon: "plus")
+            }
         }
         .buttonStyle(PressableStyle())
+        .sheet(isPresented: $addingDeadline) {
+            CustomDeadlineEditor(
+                existing: nil,
+                course: DeadlineCourseChoice(courseId: courseId, code: nil, title: title)
+            )
+        }
     }
 }
 

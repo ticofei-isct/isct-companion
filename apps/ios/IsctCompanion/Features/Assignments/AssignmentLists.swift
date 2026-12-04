@@ -1,29 +1,27 @@
 import IsctCore
 import SwiftUI
 
-/// 今日's 課題: what is left to do this quarter, in the groups of Core's task
-/// timeline (`AssignmentBoard.today`), as sections of 今日's list so the rows
-/// keep the system swipes: right pins, left hides; then the person's own
-/// deadlines. Every assignment, submitted and hidden included, sits behind
-/// すべて.
+/// 今日's 締切: what is left to do this quarter under 課題, in the groups of
+/// Core's task timeline (`AssignmentBoard.today`), then under その他 the
+/// person's own deadlines of no course (`AssignmentBoard.other`) while there
+/// is one, as sections of 今日's list so the rows keep the system swipes:
+/// right pins, left hides. Every assignment, submitted and hidden included,
+/// sits behind すべて.
 struct TodayAssignmentSections: View {
     let now: Date
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
+    @State private var adding = false
 
     var body: some View {
         if let board = model.board {
             Section {
-                if board.today.isOpenEmpty {
-                    Text(t("assignments.noUnsubmittedAssignments"))
-                        .foregroundStyle(Theme.muted)
-                        .listRowBackground(Color.clear)
-                }
+                EmptyView()
             } header: {
                 // One line on the narrowest phone: the title never wraps, the
                 // quarter note gives way first.
                 HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
-                    Text(t("common.assignments")).font(.title3.bold()).foregroundStyle(Theme.ink)
+                    Text(t("today.deadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .fixedSize()
                     Text(t("assignments.quarterUnsubmittedOnly", ["quarter": Format.quarter(board.term)]))
@@ -32,18 +30,57 @@ struct TodayAssignmentSections: View {
                         .lineLimit(1)
                     Spacer(minLength: Theme.space2)
                     Button {
+                        adding = true
+                    } label: {
+                        Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
+                    }
+                    .fixedSize()
+                    .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
+                }
+                .textCase(nil)
+                .padding(.top, Theme.space4)
+            }
+            Section {
+                if board.today.isOpenEmpty {
+                    Text(t("assignments.noUnsubmittedAssignments"))
+                        .foregroundStyle(Theme.muted)
+                        .listRowBackground(Color.clear)
+                }
+            } header: {
+                KindHeading(title: t("common.assignments")) {
+                    Button {
                         push(AssignmentRecordRoute())
                     } label: {
                         Text(t("assignments.seeAll")).font(.subheadline.weight(.semibold))
                     }
                     .fixedSize()
                 }
-                .textCase(nil)
-                .padding(.top, Theme.space4)
             }
             OpenDeadlineSections(groups: board.today, now: now)
-            CustomDeadlineSections(groups: board.customToday, now: now)
+            if !board.other.isOpenEmpty {
+                Section {
+                    EmptyView()
+                } header: {
+                    KindHeading(title: t("today.otherDeadlines")) { EmptyView() }
+                }
+                OpenDeadlineSections(groups: board.other, now: now)
+            }
         }
+    }
+}
+
+/// The heading of one part of 今日's 締切, with its action on the right.
+private struct KindHeading<Action: View>: View {
+    let title: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
+            Text(title).font(.headline).foregroundStyle(Theme.ink)
+            Spacer(minLength: Theme.space2)
+            action
+        }
+        .textCase(nil)
     }
 }
 
@@ -57,6 +94,7 @@ private struct OpenDeadlineSections: View {
         group(t("common.pinned"), groups.pinned)
         group(t("common.thisWeek"), groups.dueThisWeek)
         group(t("assignments.nextWeekAndLater"), groups.later)
+        group(t("common.noDeadline"), groups.undated)
         group(t("common.overdue"), groups.pastRecent)
     }
 
@@ -75,47 +113,6 @@ private struct OpenDeadlineSections: View {
                     .foregroundStyle(Theme.muted)
                     .textCase(nil)
             }
-        }
-    }
-}
-
-/// The person's own deadlines (`AssignmentBoard.customToday`, or with
-/// `record` `customRecord`), which belong to no quarter and stay until they
-/// complete, hide or delete them, under the way to add one.
-struct CustomDeadlineSections: View {
-    let groups: DeadlineGroups
-    let now: Date
-    var record = false
-    @State private var adding = false
-
-    var body: some View {
-        Section {
-            if groups.isOpenEmpty && (!record || (groups.pastEarlier.isEmpty && groups.hidden.isEmpty)) {
-                Text(t("assignments.shownUntilDone"))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .listRowBackground(Color.clear)
-            }
-        } header: {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
-                Text(t("assignments.myDeadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                Spacer(minLength: Theme.space2)
-                Button {
-                    adding = true
-                } label: {
-                    Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
-                }
-                .fixedSize()
-                .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
-            }
-            .textCase(nil)
-            .padding(.top, Theme.space4)
-        }
-        if record {
-            RecordSections(record: groups)
-        } else {
-            OpenDeadlineSections(groups: groups, now: now)
         }
     }
 }
@@ -148,17 +145,21 @@ extension DeadlineGroups {
     }
 }
 
-/// Every assignment of the quarter whatever its state (`AssignmentBoard.record`),
-/// then the person's own deadlines, done ones included; older past work
-/// stays folded, hidden work comes back from here.
+/// Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
+/// this quarter's at first; the toolbar turns back to any quarter that has
+/// work (`recordTerms`). Older past work stays folded, hidden work comes back
+/// from here.
 struct RecordScreen: View {
     @Environment(AppModel.self) private var model
+    /// The quarter picked; none is this quarter's.
+    @State private var term: String?
+    @State private var picked: AssignmentBoard?
 
     var body: some View {
         List {
-            if let board = model.board {
+            if let board = shown {
                 RecordSections(record: board.record)
-                CustomDeadlineSections(groups: board.customRecord, now: AppClock.now, record: true)
+                    .id(board.term)
             }
         }
         .listStyle(.insetGrouped)
@@ -167,7 +168,39 @@ struct RecordScreen: View {
         .navigationTitle(t("common.allAssignments"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if let board = model.board {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker(t("common.quarter"), selection: Binding(
+                            get: { term ?? board.term },
+                            set: { term = $0 }
+                        )) {
+                            ForEach(board.recordTerms, id: \.self) { Text(Self.label($0)).tag($0) }
+                        }
+                    } label: {
+                        Text(Self.label(term ?? board.term)).font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+        }
+        .task(id: "\(term ?? "")-\(model.contentRevision)") {
+            guard let term else { picked = nil; return }
+            picked = await model.board(term: term)
+        }
         .onAppear { model.syncHint(.open(view: .assignments)) }
+    }
+
+    /// This quarter's board, or the picked quarter's once Core gives it.
+    private var shown: AssignmentBoard? {
+        guard let term, term != model.board?.term else { return model.board }
+        return picked
+    }
+
+    /// `2026-3Q` as `2026年度 3Q`.
+    private static func label(_ term: String) -> String {
+        let year = term.split(separator: "-").first.map(String.init) ?? term
+        return "\(t("timetable.academicYear", ["year": year])) \(Format.quarter(term))"
     }
 }
 
@@ -233,13 +266,20 @@ struct AssignmentListRow<Content: View>: View {
 
     var body: some View {
         Button {
-            push(AssignmentRoute(id: item.assignmentId))
+            // その他 has no assignment page: its link opens, or its editor.
+            if !item.other {
+                push(AssignmentRoute(id: item.assignmentId))
+            } else if let url = item.sourceUrl {
+                push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
+            } else {
+                editing = true
+            }
         } label: {
             label
         }
         .listRowInsets(EdgeInsets())
         .contextMenu {
-            if let course = item.courseId {
+            if let course = item.courseId, !item.other {
                 Button(t("common.openCourse"), systemImage: "book") { push(CourseRoute(id: course)) }
             }
             if let url = item.sourceUrl {
@@ -250,7 +290,10 @@ struct AssignmentListRow<Content: View>: View {
             if item.custom {
                 CustomDeadlineButtons(item: item) { editing = true }
             }
-            AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+            // その他 neither pins nor hides: completing deletes it.
+            if !item.other {
+                AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+            }
             if item.custom {
                 Button(t("common.delete"), systemImage: "trash", role: .destructive) { deleting = true }
             }
@@ -258,7 +301,7 @@ struct AssignmentListRow<Content: View>: View {
         .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: item.customValue) }
         .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: item.title, assignmentId: item.assignmentId))
         .swipeActions(edge: .leading) {
-            if !hidden {
+            if !hidden && !item.other {
                 Button {
                     togglePin()
                 } label: {
@@ -271,7 +314,7 @@ struct AssignmentListRow<Content: View>: View {
             if hidden {
                 Button { setHidden(false) } label: { Label(t("common.restore"), systemImage: "eye") }
                     .tint(Theme.accent)
-            } else {
+            } else if !item.other {
                 Button { setHidden(true) } label: { Label(t("common.hide"), systemImage: "eye.slash") }
                     .tint(Theme.muted)
             }

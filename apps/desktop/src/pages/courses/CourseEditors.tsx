@@ -43,6 +43,7 @@ function DeadlineEditor({
   return (
     <CustomDeadlineEditor
       assignment={assignment}
+      courseId={course?.id}
       courses={
         course && !choices.some((choice) => choice.courseId === course.id)
           ? [
@@ -227,7 +228,9 @@ export function CourseEditors({
           course={data.courses.find(
             (item) =>
               !item.deletedAt &&
-              item.id === deadlineEditor.assignment?.courseId,
+              item.id ===
+                (deadlineEditor.assignment?.courseId ??
+                  deadlineEditor.courseId),
           )}
           academicIntentOrThrow={academicIntentOrThrow}
         />

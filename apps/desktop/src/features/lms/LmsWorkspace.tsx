@@ -890,6 +890,14 @@ export function LmsWorkspaceBody({
                         : t("lms.collapseAll")}
                     </button>
                   )}
+                  {deadlines && (
+                    <button
+                      type="button"
+                      onClick={() => deadlines.add(course.id)}
+                    >
+                      + {t("assignments.addDeadline")}
+                    </button>
+                  )}
                 </div>
                 {/* Sections without a number (一般, 連絡先 …) and the
                     course's activities: a row of tabs over the outline; the

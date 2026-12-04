@@ -3,7 +3,7 @@
 //! backs up with the person's other marks and needs no table of its own; the
 //! workspace reads it as an assignment with `custom: true`.
 use super::*;
-use crate::schedule::is_custom_assignment;
+use crate::schedule::{is_custom_assignment, is_other_deadline};
 
 /// The fields of a deadline the person adds or edits.
 pub(super) struct CustomDeadlineDraft {
@@ -69,7 +69,8 @@ pub(super) fn save_custom_deadline(
     put_mark(write, &key, existing, custom, |_| {})
 }
 
-/// Completes a deadline the person added, or reopens it.
+/// Completes a deadline the person added, or reopens it. One of no course of
+/// theirs (その他) keeps no record: completing it deletes it.
 pub(super) fn set_custom_deadline_done(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -77,6 +78,9 @@ pub(super) fn set_custom_deadline_done(
     done: bool,
 ) -> Result<(), DataError> {
     let row = custom_row(current, assignment_id)?;
+    if done && is_other_deadline(current, row) {
+        return delete_custom_deadline(write, current, assignment_id);
+    }
     put_mark(write, assignment_id, Some(row), custom_payload(row), |mark| {
         mark["completedAt"] = if done {
             Value::String(crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
