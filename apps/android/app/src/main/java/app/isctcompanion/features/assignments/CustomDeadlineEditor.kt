@@ -1,5 +1,6 @@
 package app.isctcompanion.features.assignments
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,10 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -20,7 +23,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
@@ -133,36 +136,31 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, courseId: String? = nul
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 Text(t("assignments.deadlineCourseHint"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                    Field(t("assignments.dueDate"), Modifier.weight(1f)) {
-                        OutlinedButton({ pickingDate = true }, Modifier.fillMaxWidth()) { Text(Format.civil(date)) }
-                    }
-                    Field(t("assignments.dueTime"), Modifier.weight(1f)) {
-                        OutlinedButton({ pickingTime = true }, Modifier.fillMaxWidth()) { Text("%02d:%02d".format(time.hour, time.minute)) }
+                    PickerField(t("assignments.dueDate"), Format.civil(date), Modifier.weight(1f)) { pickingDate = true }
+                    PickerField(t("assignments.dueTime"), "%02d:%02d".format(time.hour, time.minute), Modifier.weight(1f)) {
+                        pickingTime = true
                     }
                 }
                 OutlinedTextField(
                     title, { title = it },
                     label = { Text(t("assignments.deadlineName")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                Field(t("assignments.course")) {
-                    Box {
-                        var open by remember { mutableStateOf(false) }
-                        OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
-                            Text(
-                                if (searching) t("assignments.otherCourse") else chosen?.title ?: t("assignments.noCourse"),
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(Icons.Rounded.ArrowDropDown, null)
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    PickerField(
+                        t("assignments.course"),
+                        if (searching) t("assignments.otherCourse") else chosen?.title ?: t("assignments.noCourse"),
+                        Modifier.fillMaxWidth(),
+                        dropdown = true,
+                    ) { open = true }
+                    DropdownMenu(open, { open = false }) {
+                        val pick = { course: DeadlineCourseChoice? -> open = false; searching = false; chosen = course }
+                        DropdownMenuItem({ Text(t("assignments.noCourse")) }, { pick(null) })
+                        // One found through 其他… stays listed once picked.
+                        (courses + listOfNotNull(chosen?.takeIf { it !in courses })).forEach { course ->
+                            DropdownMenuItem({ Text(course.title) }, { pick(course) })
                         }
-                        DropdownMenu(open, { open = false }) {
-                            val pick = { course: DeadlineCourseChoice? -> open = false; searching = false; chosen = course }
-                            DropdownMenuItem({ Text(t("assignments.noCourse")) }, { pick(null) })
-                            // One found through 其他… stays listed once picked.
-                            (courses + listOfNotNull(chosen?.takeIf { it !in courses })).forEach { course ->
-                                DropdownMenuItem({ Text(course.title) }, { pick(course) })
-                            }
-                            DropdownMenuItem({ Text(t("assignments.otherCourse")) }, { open = false; searching = true })
-                        }
+                        DropdownMenuItem({ Text(t("assignments.otherCourse")) }, { open = false; searching = true })
                     }
                 }
                 if (searching) OtherCourseSearch { chosen = it; searching = false }
@@ -238,6 +236,7 @@ private fun OtherCourseSearch(pick: (DeadlineCourseChoice) -> Unit) {
         OutlinedTextField(
             input, { input = it },
             placeholder = { Text(t("assignments.searchCourses")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
         )
         if (input.isNotBlank() && groups.all { it.second.isEmpty() }) {
             Text(t("courses.notFound"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
@@ -246,15 +245,18 @@ private fun OtherCourseSearch(pick: (DeadlineCourseChoice) -> Unit) {
             if (options.isEmpty()) continue
             Text(heading, style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted)
             for (option in options) {
+                // A filled row, so each result reads as something to tap.
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(Theme.radiusControl))
+                        .background(Theme.colors.accentSoft)
                         .clickable {
                             pick(DeadlineCourseChoice(option.courseId, option.code.takeIf { option.courseId == null }, option.title))
                         }
-                        .padding(vertical = Theme.space3),
+                        .padding(horizontal = Theme.space5, vertical = Theme.space3),
                 ) {
-                    Text(option.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(option.title, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
                     Text(
                         listOf(option.code, option.term).filter { it.isNotEmpty() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
@@ -265,10 +267,20 @@ private fun OtherCourseSearch(pick: (DeadlineCourseChoice) -> Unit) {
     }
 }
 
+/** A value picked elsewhere (a date, a time, a course), drawn as an outlined
+ * field with its label like the typed ones beside it, so it reads as part of
+ * the form; a tap anywhere on it calls [pick]. */
 @Composable
-private fun Field(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-        content()
+private fun PickerField(label: String, value: String, modifier: Modifier = Modifier, dropdown: Boolean = false, pick: () -> Unit) {
+    Box(modifier) {
+        OutlinedTextField(
+            value, {}, readOnly = true, singleLine = true,
+            label = { Text(label) },
+            trailingIcon = if (dropdown) ({ Icon(Icons.Rounded.ArrowDropDown, null) }) else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // A read-only field still takes the tap for its cursor; this layer
+        // takes it instead.
+        Box(Modifier.matchParentSize().clickable(onClick = pick))
     }
 }

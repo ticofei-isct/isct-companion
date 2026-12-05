@@ -202,7 +202,9 @@ export function TodayAssignments({
                   groups={other}
                   assignments={byAssignment}
                   row={otherRow}
-                  pastLabel={t("today.missed")}
+                  // Nothing is handed in here, so a past one is overdue,
+                  // not missed.
+                  pastLabel={t("common.overdue")}
                 />
               </div>
             </div>

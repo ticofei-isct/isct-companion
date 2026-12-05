@@ -5,10 +5,11 @@ import app.isctcompanion.design.SkeletonRows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -141,8 +142,7 @@ fun CourseDetailScreen(courseId: String) {
                     )
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
-                Links(detail, title, courseId)
-                RoomLinks(course)
+                Links(detail, course, title, courseId)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
@@ -362,37 +362,38 @@ private fun examLine(exam: ExamView): String {
     return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.room.ifEmpty { null })).joinToString(" · ")
 }
 
+/** The course's links as one wrapping flow of chips, never a row to swipe:
+ * シラバス, LMS, each distinct room string on the campus map in meeting order
+ * (a room chip shows only once Core can place its string), adding a deadline,
+ * then the course's past exams. iOS keeps the same order. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Links(detail: CourseDetail?, title: String, courseId: String) {
-    if (detail == null) return
+private fun Links(detail: CourseDetail?, course: JSONObject, title: String, courseId: String) {
     val navigator = LocalNavigator.current
     var adding by remember { mutableStateOf(false) }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        detail.lmsUrl?.let { url ->
-            LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
-        }
-        detail.syllabusUrl?.let { url ->
-            LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
-        }
-        LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
-        LinkChip(t("assignments.addDeadline"), Icons.Rounded.Add) { adding = true }
-    }
-    if (adding) CustomDeadlineEditor(null, courseId) { adding = false }
-}
-
-/** The way to the campus map, one chip per distinct room string in meeting
- * order; a chip shows only once Core can place its string. */
-@Composable
-private fun RoomLinks(course: JSONObject) {
     val meetings = course.optJSONArray("meetings")
     val rooms = (0 until (meetings?.length() ?: 0))
         .mapNotNull { meetings?.optJSONObject(it)?.text("room")?.takeIf { room -> room.isNotEmpty() } }
         .distinct()
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+        verticalArrangement = Arrangement.spacedBy(Theme.space4),
+    ) {
+        detail?.syllabusUrl?.let { url ->
+            LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
+        }
+        detail?.lmsUrl?.let { url ->
+            LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
+        }
         for (room in rooms) {
             RoomMapButton(room, Modifier.clip(CircleShape)) { LinkChip(room, Icons.Rounded.Map) }
         }
+        if (detail != null) {
+            LinkChip(t("assignments.addDeadline"), Icons.Rounded.Add) { adding = true }
+            LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
+        }
     }
+    if (adding) CustomDeadlineEditor(null, courseId) { adding = false }
 }
 
 /** A capsule link; without [onClick] it is the label of a button around it. */
