@@ -2,7 +2,7 @@ import { DueChip } from "../../components/DueChip";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
 import { t } from "../../i18n";
 import { ContextMenu, UiButton, Skeleton } from "../../components/ui";
-import { type Assignment, type TermId, type Workspace } from "../../lib/model";
+import { type Assignment, type Workspace } from "../../lib/model";
 import { AssignmentGroupList } from "../../components/assignments/AssignmentGroupList";
 import { type TaskView } from "../../platform/core-query";
 import {
@@ -16,7 +16,6 @@ const DUE_ROWS = 8;
 
 export function TodayAssignments({
   data,
-  term,
   taskView,
   tasksLoading,
   tasksReveal,
@@ -27,7 +26,6 @@ export function TodayAssignments({
   deadlines,
 }: {
   data: Workspace;
-  term: TermId;
   taskView?: TaskView;
   tasksLoading: boolean;
   tasksReveal?: string;
@@ -38,9 +36,11 @@ export function TodayAssignments({
   /** The person's own deadlines; absent where nothing may change. */
   deadlines?: CustomDeadlineActions;
 }) {
-  const taskTerm = taskView?.byTerm[term];
+  const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const pendingCount = taskTerm?.pendingIds.length ?? 0;
+  const assignmentCount = groups
+    ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
+    : 0;
   const row = (assignment: Assignment) => {
     const course = data.courses.find(
       (item) => item.id === assignment.courseId && !item.deletedAt,
@@ -157,11 +157,7 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("today.deadlines")}</h2>
-        <span>
-          {pendingCount + otherCount
-            ? t("today.countActive", { count: pendingCount + otherCount })
-            : t("today.allClear")}
-        </span>
+        <span>{assignmentCount + otherCount || t("today.allClear")}</span>
         {deadlines && (
           <UiButton className="textButton" onClick={() => deadlines.add()}>
             + {t("assignments.addDeadline")}
@@ -183,7 +179,7 @@ export function TodayAssignments({
             </header>
             <div className={reveal}>
               <AssignmentGroupList
-                groups={taskTerm?.today}
+                groups={groups}
                 assignments={byAssignment}
                 row={row}
                 thisWeekLimit={DUE_ROWS}

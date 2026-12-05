@@ -34,8 +34,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +64,6 @@ import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
-import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.TabPage
@@ -77,7 +74,7 @@ import app.isctcompanion.shared.rememberNow
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 締切: what is left to do this quarter under 課題, in the groups of
+/** 今日's 締切: what is left to do across quarters under 課題, in the groups of
  * Core's task timeline (`AssignmentBoard.today`), then under その他 the
  * person's own deadlines of no course (`AssignmentBoard.other`) while there
  * is one, as items of 今日's list. Swipe right pins, swipe left hides; every
@@ -100,7 +97,7 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
                 )
             }
             Text(
-                t("assignments.quarterUnsubmittedOnly", "quarter" to Format.quarter(board.term)),
+                t("assignments.unsubmittedOnly"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
                 modifier = Modifier.weight(1f).alignByBaseline(),
             )
@@ -302,32 +299,20 @@ fun AssignmentListScreen() {
     }
 }
 
-/** Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
- * this quarter's at first; the top bar turns back to any quarter that has
- * work (`recordTerms`). Older past work stays folded, hidden work comes back
- * from here. */
+/** Every assignment across quarters whatever its state (`AssignmentBoard.record`);
+ * older past work stays folded, hidden work comes back from here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val now = rememberNow(60)
-    var term by remember { mutableStateOf<String?>(null) }
-    var picked by remember { mutableStateOf<AssignmentBoard?>(null) }
-    var unfolded by remember(term) { mutableStateOf(false) }
+    var unfolded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    LaunchedEffect(term, model.contentRevision) { picked = term?.let { model.assignmentBoard(it) } }
-    val current = model.board
-    val shown = if (term == null || term == current?.term) current else picked
-    val record = shown?.record
+    val record = model.board?.record
     TabPage(
         t("common.allAssignments"),
         navigationIcon = { BackButton { navigator.back() } },
-        actions = {
-            current?.let { board ->
-                QuarterMenu(board.recordTerms, term ?: board.term) { term = it }
-            }
-        },
         onRefresh = { model.refreshFromSchool() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
@@ -346,7 +331,7 @@ fun RecordScreen() {
                                 GroupCard {
                                     Text(
                                         t("assignments.showCountEarlier", "count" to record.pastEarlier.size), color = Theme.colors.accent,
-                                        modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = 16.dp),
+                                        modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = Theme.space8),
                                     )
                                 }
                             }
@@ -358,27 +343,3 @@ fun RecordScreen() {
         }
     }
 }
-
-/** The quarter すべて shows, as a menu of the quarters that have work. */
-@Composable
-private fun QuarterMenu(terms: List<String>, shown: String, pick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text(quarterLabel(shown)) }
-        DropdownMenu(open, { open = false }) {
-            for (term in terms) {
-                DropdownMenuItem(
-                    text = { Text(quarterLabel(term)) },
-                    onClick = {
-                        open = false
-                        pick(term)
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** `2026-3Q` as `2026年度 3Q`. */
-private fun quarterLabel(term: String): String =
-    "${t("timetable.academicYear", "year" to term.substringBefore("-"))} ${Format.quarter(term)}"

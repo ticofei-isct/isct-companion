@@ -1,9 +1,10 @@
 import { seedWorkspace } from "@app/lib/model";
 import type { Course, PlanItem, Workspace } from "@app/lib/model";
 import type {
+  AssignmentGroups,
+  TaskView,
   FinderCourse,
   LectureSearch,
-  AssignmentGroups,
   TimetableAxis,
   WorkspaceChange,
   SchoolSessionSnapshot,
@@ -23,6 +24,29 @@ export const TERM_RANGE = { from: "2026-09-28", to: "2026-12-02" };
 export const SYLLABUS_SCOPE = "4/0-904-342300-0-0";
 export const DEVICE = "device:test";
 export const UPDATED_AT = "2026-10-01T00:00:00.000Z";
+
+export function emptyTaskView(): TaskView {
+  const groups = (): AssignmentGroups => ({
+    pinnedIds: [],
+    dueThisWeekIds: [],
+    laterIds: [],
+    undatedIds: [],
+    pastRecentIds: [],
+    pastEarlierIds: [],
+    hiddenIds: [],
+  });
+  return {
+    today: groups(),
+    record: groups(),
+    byTerm: {},
+    other: groups(),
+    pendingIds: [],
+    deadlines: {},
+    states: {},
+    nearestByCourse: {},
+    handInAvailability: {},
+  };
+}
 
 /** Both accounts' sessions in a snapshot, with no sign-in problem, retry
  * time or maintenance recorded. */
@@ -232,19 +256,6 @@ export function planningWeekFor(
     conflictCount: 0,
     conflicts: [],
     ...overrides,
-  };
-}
-
-/** `TaskView::other` with none of the person's deadlines of no course. */
-export function noOtherDeadlines(): AssignmentGroups {
-  return {
-    pinnedIds: [],
-    dueThisWeekIds: [],
-    laterIds: [],
-    undatedIds: [],
-    pastRecentIds: [],
-    pastEarlierIds: [],
-    hiddenIds: [],
   };
 }
 

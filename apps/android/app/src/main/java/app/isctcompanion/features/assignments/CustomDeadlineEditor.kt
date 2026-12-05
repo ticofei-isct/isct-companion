@@ -44,7 +44,6 @@ import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.DeadlineCourseSearch
 import app.isctcompanion.core.DeadlineItem
-import app.isctcompanion.core.text
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.Tokyo
@@ -103,7 +102,7 @@ fun AppModel.confirmDeleteCustomDeadline(
  * reason shows as the app's problem notice. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CustomDeadlineEditor(existing: CustomDeadlineValue?, courseId: String? = null, dismiss: () -> Unit) {
+fun CustomDeadlineEditor(existing: CustomDeadlineValue?, course: DeadlineCourseChoice? = null, dismiss: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val due = Format.date(existing?.dueAt)?.atZone(Tokyo)
@@ -113,14 +112,11 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, courseId: String? = nul
     val choices = model.board?.courseChoices.orEmpty()
     val courses = choices.map { DeadlineCourseChoice(it.courseId, null, it.title) }
     var chosen by remember {
-        // A course of another quarter reads its title from the records.
+        // A new one from a course page starts with that course. Core names
+        // the course of an existing one, of any quarter.
         mutableStateOf(
-            // A new one from a course page starts with that course.
-            (existing?.course ?: courseId?.let { DeadlineCourseChoice(it, null, "") })?.let { course ->
-                course.courseId?.let { id ->
-                    courses.firstOrNull { it.courseId == id }
-                        ?: course.copy(title = model.records.courses[id]?.text("title") ?: course.title)
-                } ?: course
+            (existing?.course ?: course)?.let { start ->
+                start.courseId?.let { id -> courses.firstOrNull { it.courseId == id } } ?: start
             },
         )
     }

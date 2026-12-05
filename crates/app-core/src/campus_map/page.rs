@@ -203,8 +203,11 @@ impl Page {
     }
 
     fn select_target(&mut self, target: Target, reveal: bool) {
-        let floor = target.level.map(|level| (target.building, level));
-        if matches!(target.place, CampusMapPlace::Building { .. }) {
+        let floor = target
+            .level
+            .or_else(|| self.map.street_level(target.building))
+            .map(|level| (target.building, level));
+        if target.kind == CampusMapCardKind::Building {
             self.pick_building(target.building, target.level);
             return;
         }
@@ -259,7 +262,7 @@ impl Page {
                 let Some(target) = map
                     .rooms
                     .get(id)
-                    .and_then(|room| map.room_target(*room, None, self.preferences.language))
+                    .map(|room| map.room_target(*room, None, self.preferences.language))
                 else {
                     return;
                 };
@@ -284,11 +287,8 @@ impl Page {
                 let record = &map.export.units[unit];
                 if let Some(room) = record.room_id.as_ref().and_then(|id| map.rooms.get(id)) {
                     let hint = map.export.buildings[building].levels[level].name.clone();
-                    if let Some(target) =
-                        map.room_target(*room, Some(hint), self.preferences.language)
-                    {
-                        self.select_target(target, true);
-                    }
+                    let target = map.room_target(*room, Some(hint), self.preferences.language);
+                    self.select_target(target, true);
                     return;
                 }
                 let picked = Selection::Unit {
@@ -538,6 +538,12 @@ impl Page {
         let building = self
             .entrance_building()
             .map(|b| self.map.export.buildings[b].id.clone());
+        let room = match &self.selection {
+            Selection::Room(target) => {
+                map.rebind_room(&self.map, target, self.preferences.language)
+            }
+            _ => None,
+        };
         let course = self.course.take();
         let framing = self.framing.clone();
         self.map = map;
@@ -550,17 +556,8 @@ impl Page {
                 .filter(|(owner, _)| *owner == b)
                 .or_else(|| self.map.street_level(b).map(|l| (b, l)))
         });
-        if let Some(CampusMapPlace::Room { id }) = &place {
-            if let Some(target) = self.map.rooms.get(id).and_then(|r| {
-                self.map.room_target(
-                    *r,
-                    self.floor
-                        .map(|(b, l)| self.map.export.buildings[b].levels[l].name.clone()),
-                    self.preferences.language,
-                )
-            }) {
-                self.select_target(target, false);
-            }
+        if let Some(target) = room {
+            self.select_target(target, false);
         } else if let Some(CampusMapPlace::Building { id }) = &place {
             if let Some(&b) = self.map.buildings.get(id) {
                 self.selection = Selection::Building(b);
@@ -570,7 +567,8 @@ impl Page {
         }
         if let Some(raw) = course {
             let targets = self.map.locate(&raw, self.preferences.language);
-            if targets.len() > 1 && targets.iter().any(|t| Some(&t.place) == place.as_ref()) {
+            let selected = self.selected_place();
+            if targets.len() > 1 && targets.iter().any(|t| Some(&t.place) == selected.as_ref()) {
                 self.course = Some(raw);
                 self.targets = targets;
             }

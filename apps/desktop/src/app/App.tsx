@@ -90,7 +90,7 @@ import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import type { Assignment, TermId, Workspace } from "../lib/model";
+import type { AcademicProfile, Assignment, TermId, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
@@ -385,7 +385,7 @@ export function WorkspaceApp() {
   useCoreLifecycle();
   const { schedulerState, nativeCapabilities, nativeCapabilitiesReady } =
     useWorkspaceRuntime(sourceData);
-  useAppearance(data);
+  const languageReady = useAppearance(data);
   useEffect(() => {
     if (storeError && sourceData)
       notify.error(storeError, () => void workspaceStore.reload());
@@ -411,10 +411,12 @@ export function WorkspaceApp() {
   useOpenHint(page === "timetable" ? { kind: "timetable" } : null);
   useOpenHint(page === "timetable" ? { kind: "grades" } : null);
   const workspaceView = planningTerm.workspaceView;
-  if (!data || !overview.value || !workspaceView)
+  if (!data || !overview.value || !workspaceView || !languageReady)
     return (
-      <div className="loading">
-        {storeError ?? overview.error ?? t("app.openingYourWorkspace")}
+      // Wordless until the workspace and its language are in: the language
+      // is a workspace setting, so any text here could be the wrong one.
+      <div className="loading" aria-busy={!storeError && !overview.error}>
+        {storeError ?? overview.error}
         {(storeError || overview.error) && (
           <UiButton
             onClick={() =>
@@ -428,7 +430,8 @@ export function WorkspaceApp() {
     );
 
   const update = (edit: (data: Workspace) => Workspace) => {
-    void workspaceActions.updateSettings(edit).catch(notify.error);
+    // The settings pages render `data`: what they showed is the baseline.
+    void workspaceActions.editSettings(data.settings, edit).catch(notify.error);
   };
   const platform = detectPlatform();
   const readOnly = platform === "browser-preview";
@@ -440,9 +443,12 @@ export function WorkspaceApp() {
     performAction("edit-academic-data", platform, () =>
       workspaceActions.mutate(intent),
     );
-  const advancedCalendarUpdate = (fn: (d: Workspace) => Workspace) =>
+  const saveAcademicProfile = (
+    shown: AcademicProfile,
+    edited: AcademicProfile,
+  ) =>
     performAction("edit-calendar-advanced", platform, () =>
-      workspaceActions.editCalendar(fn),
+      workspaceActions.editAcademicProfile(shown, edited),
     );
   const caps = resolveCapabilities(
     platform,
@@ -680,7 +686,6 @@ export function WorkspaceApp() {
             data={data}
             sidebar={todayFolded ? undefined : todayToggle}
             active={page === "home" && !todayFolded}
-            term={todayTerm}
             announcements={announcements?.active}
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
@@ -762,7 +767,6 @@ export function WorkspaceApp() {
       key={webContext?.url ?? "web"}
       active={page === "web"}
       platform={platform}
-      update={update}
       notify={notify.info}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       requestedUrl={webContext?.url}
@@ -786,7 +790,7 @@ export function WorkspaceApp() {
       mutate={workspaceActions.mutate}
       platform={platform}
       update={update}
-      advancedCalendarUpdate={advancedCalendarUpdate}
+      saveAcademicProfile={saveAcademicProfile}
       caps={caps}
       capabilitiesReady={
         platform !== "native-desktop" || nativeCapabilitiesReady

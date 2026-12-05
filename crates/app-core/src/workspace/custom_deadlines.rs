@@ -145,7 +145,13 @@ fn put_mark(
             .and_then(Value::as_bool)
             .unwrap_or(false)
     };
+    // The deadline's one overlay row, which every later write reuses.
+    let id = match existing {
+        Some(row) => write.overlay_id("assignment_marks", row)?,
+        None => write.overlay_id("assignment_marks", &json!({"id": key}))?,
+    };
     let mut mark = json!({
+        "id": id,
         "sourceKey": key,
         "assignmentId": key,
         "hidden": flag("hidden"),

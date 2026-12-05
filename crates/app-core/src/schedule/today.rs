@@ -5,6 +5,7 @@
 //! countdowns from the timestamps.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::assignment_board::open_assignment_groups;
 use super::SchoolReads;
 use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -16,12 +17,12 @@ use super::calendar::{quarter_range, teaching_week};
 use super::course_content::{item_source, kind_of, LessonItemKind};
 use super::reminders::reminder_term;
 use super::tasks::{
-    assignment_state, deadline_view, hand_in_availability, next_assignment_boundary, task_view,
-    AssignmentGroups, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
+    assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
+    AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
 use super::{
-    array, display_color, parse_civil_date, teaching_periods, text, tokyo_date, visible, DatedAgenda,
-    ExamView, Occurrence, ScheduleError, TeachingPeriod,
+    array, display_color, parse_civil_date, teaching_periods, text, tokyo_date, visible,
+    DatedAgenda, ExamView, Occurrence, ScheduleError, TeachingPeriod,
 };
 use crate::locale::ContentLanguage;
 
@@ -184,84 +185,13 @@ pub struct TodayView {
     pub class_assignments: Vec<DeadlineItem>,
     /// After classes: the nearest open deadline before midnight.
     pub deadline_hero: Option<DeadlineItem>,
-    /// No classes: grades and materials that changed recently, the few
-    /// Today shows.
+    /// Grades and materials that changed recently and are still unopened,
+    /// in every phase and even when `class_materials` shows them too.
     pub recent: Vec<RecentItem>,
-    /// The rest of what is new now, newest first, which 全部 lists after
-    /// `recent`.
+    /// Remaining unopened items, in the same order, for inline expansion.
     pub more_recent: Vec<RecentItem>,
     /// When the phase or hero changes next; shells re-query then.
     pub next_boundary: Option<String>,
-}
-
-/// `AssignmentGroups` with each id resolved to its row.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct DeadlineGroups {
-    pub pinned: Vec<DeadlineItem>,
-    pub due_this_week: Vec<DeadlineItem>,
-    pub later: Vec<DeadlineItem>,
-    pub undated: Vec<DeadlineItem>,
-    pub past_recent: Vec<DeadlineItem>,
-    pub past_earlier: Vec<DeadlineItem>,
-    pub hidden: Vec<DeadlineItem>,
-}
-
-impl DeadlineGroups {
-    pub(super) fn into_open(self) -> impl Iterator<Item = DeadlineItem> {
-        [
-            self.pinned,
-            self.due_this_week,
-            self.later,
-            self.undated,
-            self.past_recent,
-        ]
-        .into_iter()
-        .flatten()
-    }
-}
-
-/// The quarter's assignment timeline as rows: `today` is what is left to do,
-/// `record` every assignment whatever its state (`TermTaskView`). The
-/// deadlines the person added for no course belong to no quarter and come
-/// apart, in `other` (`TaskView::other`).
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AssignmentBoard {
-    pub term: String,
-    pub today: DeadlineGroups,
-    pub record: DeadlineGroups,
-    pub other: DeadlineGroups,
-    /// The courses a deadline the person adds can name: the board's
-    /// quarter's. A course page adds one for its own course, of any quarter.
-    pub course_choices: Vec<DeadlineCourse>,
-    /// The quarters whose record lists any assignment, newest first, the
-    /// board's own among them: the ones すべて can switch to.
-    pub record_terms: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct DeadlineCourse {
-    pub course_id: String,
-    pub title: String,
-    pub color: String,
-}
-
-fn course_choices(workspace: &Value, term: &str) -> Vec<DeadlineCourse> {
-    super::scheduled_courses(workspace, term)
-        .iter()
-        .filter_map(|course| {
-            Some(DeadlineCourse {
-                course_id: text(course, "id")?.into(),
-                title: text(course, "title").unwrap_or_default().into(),
-                color: display_color(course),
-            })
-        })
-        .collect()
 }
 
 pub(super) fn jst() -> Result<FixedOffset, ScheduleError> {
@@ -319,10 +249,19 @@ pub(super) fn deadline_item(
     row: &Value,
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
+    let course =
+        text(row, "courseId").and_then(|id| super::visible_by_id(workspace, "courses", id));
+    deadline_item_with_course(row, course, now)
+}
+
+pub(super) fn deadline_item_with_course(
+    row: &Value,
+    course: Option<&Value>,
+    now: DateTime<FixedOffset>,
+) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
     // A deadline the person added without a course stores "".
     let course_id = text(row, "courseId").filter(|id| !id.is_empty());
-    let course = course_id.and_then(|id| super::visible_by_id(workspace, "courses", id));
     let deadline = text(row, "dueAt")
         .and_then(|raw| super::parse_timestamp(raw).ok())
         .map(|due| deadline_view(due, now));
@@ -398,29 +337,7 @@ fn materials(workspace: &Value) -> impl Iterator<Item = &Value> {
     })
 }
 
-fn deadline_groups(
-    workspace: &Value,
-    groups: &AssignmentGroups,
-    now: DateTime<FixedOffset>,
-) -> DeadlineGroups {
-    let rows = |ids: &[String]| -> Vec<DeadlineItem> {
-        ids.iter()
-            .filter_map(|id| super::visible_by_id(workspace, "assignments", id))
-            .filter_map(|row| deadline_item(workspace, row, now))
-            .collect()
-    };
-    DeadlineGroups {
-        pinned: rows(&groups.pinned_ids),
-        due_this_week: rows(&groups.due_this_week_ids),
-        later: rows(&groups.later_ids),
-        undated: rows(&groups.undated_ids),
-        past_recent: rows(&groups.past_recent_ids),
-        past_earlier: rows(&groups.past_earlier_ids),
-        hidden: rows(&groups.hidden_ids),
-    }
-}
-
-/// What is left to do this quarter, by deadline: the timeline's `today` groups.
+/// What is left to do across quarters, by deadline: the timeline's `today` groups.
 fn open_deadlines(
     workspace: &Value,
     now: DateTime<FixedOffset>,
@@ -565,6 +482,7 @@ pub(crate) fn today_view(
             .is_some_and(|due| due < limit)
     };
 
+    let mut items = unseen(workspace, now, &date).into_iter().map(|row| row.item);
     let mut view = TodayView {
         date: date.clone(),
         term,
@@ -580,8 +498,8 @@ pub(crate) fn today_view(
         class_materials: Vec::new(),
         class_assignments: Vec::new(),
         deadline_hero: None,
-        recent: Vec::new(),
-        more_recent: Vec::new(),
+        recent: items.by_ref().take(RECENT_ITEMS).collect(),
+        more_recent: items.collect(),
         next_boundary: None,
     };
     match phase {
@@ -633,7 +551,6 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
         TodayPhase::NoClasses => {
-            (view.recent, view.more_recent) = recent(workspace, now, &date);
             next_boundary = Some(midnight);
         }
     }
@@ -655,22 +572,6 @@ pub(crate) fn today_view(
         .min()
         .map(|at| at.to_rfc3339());
     Ok(view)
-}
-
-/// Grades and materials changed within the last few days, newest first:
-/// the few Today shows, then the rest. One opened since its last change
-/// (`recentSeen`) is no longer new.
-fn recent(
-    workspace: &Value,
-    now: DateTime<FixedOffset>,
-    date: &str,
-) -> (Vec<RecentItem>, Vec<RecentItem>) {
-    let mut shown: Vec<RecentItem> = unseen(workspace, now, date)
-        .into_iter()
-        .map(|unseen| unseen.item)
-        .collect();
-    let rest = shown.split_off(shown.len().min(RECENT_ITEMS));
-    (shown, rest)
 }
 
 /// Every item that is new now, past the few Today shows: read all marks
@@ -732,60 +633,4 @@ fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unse
     }));
     items.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     items.into_iter().map(|(_, unseen)| unseen).collect()
-}
-
-pub(super) fn open_assignment_groups(
-    workspace: &Value,
-    now: DateTime<FixedOffset>,
-) -> Result<DeadlineGroups, ScheduleError> {
-    let term = reminder_term(workspace);
-    let mut view = task_view(workspace, now)?;
-    let mut groups = view.by_term.remove(&term).unwrap_or_default().today;
-    // Widgets list the person's その他 deadlines with the quarter's work.
-    let custom = view.other;
-    let by_due = |ids: &mut Vec<String>, more: Vec<String>, newest_first: bool| {
-        ids.extend(more);
-        ids.sort_by_key(|id| {
-            view.deadlines
-                .get(id)
-                .and_then(|deadline| super::parse_timestamp(&deadline.at).ok())
-        });
-        if newest_first {
-            ids.reverse();
-        }
-    };
-    by_due(&mut groups.due_this_week_ids, custom.due_this_week_ids, false);
-    by_due(&mut groups.later_ids, custom.later_ids, false);
-    by_due(&mut groups.past_recent_ids, custom.past_recent_ids, true);
-    groups.undated_ids.extend(custom.undated_ids);
-    Ok(deadline_groups(workspace, &groups, now))
-}
-
-pub(crate) fn assignment_board(
-    workspace: &Value,
-    now: DateTime<FixedOffset>,
-    term: Option<String>,
-) -> Result<AssignmentBoard, ScheduleError> {
-    let now = now.with_timezone(&jst()?);
-    let term = term.unwrap_or_else(|| reminder_term(workspace));
-    let view = task_view(workspace, now)?;
-    let groups = view.by_term.get(&term).cloned().unwrap_or_default();
-    let mut record_terms: Vec<String> = view
-        .by_term
-        .iter()
-        .filter(|(key, quarter)| **key == term || quarter.record.ids().next().is_some())
-        .map(|(key, _)| key.clone())
-        .collect();
-    if !record_terms.contains(&term) {
-        record_terms.push(term.clone());
-    }
-    record_terms.sort_by(|a, b| b.cmp(a));
-    Ok(AssignmentBoard {
-        today: deadline_groups(workspace, &groups.today, now),
-        record: deadline_groups(workspace, &groups.record, now),
-        other: deadline_groups(workspace, &view.other, now),
-        course_choices: course_choices(workspace, &term),
-        record_terms,
-        term,
-    })
 }

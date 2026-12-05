@@ -168,9 +168,8 @@ struct CustomDeadlineEditor: View {
             DeadlineCourseChoice(courseId: $0.courseId, code: nil, title: $0.title)
         }
         guard let course, !choices.contains(where: { $0.key == course.key }) else { return choices }
-        // A course of another quarter reads its title from the records.
-        let title = course.courseId.flatMap { model.records.courses[$0]?.text("title") } ?? course.title
-        return [DeadlineCourseChoice(courseId: course.courseId, code: course.code, title: title)] + choices
+        // Core names the course of an existing one, of any quarter.
+        return [course] + choices
     }
 
     private var choice: Binding<String> {

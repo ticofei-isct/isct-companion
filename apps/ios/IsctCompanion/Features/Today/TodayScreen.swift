@@ -139,55 +139,21 @@ struct TodayScreen: View {
     }
 }
 
-/// 新着's label, with read all at its trailing end and, when Core holds
-/// back more than Today shows, 全部 before it: a sheet of every new item,
-/// which read all clears too.
+/// 新着's label, with read all at its trailing end.
 private struct RecentLabel: View {
-    let all: [RecentItem]
-    let held: Bool
-    @State private var showsAll = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             SectionLabel(t("today.new"))
             Spacer()
-            if held {
-                Button(t("today.seeAllNew", ["count": all.count])) { showsAll = true }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderless)
+            Button(t("today.markAllAsRead")) {
+                Task { await model.markAllRecentSeen() }
             }
-            MarkAllRecentRead()
-                .padding(.horizontal, Theme.space8)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.borderless)
+            .padding(.horizontal, Theme.space8)
         }
-        // Read all empties Today's list, which takes this sheet with it.
-        .sheet(isPresented: $showsAll) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.space4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionLabel(t("today.new"))
-                        Spacer()
-                        MarkAllRecentRead()
-                    }
-                    // An opened item leaves for its course; the sheet closes first.
-                    RecentCard(items: all) { showsAll = false }
-                }
-                .padding(Theme.gutter)
-            }
-            .presentationDetents([.medium, .large])
-            .presentationBackground(Theme.bg)
-        }
-    }
-}
-
-private struct MarkAllRecentRead: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Button(t("today.markAllAsRead")) {
-            Task { await model.markAllRecentSeen() }
-        }
-        .font(.subheadline.weight(.semibold))
-        .buttonStyle(.borderless)
     }
 }
 
@@ -216,9 +182,14 @@ private struct TodayContent: View {
         case .noClasses:
             UpcomingExams(exams: today.upcomingExams)
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            if !today.recent.isEmpty {
-                RecentLabel(all: today.recent + today.moreRecent, held: !today.moreRecent.isEmpty)
-                RecentCard(items: today.recent)
+        }
+        if !today.recent.isEmpty {
+            RecentLabel()
+            RecentCard(items: today.recent)
+            if !today.moreRecent.isEmpty {
+                DisclosureGroup(t("common.countMore", ["count": today.moreRecent.count])) {
+                    RecentCard(items: today.moreRecent)
+                }
             }
         }
     }
@@ -734,12 +705,10 @@ private struct UpcomingExams: View {
     }
 }
 
-/// Day off: grades and materials that changed recently. Opening one tells
+/// Grades and materials that changed recently. Opening one tells
 /// Core it has been seen, so it leaves the list until it changes again.
 private struct RecentCard: View {
     let items: [RecentItem]
-    /// Runs as a row opens its course.
-    var leaving: () -> Void = {}
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -763,7 +732,6 @@ private struct RecentCard: View {
                            seen: (RecentKind, String)) -> some View {
         CardLink(route: courseId.map { CourseRoute(id: $0) }, opened: {
             Task { await model.markRecentSeen(seen.0, seen.1) }
-            leaving()
         }) {
             CourseSquare(color: color)
             VStack(alignment: .leading, spacing: Theme.space1) {

@@ -16,6 +16,11 @@ use ts_rs::TS;
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CourseDetail {
+    /// The course's name as every shell shows it: the person's own name for
+    /// it, else the content language's.
+    pub title: String,
+    pub code: Option<String>,
+    pub meetings: Vec<CourseMeeting>,
     pub material_ids: Vec<String>,
     pub sections: Vec<i32>,
     pub assignment_ids: Vec<String>,
@@ -38,6 +43,20 @@ pub struct CourseDetail {
     /// filtered to when the person asks for one language.
     #[cfg_attr(feature = "ts", ts(type = "\"ja\" | \"en\""))]
     pub content_language: String,
+}
+
+/// One weekly meeting of a course, as its page heads it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CourseMeeting {
+    /// 1 = Monday … 7 = Sunday.
+    pub days: Vec<u8>,
+    /// The teaching periods it spans; none for a clock of its own.
+    pub periods: Option<Vec<u8>>,
+    pub start_time: String,
+    pub end_time: String,
+    pub room: String,
 }
 
 impl CourseDetail {
@@ -163,6 +182,14 @@ pub(crate) fn course_detail(
             .collect()
     };
     CourseDetail {
+        title: text(course, "title").unwrap_or_default().into(),
+        code: text(course, "code")
+            .filter(|code| !code.is_empty())
+            .map(str::to_owned),
+        meetings: array(course, "meetings")
+            .iter()
+            .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
+            .collect(),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),
@@ -198,6 +225,9 @@ pub(crate) fn files_of(course: &Value) -> Option<CourseKey> {
 pub struct AssignmentDetail {
     pub assignment_id: String,
     pub course_id: String,
+    /// The course's name as every shell shows it (`CourseDetail::title`), or
+    /// the catalog course's a deadline the person added names.
+    pub course_title: String,
     pub title: String,
     pub due_at: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
@@ -220,9 +250,8 @@ pub struct AssignmentDetail {
     /// and delete it, and `source_url` is the page they gave it.
     pub custom: bool,
     /// The school-catalog course a deadline the person added names, while
-    /// they have no course of that code.
+    /// they have no course of that code; `course_title` is then its name.
     pub course_code: Option<String>,
-    pub course_title: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -258,6 +287,11 @@ pub(crate) fn assignment_detail(
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
         course_id: course_id.into(),
+        course_title: super::visible_by_id(workspace, "courses", course_id)
+            .and_then(|course| text(course, "title"))
+            .or_else(|| text(assignment, "courseTitle").filter(|_| course_id.is_empty()))
+            .unwrap_or_default()
+            .into(),
         title: text(assignment, "title").unwrap_or_default().into(),
         due_at: owned("dueAt"),
         deadline: text(assignment, "dueAt")
@@ -275,7 +309,6 @@ pub(crate) fn assignment_detail(
         details: text(assignment, "details").unwrap_or_default().into(),
         custom: super::is_custom_assignment(assignment),
         course_code: owned("courseCode").filter(|_| course_id.is_empty()),
-        course_title: owned("courseTitle").filter(|_| course_id.is_empty()),
     })
 }
 

@@ -156,7 +156,7 @@ class CampusPrintActivity : ComponentActivity() {
         val uri = handed?.let { Uri.fromFile(it.file) } ?: sharedUri(intent)
         val name = handed?.name
         setContent {
-            IsctTheme(model.records.settings.optString("theme").ifEmpty { "warm" }) {
+            IsctTheme(model.preferences?.theme ?: "warm") {
                 PrintScreen(uri, name, onClose = ::finish)
             }
         }

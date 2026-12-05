@@ -6,9 +6,7 @@ use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-use super::{
-    array, parse_timestamp, placement_terms, scheduled_courses, text, visible, ScheduleError,
-};
+use super::{array, parse_timestamp, text, visible, ScheduleError};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -47,7 +45,7 @@ pub struct TaskDeadlineView {
     pub next_change_at: Option<String>,
 }
 
-/// One quarter's assignments, grouped the way every list shows them: what is
+/// Assignments grouped for a list: what is
 /// pinned, due this week, due later, without a deadline, then past deadlines
 /// newest first. Upcoming groups are ordered by deadline.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -58,17 +56,16 @@ pub struct AssignmentGroups {
     pub due_this_week_ids: Vec<String>,
     pub later_ids: Vec<String>,
     pub undated_ids: Vec<String>,
-    /// Past deadlines shown at once: the recent window of the current
-    /// quarter, or every past deadline of any other quarter.
+    /// Past deadlines shown immediately, newest first.
     pub past_recent_ids: Vec<String>,
-    /// Older past deadlines of the current quarter, back to its start; a list
-    /// folds these until asked.
+    /// Older deadlines folded in the global and current-quarter archives.
     pub past_earlier_ids: Vec<String>,
     pub hidden_ids: Vec<String>,
 }
 
 impl AssignmentGroups {
     /// Every id the groups list, hidden ones included.
+    #[cfg(test)]
     pub(crate) fn ids(&self) -> impl Iterator<Item = &String> {
         [
             &self.pinned_ids,
@@ -82,20 +79,19 @@ impl AssignmentGroups {
         .into_iter()
         .flatten()
     }
-}
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct TermTaskView {
-    /// Unsubmitted work with a future deadline.
-    pub pending_ids: Vec<String>,
-    /// What is left to do: unsubmitted upcoming or pinned work, and work
-    /// missed during the last week.
-    pub today: AssignmentGroups,
-    /// Every assignment of the quarter, whatever its submission state. The
-    /// current quarter also lists other quarters' work still left to do.
-    pub record: AssignmentGroups,
+    pub(super) fn filtered(&self, keep: impl Fn(&str) -> bool) -> Self {
+        let select = |ids: &[String]| ids.iter().filter(|id| keep(id)).cloned().collect();
+        Self {
+            pinned_ids: select(&self.pinned_ids),
+            due_this_week_ids: select(&self.due_this_week_ids),
+            later_ids: select(&self.later_ids),
+            undated_ids: select(&self.undated_ids),
+            past_recent_ids: select(&self.past_recent_ids),
+            past_earlier_ids: select(&self.past_earlier_ids),
+            hidden_ids: select(&self.hidden_ids),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -106,10 +102,17 @@ pub struct TaskView {
     pub states: BTreeMap<String, AssignmentState>,
     pub hand_in_availability: BTreeMap<String, HandInAvailability>,
     pub nearest_by_course: BTreeMap<String, String>,
-    pub by_term: BTreeMap<String, TermTaskView>,
-    /// Deadlines the person added without a course (その他), which belong to
-    /// no quarter and stay, however long past, until completing deletes
-    /// them. One with a course is that course's work, in `by_term`.
+    /// Upcoming unsubmitted assignments, in deadline order.
+    pub pending_ids: Vec<String>,
+    /// Work to attend to across all quarters.
+    pub today: AssignmentGroups,
+    /// All visible assignment records, including hidden and submitted work.
+    pub record: AssignmentGroups,
+    /// Each quarter's record, scoped by the course's academic affiliation.
+    pub by_term: BTreeMap<String, AssignmentGroups>,
+    /// Deadlines the person added without a course (その他), kept out of
+    /// `today` and `record`: completing one deletes it, and a day after it is
+    /// due it is gone. One with a course is that course's work, like the rest.
     pub other: AssignmentGroups,
 }
 
@@ -146,7 +149,7 @@ pub(crate) fn is_custom_assignment(row: &Value) -> bool {
 }
 
 /// A deadline the person added that names a course still in the workspace:
-/// it is that course's work, listed with its quarter's assignments.
+/// it is that course's work, listed with its assignments.
 fn course_deadline(row: &Value, known_courses: &HashSet<&str>) -> bool {
     is_custom_assignment(row) && text(row, "courseId").is_some_and(|id| known_courses.contains(id))
 }
@@ -225,8 +228,8 @@ const OTHER_KEPT_DAYS: i64 = 1;
 /// One the person added for a course is that course's work and keeps its rules.
 fn other_deadline_expired(row: &Value, now: DateTime<FixedOffset>) -> bool {
     text(row, "dueAt")
-            .and_then(|at| parse_timestamp(at).ok())
-            .is_some_and(|due| due + Duration::days(OTHER_KEPT_DAYS) <= now)
+        .and_then(|at| parse_timestamp(at).ok())
+        .is_some_and(|due| due + Duration::days(OTHER_KEPT_DAYS) <= now)
 }
 
 /// Instants at which Today can move or remove an open assignment.
@@ -260,7 +263,9 @@ pub(super) fn next_assignment_boundary(
     workspace: &Value,
     now: DateTime<FixedOffset>,
 ) -> Option<DateTime<FixedOffset>> {
-    assignment_boundaries(workspace).filter(|at| *at > now).min()
+    assignment_boundaries(workspace)
+        .filter(|at| *at > now)
+        .min()
 }
 
 pub(crate) fn task_view(
@@ -271,11 +276,15 @@ pub(crate) fn task_view(
     let mut deadlines = BTreeMap::new();
     let mut states = BTreeMap::new();
     let mut availability = BTreeMap::new();
+    let mut course_of = BTreeMap::new();
     for row in array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row))
     {
         let Some(id) = text(row, "id") else { continue };
+        if let Some(course) = text(row, "courseId") {
+            course_of.insert(id, course);
+        }
         let state = assignment_state(row, now);
         states.insert(id.to_owned(), state);
         availability.insert(id.to_owned(), hand_in_availability(row, state));
@@ -306,119 +315,102 @@ pub(crate) fn task_view(
             nearest_by_course.insert(course.into(), (*due, id.into()));
         }
     }
-    let mut terms: HashSet<String> = placement_terms(workspace).map(str::to_owned).collect();
-    for key in ["currentTerm", "selectedTerm"] {
-        if let Some(term) = text(workspace, key) {
-            terms.insert(term.to_owned());
-        }
-    }
-    let current_term = text(workspace, "currentTerm");
     let week = now + Duration::days(7);
     let missed_since = now - Duration::days(TODAY_MISSED_DAYS);
     let recent_since = now - Duration::days(RECORD_RECENT_DAYS);
+    let mut today = AssignmentGroups::default();
+    let mut record = AssignmentGroups::default();
+    let mut pending_ids = Vec::new();
+    let mut upcoming = Vec::new();
+    let mut undated = Vec::new();
+    let mut past = Vec::new();
+    let mut hidden = Vec::new();
+    // Pinned work stays on Today until it is submitted or unpinned.
+    let mut today_pinned = Vec::new();
+    // A deadline of その他 is not course work: it lists apart, in `other`.
     let known_courses = known_courses(workspace);
-    let mut by_term = BTreeMap::new();
-    for term in terms {
-        // A course on several quarters' timetables (3Q–4Q) lists its work in
-        // each. Work whose course is unknown joins the current quarter while
-        // it is still recent, and so does unfinished work of other quarters.
-        // A deadline the person added for a course is that course's work.
-        let course_ids: HashSet<String> = scheduled_courses(workspace, &term)
-            .iter()
-            .filter_map(|row| text(row, "id").map(str::to_owned))
-            .collect();
-        let current = current_term == Some(term.as_str());
-        let mut view = TermTaskView::default();
-        let mut upcoming = Vec::new();
-        let mut undated = Vec::new();
-        let mut past = Vec::new();
-        let mut hidden = Vec::new();
-        // Pinned work stays on Today until it is submitted or unpinned.
-        let mut today_pinned = Vec::new();
-        for row in array(workspace, "assignments")
-            .iter()
-            .filter(|row| {
-                visible(row) && (!is_custom_assignment(row) || course_deadline(row, &known_courses))
-            })
-        {
-            let Some(id) = text(row, "id") else { continue };
-            let due = parsed.get(id).copied();
-            let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
-            let submitted = states.get(id).is_some_and(|state| state.is_submitted());
-            let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
-            let belongs = match text(row, "courseId") {
-                Some(course) if known_courses.contains(course) => course_ids.contains(course),
-                _ => current && due.is_some_and(|due| due >= missed_since),
-            };
-            // Work still left to do for a course of another quarter (3Q work
-            // due after 4Q starts) stays with the current quarter for as long
-            // as Today would list it, so no shell loses it at the turn.
-            let carried = current
-                && !is_hidden
-                && !submitted
-                && (pinned || due.is_some_and(|due| due >= missed_since));
-            if !belongs && !carried {
-                continue;
-            }
-            if is_hidden {
-                hidden.push((due, id));
-                continue;
-            }
-            if pinned && !submitted {
-                today_pinned.push((due, id));
-            }
-            match due {
-                Some(due) if due <= now => past.push((due, id, submitted, pinned)),
-                Some(due) => upcoming.push((due, id, submitted, pinned)),
-                None => undated.push((id, pinned)),
-            }
+    for row in array(workspace, "assignments")
+        .iter()
+        .filter(|row| {
+            visible(row) && (!is_custom_assignment(row) || course_deadline(row, &known_courses))
+        })
+    {
+        let Some(id) = text(row, "id") else { continue };
+        let due = parsed.get(id).copied();
+        let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
+        let submitted = states.get(id).is_some_and(|state| state.is_submitted());
+        let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
+        if is_hidden {
+            hidden.push((due, id));
+            continue;
         }
-        upcoming.sort_by_key(|(due, id, ..)| (*due, *id));
-        for (due, id, submitted, pinned) in upcoming {
-            if !submitted {
-                view.pending_ids.push(id.into());
-            }
-            if pinned {
-                view.record.pinned_ids.push(id.into());
-                continue;
-            }
-            let groups: &mut [&mut AssignmentGroups] = if submitted {
-                &mut [&mut view.record]
-            } else {
-                &mut [&mut view.today, &mut view.record]
-            };
-            for group in groups.iter_mut() {
-                if due <= week {
-                    group.due_this_week_ids.push(id.into());
-                } else {
-                    group.later_ids.push(id.into());
-                }
-            }
+        if pinned && !submitted {
+            today_pinned.push((due, id));
         }
-        for (id, pinned) in undated {
-            if pinned {
-                view.record.pinned_ids.push(id.into());
-            } else {
-                view.record.undated_ids.push(id.into());
-            }
+        match due {
+            Some(due) if due <= now => past.push((due, id, submitted, pinned)),
+            Some(due) => upcoming.push((due, id, submitted, pinned)),
+            None => undated.push((id, pinned)),
         }
-        today_pinned.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
-        view.today.pinned_ids = today_pinned.into_iter().map(|(_, id)| id.into()).collect();
-        past.sort_by_key(|(due, id, ..)| std::cmp::Reverse((*due, *id)));
-        for (due, id, submitted, pinned) in past {
-            if !submitted && !pinned && due >= missed_since {
-                view.today.past_recent_ids.push(id.into());
-            }
-            if !current || due >= recent_since {
-                view.record.past_recent_ids.push(id.into());
-            } else {
-                view.record.past_earlier_ids.push(id.into());
-            }
-        }
-        hidden.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
-        view.record.hidden_ids = hidden.into_iter().map(|(_, id)| id.into()).collect();
-        by_term.insert(term, view);
     }
+    upcoming.sort_by_key(|(due, id, ..)| (*due, *id));
+    for (due, id, submitted, pinned) in upcoming {
+        if !submitted {
+            pending_ids.push(id.into());
+        }
+        if pinned {
+            record.pinned_ids.push(id.into());
+            continue;
+        }
+        let groups: &mut [&mut AssignmentGroups] = if submitted {
+            &mut [&mut record]
+        } else {
+            &mut [&mut today, &mut record]
+        };
+        for group in groups.iter_mut() {
+            if due <= week {
+                group.due_this_week_ids.push(id.into());
+            } else {
+                group.later_ids.push(id.into());
+            }
+        }
+    }
+    for (id, pinned) in undated {
+        if pinned {
+            record.pinned_ids.push(id.into());
+        } else {
+            record.undated_ids.push(id.into());
+        }
+    }
+    today_pinned.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
+    today.pinned_ids = today_pinned.into_iter().map(|(_, id)| id.into()).collect();
+    past.sort_by_key(|(due, id, ..)| std::cmp::Reverse((*due, *id)));
+    for (due, id, submitted, pinned) in past {
+        if !submitted && !pinned && due >= missed_since {
+            today.past_recent_ids.push(id.into());
+        }
+        if due >= recent_since {
+            record.past_recent_ids.push(id.into());
+        } else {
+            record.past_earlier_ids.push(id.into());
+        }
+    }
+    hidden.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
+    record.hidden_ids = hidden.into_iter().map(|(_, id)| id.into()).collect();
+    let by_term = super::course_scope::course_ids_by_term(workspace)
+        .into_iter()
+        .map(|(term, courses)| {
+            let mut groups = record.filtered(|id| {
+                course_of
+                    .get(id)
+                    .is_some_and(|course| courses.contains(course))
+            });
+            if Some(term.as_str()) != text(workspace, "currentTerm") {
+                groups.past_recent_ids.append(&mut groups.past_earlier_ids);
+            }
+            (term, groups)
+        })
+        .collect();
     let other = other_deadlines(workspace, &known_courses, &parsed, &states, now);
     Ok(TaskView {
         deadlines,
@@ -428,6 +420,9 @@ pub(crate) fn task_view(
             .into_iter()
             .map(|(k, (_, v))| (k, v))
             .collect(),
+        pending_ids,
+        today,
+        record,
         by_term,
         other,
     })

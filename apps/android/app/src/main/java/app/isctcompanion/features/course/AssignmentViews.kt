@@ -53,7 +53,6 @@ import app.isctcompanion.core.AssignmentState as CoreAssignmentState
 import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.HtmlText
@@ -105,8 +104,8 @@ fun AssignmentScreen(assignmentId: String) {
         ) {
             assignment?.let { detail ->
                 // A deadline the person added may name no course.
-                if (detail.courseId.isNotEmpty()) Text(
-                    model.records.courses[detail.courseId]?.text("title").orEmpty(),
+                if (detail.courseTitle.isNotEmpty()) Text(
+                    detail.courseTitle,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
                     modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
                 )

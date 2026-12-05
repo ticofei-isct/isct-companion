@@ -74,9 +74,9 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncScope
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
 import app.isctcompanion.features.assignments.CustomDeadlineEditor
+import app.isctcompanion.features.assignments.DeadlineCourseChoice
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
@@ -91,7 +91,6 @@ import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import app.isctcompanion.features.map.RoomMapButton
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** The course page as the desktop Lecture Desk lays it out: the course, then
  * its lessons (一般, 1, 2, 演習 1, …) one at a time, each with its own text (授業
@@ -115,8 +114,7 @@ fun CourseDetailScreen(courseId: String) {
     // reads ahead while it is on screen.
     val lmsCourseId = detail?.lmsCourseId
     LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
-    val course = model.records.courses[courseId] ?: JSONObject()
-    val title = course.text("title").orEmpty()
+    val title = detail?.title.orEmpty()
     TabPage(
         title,
         navigationIcon = {
@@ -133,7 +131,7 @@ fun CourseDetailScreen(courseId: String) {
             verticalArrangement = Arrangement.spacedBy(Theme.space7),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space3)) {
-                PageSubtitle(subtitle(course))
+                PageSubtitle(subtitle(detail))
                 for (exam in detail?.exams.orEmpty()) {
                     Text(
                         examLine(exam), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
@@ -142,7 +140,7 @@ fun CourseDetailScreen(courseId: String) {
                     )
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
-                Links(detail, course, title, courseId)
+                Links(detail, title, courseId)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
@@ -335,19 +333,15 @@ private fun Surface(content: @Composable () -> Unit) {
 }
 
 /** `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101` */
-@Composable
-private fun subtitle(course: JSONObject): String {
-    val model = LocalModel.current
-    val parts = listOfNotNull(course.text("code")).toMutableList()
-    val meeting = course.optJSONArray("meetings")?.optJSONObject(0)
-    val start = meeting?.text("startTime")
-    val end = meeting?.text("endTime")
-    if (meeting != null && start != null && end != null) {
-        val first = model.periods.firstOrNull { it.startTime == start }?.periods?.firstOrNull()
-        val last = model.periods.firstOrNull { it.endTime == end }?.periods?.lastOrNull()
-        val periods = if (first != null && last != null) Format.periods(byteArrayOf(first, last)) else null
-        parts.add("${Format.weekday(meeting.optJSONArray("days")?.optInt(0) ?: 0)} ${periods ?: "$start–$end"}")
-        meeting.text("room")?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+private fun subtitle(detail: CourseDetail?): String {
+    val parts = listOfNotNull(detail?.code).toMutableList()
+    val meeting = detail?.meetings?.firstOrNull()
+    if (meeting != null) {
+        val periods = meeting.periods?.takeIf { it.isNotEmpty() }
+            ?.let { Format.periods(byteArrayOf(it.first(), it.last())) }
+        val day = meeting.days.firstOrNull()?.toInt() ?: 0
+        parts.add("${Format.weekday(day)} ${periods ?: "${meeting.startTime}–${meeting.endTime}"}")
+        meeting.room.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
     }
     return parts.joinToString(" · ")
 }
@@ -368,13 +362,10 @@ private fun examLine(exam: ExamView): String {
  * then the course's past exams. iOS keeps the same order. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Links(detail: CourseDetail?, course: JSONObject, title: String, courseId: String) {
+private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     val navigator = LocalNavigator.current
     var adding by remember { mutableStateOf(false) }
-    val meetings = course.optJSONArray("meetings")
-    val rooms = (0 until (meetings?.length() ?: 0))
-        .mapNotNull { meetings?.optJSONObject(it)?.text("room")?.takeIf { room -> room.isNotEmpty() } }
-        .distinct()
+    val rooms = detail?.meetings.orEmpty().map { it.room }.filter { it.isNotEmpty() }.distinct()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Theme.space4),
         verticalArrangement = Arrangement.spacedBy(Theme.space4),
@@ -393,7 +384,7 @@ private fun Links(detail: CourseDetail?, course: JSONObject, title: String, cour
             LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
         }
     }
-    if (adding) CustomDeadlineEditor(null, courseId) { adding = false }
+    if (adding) CustomDeadlineEditor(null, DeadlineCourseChoice(courseId, null, title)) { adding = false }
 }
 
 /** A capsule link; without [onClick] it is the label of a button around it. */

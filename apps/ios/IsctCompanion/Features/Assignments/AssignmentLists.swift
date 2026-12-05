@@ -1,7 +1,7 @@
 import IsctCore
 import SwiftUI
 
-/// 今日's 締切: what is left to do this quarter under 課題, in the groups of
+/// 今日's 締切: what is left to do across quarters under 課題, in the groups of
 /// Core's task timeline (`AssignmentBoard.today`), then under その他 the
 /// person's own deadlines of no course (`AssignmentBoard.other`) while there
 /// is one, as sections of 今日's list so the rows keep the system swipes:
@@ -19,12 +19,12 @@ struct TodayAssignmentSections: View {
                 EmptyView()
             } header: {
                 // One line on the narrowest phone: the title never wraps, the
-                // quarter note gives way first.
+                // submission note gives way first.
                 HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
                     Text(t("today.deadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .fixedSize()
-                    Text(t("assignments.quarterUnsubmittedOnly", ["quarter": Format.quarter(board.term)]))
+                    Text(t("assignments.unsubmittedOnly"))
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -138,28 +138,22 @@ extension DeadlineGroups {
         pinned.isEmpty && dueThisWeek.isEmpty && later.isEmpty && undated.isEmpty && pastRecent.isEmpty
     }
 
-    /// The quarter's row for one assignment, in whichever group Core put it.
+    /// The archive row for one assignment, in whichever group Core put it.
     func item(_ id: String) -> DeadlineItem? {
         [pinned, dueThisWeek, later, undated, pastRecent, pastEarlier, hidden].lazy
             .compactMap { $0.first { $0.assignmentId == id } }.first
     }
 }
 
-/// Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
-/// this quarter's at first; the toolbar turns back to any quarter that has
-/// work (`recordTerms`). Older past work stays folded, hidden work comes back
-/// from here.
+/// Every assignment across quarters whatever its state (`AssignmentBoard.record`);
+/// older past work stays folded, hidden work comes back from here.
 struct RecordScreen: View {
     @Environment(AppModel.self) private var model
-    /// The quarter picked; none is this quarter's.
-    @State private var term: String?
-    @State private var picked: AssignmentBoard?
 
     var body: some View {
         List {
-            if let board = shown {
-                RecordSections(record: board.record)
-                    .id(board.term)
+            if let record = model.board?.record {
+                RecordSections(record: record)
             }
         }
         .listStyle(.insetGrouped)
@@ -168,43 +162,11 @@ struct RecordScreen: View {
         .navigationTitle(t("common.allAssignments"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbar {
-            if let board = model.board {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker(t("common.quarter"), selection: Binding(
-                            get: { term ?? board.term },
-                            set: { term = $0 }
-                        )) {
-                            ForEach(board.recordTerms, id: \.self) { Text(Self.label($0)).tag($0) }
-                        }
-                    } label: {
-                        Text(Self.label(term ?? board.term)).font(.subheadline.weight(.semibold))
-                    }
-                }
-            }
-        }
-        .task(id: "\(term ?? "")-\(model.contentRevision)") {
-            guard let term else { picked = nil; return }
-            picked = await model.board(term: term)
-        }
         .onAppear { model.syncHint(.open(view: .assignments)) }
-    }
-
-    /// This quarter's board, or the picked quarter's once Core gives it.
-    private var shown: AssignmentBoard? {
-        guard let term, term != model.board?.term else { return model.board }
-        return picked
-    }
-
-    /// `2026-3Q` as `2026年度 3Q`.
-    private static func label(_ term: String) -> String {
-        let year = term.split(separator: "-").first.map(String.init) ?? term
-        return "\(t("timetable.academicYear", ["year": year])) \(Format.quarter(term))"
     }
 }
 
-/// A quarter's record as list sections, for すべての課題 and 授業's 課題. With
+/// An assignment archive as list sections, for すべての課題 and 授業's 課題. With
 /// `selectable`, rows are tags of the list's selection, which opens them
 /// beside it, instead of buttons that push.
 struct RecordSections: View {
