@@ -20,6 +20,24 @@ fn trimmed(value: Option<String>) -> Option<String> {
     value.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
 }
 
+/// A web page's address as typed: `lms.s.isct.ac.jp/…` or `www.…` without a
+/// scheme opens over https, as a browser's address bar would. Only http and
+/// https pages with a dotted host are kept.
+fn web_address(typed: &str) -> Result<String, DataError> {
+    let invalid = || DataError::InvalidInput("Enter a web address, such as lms.s.isct.ac.jp.".into());
+    let full = if typed.contains("://") {
+        typed.to_owned()
+    } else {
+        format!("https://{typed}")
+    };
+    let parsed = url::Url::parse(&full).map_err(|_| invalid())?;
+    let dotted = parsed.host_str().is_some_and(|host| host.contains('.'));
+    if !matches!(parsed.scheme(), "http" | "https") || !dotted {
+        return Err(invalid());
+    }
+    Ok(parsed.into())
+}
+
 /// Adds a deadline, or edits `existing_id`, keeping its hidden, pinned and
 /// completed marks.
 pub(super) fn save_custom_deadline(
@@ -43,19 +61,7 @@ pub(super) fn save_custom_deadline(
     let course_title = course_code
         .as_ref()
         .map(|code| trimmed(draft.course_title).unwrap_or_else(|| code.clone()));
-    let url = draft
-        .url
-        .map(|url| url.trim().to_owned())
-        .filter(|url| !url.is_empty());
-    if let Some(url) = &url {
-        let parsed = url::Url::parse(url)
-            .map_err(|_| DataError::InvalidInput("Enter a web address starting with https://.".into()))?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(DataError::InvalidInput(
-                "Enter a web address starting with https://.".into(),
-            ));
-        }
-    }
+    let url = trimmed(draft.url).map(|url| web_address(&url)).transpose()?;
     let existing = existing_id.as_deref().map(|id| custom_row(current, id)).transpose()?;
     let key = existing_id.unwrap_or_else(|| format!("custom:{}", Uuid::now_v7()));
     let custom = json!({

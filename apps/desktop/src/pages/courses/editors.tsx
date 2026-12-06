@@ -767,8 +767,12 @@ export function CustomDeadlineEditor({
         />
         <label className="field wide">
           <span>{t("assignments.deadlineLink")}</span>
+          {/* Text, not type="url": the form's own check would refuse an
+              address typed without https://, which Core completes. */}
           <UiInput
-            type="url"
+            inputMode="url"
+            autoCapitalize="off"
+            spellCheck={false}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://"
