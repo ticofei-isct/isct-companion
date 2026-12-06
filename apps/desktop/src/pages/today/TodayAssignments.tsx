@@ -38,9 +38,6 @@ export function TodayAssignments({
 }) {
   const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const assignmentCount = groups
-    ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
-    : 0;
   const row = (assignment: Assignment) => {
     const course = data.courses.find(
       (item) => item.id === assignment.courseId && !item.deletedAt,
@@ -147,6 +144,9 @@ export function TodayAssignments({
   };
   const other = taskView?.other;
   const otherCount = Object.values(other ?? {}).flat().length;
+  // What is still to do: open coursework ahead of its deadline, as Core
+  // counts it, and every その他 deadline, which leaves once completed.
+  const pendingCount = (taskView?.pendingIds.length ?? 0) + otherCount;
   const reveal = `dueList${tasksReveal ? ` ${tasksReveal}` : ""}`;
   // 締切: the quarter's 課題 always, then その他, the person's deadlines of no
   // course, only while there is one.
@@ -157,7 +157,11 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("today.deadlines")}</h2>
-        <span>{assignmentCount + otherCount || t("today.allClear")}</span>
+        <span>
+          {pendingCount
+            ? t("today.countActive", { count: pendingCount })
+            : t("today.allClear")}
+        </span>
         {deadlines && (
           <UiButton className="textButton" onClick={() => deadlines.add()}>
             + {t("assignments.addDeadline")}
