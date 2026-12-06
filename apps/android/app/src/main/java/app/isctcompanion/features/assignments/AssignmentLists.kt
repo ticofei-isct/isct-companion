@@ -150,16 +150,18 @@ internal fun DeadlineGroups.isOpenEmpty() =
     pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
 
 /** One titled card of rows; open rows pin and hide by swiping. [key] tells
- * apart two lists' groups of the same title. */
+ * apart two lists' groups of the same title; without [labelled] the card
+ * sits under a heading of the caller's own, such as a fold toggle. */
 internal fun LazyListScope.assignmentGroup(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
     restores: Boolean = false,
     key: String = "",
+    labelled: Boolean = true,
 ) {
     if (items.isEmpty()) return
-    item(key = "label-$key$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
+    if (labelled) item(key = "label-$key$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
     items.forEachIndexed { index, row ->
         item(key = "$key$title-${row.assignmentId}") {
             val shape = RoundedCornerShape(
