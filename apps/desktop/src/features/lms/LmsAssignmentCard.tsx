@@ -10,7 +10,6 @@ import {
 import type { Assignment } from "../../lib/model";
 import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
-import { contentText } from "./content";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../platform/core-query";
 import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
@@ -67,7 +66,7 @@ export function LmsAssignmentCard({
     (original
       ? (detail?.originalBodyHtml ?? detail?.bodyHtml)
       : detail?.bodyHtml) ?? "";
-  const hasBody = Boolean(contentText(body).trim() || a.details?.trim());
+  const hasBody = Boolean(body || a.details?.trim());
   const submit = (preparedUrl?: string) =>
     open({
       id: `official:${a.id}`,
