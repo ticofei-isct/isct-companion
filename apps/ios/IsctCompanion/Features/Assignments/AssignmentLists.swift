@@ -253,7 +253,7 @@ struct AssignmentListRow<Content: View>: View {
         .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: item.customValue) }
         .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: item.title, assignmentId: item.assignmentId))
         .swipeActions(edge: .leading) {
-            if !hidden && !item.other {
+            if !hidden && !item.other && item.pinOffered {
                 Button {
                     togglePin()
                 } label: {
@@ -314,9 +314,11 @@ struct AssignmentMarkButtons: View {
         if hidden {
             Button(t("common.restore"), systemImage: "eye") { setHidden(false) }
         } else {
-            Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
-                acted()
-                Task { await model.setPinned(item, !item.pinned) }
+            if item.pinOffered {
+                Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
+                    acted()
+                    Task { await model.setPinned(item, !item.pinned) }
+                }
             }
             Button(t("common.hide"), systemImage: "eye.slash", role: .destructive) { setHidden(true) }
         }

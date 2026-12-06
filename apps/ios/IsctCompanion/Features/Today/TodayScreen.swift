@@ -595,10 +595,12 @@ struct DeadlineLink<Content: View>: View {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
                 }
             }
-            Button {
-                Task { await model.setPinned(item, !item.pinned) }
-            } label: {
-                Label(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin")
+            if item.pinOffered {
+                Button {
+                    Task { await model.setPinned(item, !item.pinned) }
+                } label: {
+                    Label(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin")
+                }
             }
             Button(role: .destructive) {
                 Task { await model.setHidden(item, true) }
