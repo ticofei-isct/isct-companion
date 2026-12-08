@@ -16,7 +16,10 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 pub struct DeadlineGroups {
     pub pinned: Vec<DeadlineItem>,
+    pub due_today: Vec<DeadlineItem>,
+    pub due_tomorrow: Vec<DeadlineItem>,
     pub due_this_week: Vec<DeadlineItem>,
+    pub due_next_week: Vec<DeadlineItem>,
     pub later: Vec<DeadlineItem>,
     pub undated: Vec<DeadlineItem>,
     pub past_recent: Vec<DeadlineItem>,
@@ -28,7 +31,10 @@ impl DeadlineGroups {
     pub(super) fn into_open(self) -> impl Iterator<Item = DeadlineItem> {
         [
             self.pinned,
+            self.due_today,
+            self.due_tomorrow,
             self.due_this_week,
+            self.due_next_week,
             self.later,
             self.undated,
             self.past_recent,
@@ -105,7 +111,10 @@ fn deadline_groups(
         |ids: &[String]| -> Vec<DeadlineItem> { ids.iter().filter_map(|id| item(id)).collect() };
     DeadlineGroups {
         pinned: rows(&groups.pinned_ids),
+        due_today: rows(&groups.due_today_ids),
+        due_tomorrow: rows(&groups.due_tomorrow_ids),
         due_this_week: rows(&groups.due_this_week_ids),
+        due_next_week: rows(&groups.due_next_week_ids),
         later: rows(&groups.later_ids),
         undated: rows(&groups.undated_ids),
         past_recent: rows(&groups.past_recent_ids),
@@ -133,7 +142,10 @@ pub(super) fn open_assignment_groups(
             ids.reverse();
         }
     };
+    by_due(&mut groups.due_today_ids, other.due_today_ids, false);
+    by_due(&mut groups.due_tomorrow_ids, other.due_tomorrow_ids, false);
     by_due(&mut groups.due_this_week_ids, other.due_this_week_ids, false);
+    by_due(&mut groups.due_next_week_ids, other.due_next_week_ids, false);
     by_due(&mut groups.later_ids, other.later_ids, false);
     by_due(&mut groups.past_recent_ids, other.past_recent_ids, true);
     groups.undated_ids.extend(other.undated_ids);

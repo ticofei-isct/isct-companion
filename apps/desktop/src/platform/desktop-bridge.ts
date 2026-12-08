@@ -67,6 +67,7 @@ export {
 } from "./desktop-bridge/campus-tools";
 export type {
   CloudSyncProvider,
+  CloudSyncHistoryEntry,
   CloudSyncState,
   CloudSyncVersion,
 } from "./desktop-bridge/cloud-sync";
@@ -103,6 +104,9 @@ export type WorkspaceChangedEvent = {
    * with an older `seq` is stale. */
   seq: number;
 };
+/** The project's pages (Core's `about::ProjectLink`). */
+export type ProjectLink =
+  "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
 export const nativeOs = (): NativeOs | undefined =>
   typeof window === "undefined"
     ? undefined
@@ -221,6 +225,8 @@ export interface AppUpdateStatus {
   lastInstall?: AppLastInstall | null;
   /** Whether Core offers this version in the update prompt. */
   prompt?: boolean;
+  /** The changes the version's release notes list, for the prompt. */
+  notes?: string[];
 }
 export type AppLastInstall =
   | { outcome: "installed"; version: string }
@@ -264,6 +270,8 @@ export interface DesktopBridge
   finderQuery(request: FinderRequest): Promise<FinderPage>;
   /** The courses beyond this quarter's a deadline the person adds can name. */
   deadlineCourses(input: string): Promise<DeadlineCourseSearch>;
+  /** Builds the finder's catalog ahead of the first search. */
+  prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
     /** The changes the values read (`WorkspaceQuery::reads`). */
@@ -280,6 +288,10 @@ export interface DesktopBridge
   openExternal(url: string): Promise<void>;
   /** Opens the feedback form in the system browser, this build filled in. */
   openFeedbackForm(): Promise<void>;
+  /** Opens one of the project's pages; Core keeps their addresses. */
+  openProjectLink(link: ProjectLink): Promise<void>;
+  /** The system this build runs on, as the log and the feedback form name it. */
+  deviceDescription(): Promise<string>;
   notify(title: string, body: string): Promise<boolean>;
   requestNotificationPermission(): Promise<NotificationPermission>;
   getNotificationPermission(): Promise<NotificationPermission>;
@@ -336,6 +348,7 @@ export function createTauriDesktopBridge(
     mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     deadlineCourses: (input) => result("deadline_courses", { input }),
+    prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),
@@ -345,6 +358,10 @@ export function createTauriDesktopBridge(
     openFeedbackForm: async () => {
       await invokeCommand("open_feedback_form");
     },
+    openProjectLink: async (link) => {
+      await invokeCommand("open_project_link", { link });
+    },
+    deviceDescription: () => invokeCommand<string>("device_description"),
     notify: (title, body) => booleanCommand("notify", { title, body }),
     requestNotificationPermission: async () => {
       const value = await invokeCommand("request_notification_permission");

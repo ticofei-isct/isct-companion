@@ -6,7 +6,7 @@ mod port;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{domain_under, school_domains};
+pub(crate) use policy::{domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {
@@ -161,6 +161,18 @@ pub struct SchoolWebResult {
     pub site: SchoolSite,
     pub url: String,
     pub phase: &'static str,
+}
+
+/// Which of the person's page customizations a school site takes: the LMS
+/// and the syllabus each have their own, every other school site the
+/// portals'.
+pub fn customization_kind(site: crate::lifecycle::SchoolSite) -> &'static str {
+    use crate::lifecycle::SchoolSite::*;
+    match site {
+        ScienceLms => "lms",
+        Syllabus => "syllabus",
+        _ => "portal",
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

@@ -55,6 +55,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
+import app.isctcompanion.design.Card
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.GuideTip
@@ -140,14 +141,22 @@ private fun KindHeading(title: String, action: @Composable () -> Unit = {}) {
 /** The groups 今日 shows of what is left to do. */
 private fun LazyListScope.openGroups(groups: DeadlineGroups, now: Instant, key: String) {
     assignmentGroup(t("common.pinned"), groups.pinned, now, key = key)
-    assignmentGroup(t("common.thisWeek"), groups.dueThisWeek, now, key = key)
-    assignmentGroup(t("assignments.nextWeekAndLater"), groups.later, now, key = key)
+    groups.upcomingGroups().forEach { (title, rows) -> assignmentGroup(title, rows, now, key = key) }
     assignmentGroup(t("common.noDeadline"), groups.undated, now, key = key)
     assignmentGroup(t("common.overdue"), groups.pastRecent, now, key = key)
 }
 
+/** Upcoming work by calendar day in Japan, nearest first, as Core grouped it. */
+internal fun DeadlineGroups.upcomingGroups(): List<Pair<String, List<DeadlineItem>>> = listOf(
+    t("common.today") to dueToday,
+    t("common.tomorrow") to dueTomorrow,
+    t("common.thisWeek") to dueThisWeek,
+    t("common.nextWeek") to dueNextWeek,
+    t("common.later") to later,
+)
+
 internal fun DeadlineGroups.isOpenEmpty() =
-    pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
+    pinned.isEmpty() && upcomingGroups().all { (_, rows) -> rows.isEmpty() } && undated.isEmpty() && pastRecent.isEmpty()
 
 /** One titled card of rows; open rows pin and hide by swiping. [key] tells
  * apart two lists' groups of the same title; without [labelled] the card

@@ -33,3 +33,15 @@ pub(crate) async fn deadline_courses(
     let core = core_ports::core(&app);
     run_read_command(move || core.deadline_courses(input).map_err(coded)).await
 }
+
+/// Builds the course finder in the background, so the first search does
+/// not wait for its catalog (`Core::prepare_finder`).
+#[tauri::command]
+pub(crate) async fn prepare_finder(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<(), CommandError> {
+    require_local_main(&webview)?;
+    let core = core_ports::core(&app);
+    run_read_command(move || core.prepare_finder().map_err(coded)).await
+}

@@ -345,8 +345,8 @@ impl DataStore {
             SchoolReads {
                 catalog,
                 exams: exams.timetable.clone(),
-                answered_announcements: if fields.contains("announcements") {
-                    read_setting(connection, crate::announcements::ANSWERED)?
+                dismissed_announcements: if fields.contains("announcements") {
+                    read_setting(connection, crate::announcements::DISMISSED)?
                         .map(serde_json::from_value)
                         .transpose()?
                         .unwrap_or_default()
@@ -626,7 +626,8 @@ impl DataStore {
                                 "title": overlay.get("title"),
                                 "instructor": overlay.get("instructor"),
                                 "color": overlay.get("color"),
-                                "lessonLog": overlay.get("lessonLog")
+                                "lessonLog": overlay.get("lessonLog"),
+                                "extraClasses": overlay.get("extraClasses")
                             }),
                         );
                     }

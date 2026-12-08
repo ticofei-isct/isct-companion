@@ -99,15 +99,16 @@ fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
     if (expanded) content()
 }
 
-/** Deadline chip: one per row, coloured by Core's tone. */
+/** Deadline chip: one per row, coloured by Core's tone. [fill] replaces the
+ * tone's soft fill on a card already tinted with it, where it would vanish. */
 @Composable
-fun DeadlineChip(item: DeadlineItem) {
+fun DeadlineChip(item: DeadlineItem, fill: Color? = null) {
     // A deadline the person added is done, not handed in.
-    AssignmentDeadlineTag(item.deadline, item.submitted, item.grade ?: t("common.done").takeIf { item.custom })
+    AssignmentDeadlineTag(item.deadline, item.submitted, item.grade ?: t("common.done").takeIf { item.custom }, fill)
 }
 
 @Composable
-fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade: String?) {
+fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade: String?, fill: Color? = null) {
     val model = LocalModel.current
     var visible by remember { mutableStateOf(false) }
     val display by produceState(deadline, deadline, submitted, visible) {
@@ -122,10 +123,10 @@ fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade
         }
     }
     val current = display.takeIf { it?.at == deadline?.at } ?: deadline
-    val (ink, fill) = toneColors(if (submitted) "done" else current?.countdownTone ?: "normal")
+    val (ink, soft) = toneColors(if (submitted) "done" else current?.countdownTone ?: "normal")
     Tag(
         if (submitted) grade ?: t("common.submitted") else current?.let(Format::countdown) ?: t("common.noDeadline"),
-        color = ink, soft = fill,
+        color = ink, soft = fill ?: soft,
         modifier = Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
     )
 }
@@ -422,7 +423,8 @@ fun RowOrStack(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 /** The app's capsule button. [danger] puts the danger role in the accent's
- * place for a destructive action. */
+ * place for a destructive action. [onClickLabel] says what a tap does when
+ * the title is a value (the shown week), so TalkBack reads both. */
 @Composable
 fun ActionButton(
     title: String,
@@ -433,6 +435,7 @@ fun ActionButton(
     danger: Boolean = false,
     enabled: Boolean = true,
     maxLines: Int = 1,
+    onClickLabel: String? = null,
 ) {
     val colors = Theme.colors
     val role = if (danger) colors.danger else colors.accent
@@ -447,7 +450,7 @@ fun ActionButton(
         modifier = modifier
             .clip(CircleShape)
             .background(fill)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
             .padding(horizontal = Theme.space8, vertical = Theme.space5)
             .alpha(if (enabled) 1f else 0.35f),
     ) {

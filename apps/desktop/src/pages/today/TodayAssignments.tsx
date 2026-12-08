@@ -177,7 +177,7 @@ export function TodayAssignments({
               <h3>{t("common.assignments")}</h3>
               {openAssignments && (
                 <UiButton className="textButton" onClick={openAssignments}>
-                  {t("common.allAssignments")} →
+                  {t("common.allAssignments")} ›
                 </UiButton>
               )}
             </header>
@@ -186,7 +186,7 @@ export function TodayAssignments({
                 groups={groups}
                 assignments={byAssignment}
                 row={row}
-                thisWeekLimit={DUE_ROWS}
+                upcomingLimit={DUE_ROWS}
                 pastLabel={t("today.missed")}
                 empty={t("today.nothingDueThisWeek")}
               />

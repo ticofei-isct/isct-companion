@@ -130,7 +130,7 @@ struct ExamDocumentScreen: View {
             .disabled(file.offline)
             if let removal {
                 Button(t(removal.key), systemImage: "trash", role: .destructive) {
-                    page.confirm(removal.key, notices: model.notices) {
+                    page.confirm(removal.key, verb: removal.verbKey, notices: model.notices) {
                         if await page.call(model, removal.action(file.document.id)) != nil { dismiss() }
                     }
                 }
