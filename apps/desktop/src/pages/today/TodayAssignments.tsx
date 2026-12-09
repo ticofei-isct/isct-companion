@@ -81,7 +81,7 @@ export function TodayAssignments({
             )}
           </UiButton>
           <UiButton
-            className="textButton"
+            className="textButton dueHide"
             onClick={() => hideAssignment(assignment.id)}
           >
             {t("common.hide")}
@@ -132,7 +132,7 @@ export function TodayAssignments({
           </UiButton>
           {deadlines && (
             <UiButton
-              className="textButton"
+              className="textButton dueHide"
               onClick={() => deadlines.finish(assignment)}
             >
               {t("common.done")}
