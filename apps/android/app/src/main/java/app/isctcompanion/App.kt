@@ -122,11 +122,13 @@ import app.isctcompanion.features.today.TodayScreen
 import app.isctcompanion.features.web.WebPageScreen
 import app.isctcompanion.features.web.WebTabScreen
 import app.isctcompanion.features.print.PrintGuideScreen
+import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /** Holds the one `AppModel` for the process, so it outlives activities. */
 class IsctApplication : Application() {
+    internal val printShareDirectory by lazy { preparePrintShareDirectory(cacheDir) }
     val scope = MainScope()
     val model by lazy { AppModel(this, scope) }
 
@@ -322,6 +324,7 @@ private fun Context.largeScreen(): Boolean {
 private fun RootView(widgetLink: String?, consumed: () -> Unit) {
     val model = LocalModel.current
     NotificationPermissionAsk()
+    CampusPrintResultDialog()
     when (val status = model.status) {
         AppModel.Status.Opening -> Box(Modifier.fillMaxSize().background(Theme.colors.bg), Alignment.Center) {
             CircularProgressIndicator()

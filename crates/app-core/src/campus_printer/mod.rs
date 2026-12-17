@@ -39,8 +39,14 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+pub mod image;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use adpt_printer::pjl::{Language, PDF_HEADER_WINDOW};
 #[cfg(windows)]
 pub mod ipp;
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+pub mod selection;
 
 /// The account whose name is the student ID.
 const STUDENT_ACCOUNT: SchoolAuthProfile = SchoolAuthProfile::TokyoTech;
@@ -109,33 +115,16 @@ pub struct CampusPrinterStatus {
     pub(crate) reach: PrinterReach,
 }
 
-#[cfg(any(windows, target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 impl CampusPrinterStatus {
-    /// The student ID a print would bill now, when one would go through.
-    pub fn student_id(&self) -> Option<&str> {
-        match (&self.account, self.reach) {
-            (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => {
-                Some(student_id.as_str())
-            }
-            _ => None,
-        }
-    }
-
-    /// Why a print would not go through now, worded as the print's own end
-    /// would be; `None` when it would. The account comes first: with no
-    /// student ID nothing is sent, wherever the phone is.
-    pub fn problem(&self) -> Option<CampusPrintMessage> {
-        match (&self.account, self.reach) {
-            (PrinterAccount::Ready { .. }, PrinterReach::Reachable) => None,
+    /// A print can go ahead only with a verified account and a reachable printer.
+    pub fn readiness(self) -> Result<String, CampusPrintMessage> {
+        match (self.account, self.reach) {
+            (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => Ok(student_id),
             (PrinterAccount::Ready { .. }, PrinterReach::Unreachable) => {
-                Some(CampusPrintOutcome::Unreachable { printed: 0 }.message())
+                Err(CampusPrintOutcome::Unreachable { printed: 0 }.message())
             }
-            (account, _) => Some(
-                CampusPrintOutcome::Account {
-                    account: account.clone(),
-                }
-                .message(),
-            ),
+            (account, _) => Err(CampusPrintOutcome::Account { account }.message()),
         }
     }
 }
@@ -195,6 +184,7 @@ pub enum CampusPrintOutcome {
     /// Only some pages were chosen and they could not be taken out of the
     /// document (PostScript, or a PDF whose pages cannot be read): nothing
     /// was sent.
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     PagesNotSelectable,
     /// No connection for the next copy: it and the later ones were not
     /// sent. `printed` copies before it were accepted.
@@ -245,7 +235,7 @@ impl CampusPrintMessage {
 }
 
 /// How a print ended, with its message for the shell.
-#[cfg(any(windows, target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CampusPrintReport {
     pub printed: bool,
@@ -271,6 +261,7 @@ impl CampusPrintOutcome {
                 }
             }),
             Self::NotPrintable => M::new("campusPrint.result.notAPdf"),
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
             Self::PagesNotSelectable => M::new("campusPrint.result.pagesNotApplied"),
             Self::InvalidCopies => M::with(
                 "campusPrint.result.copiesRange",
@@ -300,6 +291,7 @@ impl CampusPrintOutcome {
         }
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn report(&self) -> CampusPrintReport {
         CampusPrintReport {
             printed: self.printed(),
@@ -364,7 +356,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
         color: ColorMode::Mono,
     },
     max_copies: adpt_printer::document::MAX_COPIES,
-    max_document_bytes: 64 * 1024 * 1024,
+    max_document_bytes: include!("max-document-mib.json") * 1024 * 1024,
     margin: 423,
 };
 
@@ -407,7 +399,7 @@ impl Core {
 
     /// Sends `document` to the printer, billed to the verified student ID,
     /// one upload per copy: the one way a document reaches the printer on
-    /// Windows and Android. Sends run one at a time.
+    /// Windows and both phones. Sends run one at a time.
     #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     pub async fn campus_print(
         &self,
@@ -424,7 +416,7 @@ impl Core {
     /// sends a whole one; no pages means every page. The phones' own print
     /// screen chooses pages, which the printer cannot pick out of a PDF it
     /// renders itself, so the document sent holds just those pages.
-    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub async fn campus_print_pages(
         &self,
         document: bytes::Bytes,

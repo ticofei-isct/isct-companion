@@ -7,7 +7,7 @@
 const JOB_BEGIN: &[u8] = b"\x1b%-12345X@PJL JOB\n";
 pub(crate) const JOB_END: &[u8] = b"\x1b%-12345X@PJL EOJ\n\x1b%-12345X";
 /// How far into a file the `%PDF-` header may start (ISO 32000 readers' limit).
-const PDF_HEADER_WINDOW: usize = 1024;
+pub const PDF_HEADER_WINDOW: usize = 1024;
 
 /// The print data's language. Core reads it to refuse page selection on
 /// PostScript, which `pages::keep` cannot split.
@@ -40,7 +40,7 @@ impl Language {
     }
 }
 
-/// Which sides of the sheet a page goes on, from Windows IPP or Android duplex settings.
+/// Which sides of the sheet a page goes on, from Windows IPP or the phones' print settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sides {
     OneSided,

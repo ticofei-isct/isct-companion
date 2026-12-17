@@ -11,7 +11,9 @@ import SwiftUI
 /// screen (`CampusPrintRun`).
 struct CampusPrintScreen: View {
     let request: CampusPrintRequest
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var submittedID: UInt64?
     @State private var loaded: Loaded = .loading
     private var run: CampusPrintRun { .shared }
 
@@ -29,16 +31,15 @@ struct CampusPrintScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(t("common.close")) { dismiss() }
+                        Button(t("common.close")) {
+                            dismiss()
+                        }
                     }
                 }
         }
-        .onAppear { run.watching = true }
-        .onDisappear { run.watching = false }
+        .onAppear { run.refresh(model) }
         .task {
-            run.forget()
-            let (url, name) = (request.url, request.name)
-            let document = await Task.detached { PrintDocument.load(url, name: name) }.value
+            let document = await Task.detached { [request] in PrintDocument.load(request) }.value
             loaded = document.map(Loaded.ready) ?? .unsupported
         }
     }
@@ -48,8 +49,11 @@ struct CampusPrintScreen: View {
         switch run.state {
         case let .sending(title):
             SendingView(title: title) { dismiss() }
-        case let .ended(title, printed, message):
-            EndedView(title: title, printed: printed, message: message, done: { dismiss() }, again: { run.forget() })
+        case let .ended(id, title, report):
+            EndedView(title: title, printed: report.printed, message: CampusPrintRun.text(report.message), done: {
+                run.acknowledge(model, id: id)
+                if id == submittedID { dismiss() }
+            }, again: id == submittedID ? { run.acknowledge(model, id: id) } : nil)
         case .idle:
             switch loaded {
             case .loading:
@@ -61,17 +65,14 @@ struct CampusPrintScreen: View {
                     Text(t("campusPrint.screen.otherFiles"))
                 }
             case let .ready(document):
-                PrintSettings(document: document)
+                if let capabilities = try? campusPrinterCapabilities() {
+                    PrintSettings(document: document, capabilities: capabilities, submittedID: $submittedID)
+                } else {
+                    Text(t("campusPrint.screen.checkFailed"))
+                }
             }
         }
     }
-}
-
-/// Whether a print would go through now.
-private enum PrinterCheck: Equatable {
-    case checking
-    case ready(studentId: String)
-    case problem(String)
 }
 
 private struct PrintSettings: View {
@@ -81,49 +82,44 @@ private struct PrintSettings: View {
     @State private var sides: CampusPrintSides
     @State private var color: CampusPrintColor
     @State private var media: CampusPrintMedia
-    // A picture's page lies the way the picture does until the person says
-    // otherwise; turning the picture turns the page with it.
-    @State private var landscape: Bool
+    @State private var flipPaper = false
     @State private var turns = 0
     @State private var choosing = false
     @State private var pagesText = ""
     @State private var checkRound = 0
-    @State private var check = PrinterCheck.checking
-    private let capabilities = try? campusPrinterCapabilities()
+    @State private var check: CampusPrinterState?
+    let capabilities: CampusPrinterCapabilities
 
-    init(document: PrintDocument) {
+    @Binding var submittedID: UInt64?
+
+    init(document: PrintDocument, capabilities: CampusPrinterCapabilities, submittedID: Binding<UInt64?>) {
+        _submittedID = submittedID
         self.document = document
-        let capabilities = try? campusPrinterCapabilities()
-        _sides = State(initialValue: capabilities?.defaultSides ?? .longEdge)
-        _color = State(initialValue: capabilities?.defaultColor ?? .mono)
-        _media = State(initialValue: capabilities?.media.first ?? .a4)
-        if case let .image(image) = document.kind {
-            _landscape = State(initialValue: image.size.width > image.size.height)
-        } else {
-            _landscape = State(initialValue: false)
-        }
+        self.capabilities = capabilities
+        _sides = State(initialValue: capabilities.defaultSides)
+        _color = State(initialValue: capabilities.defaultColor)
+        _media = State(initialValue: capabilities.media[0])
     }
 
     private var total: Int { document.pages }
     private var canChoose: Bool { document.isPDF && total > 1 }
-    private var chosen: Set<Int>? { choosing && canChoose ? parsePages(pagesText, total: total) : nil }
-    private var pagesBad: Bool { choosing && canChoose && chosen == nil }
-    private var count: Int {
-        if !canChoose { return max(total, 1) }
-        if choosing { return chosen?.count ?? 0 }
-        return total
+    private func selection(toggling page: UInt32? = nil) -> CampusPrintSelection? {
+        try? campusPrintSelection(total: UInt32(total), text: choosing && canChoose ? pagesText : nil, toggle: page, sides: sides)
     }
-    private var sheets: Int { sides == .oneSided ? count : (count + 1) / 2 }
-    private var maxCopies: Int { Int(capabilities?.maxCopies ?? 99) }
-    private var marginMils: Int32 { capabilities?.marginMils ?? 167 }
-    private var layout: ImageLayout { ImageLayout(media: media, landscape: landscape, turns: turns) }
+    private var pagesBad: Bool { selection()?.pages == nil }
+    private var maxCopies: Int { Int(capabilities.maxCopies) }
+    private var layout: CampusPrintImageLayout? {
+        guard case let .image(image) = document.kind else { return nil }
+        return try? campusPrintImageLayout(media: media, width: image.size.width, height: image.size.height,
+                                           quarterTurns: UInt8(turns % 4), flipPaper: flipPaper)
+    }
 
     var body: some View {
         Form {
             Section { status }
             Section {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(document.name).font(.headline).lineLimit(1)
                         if canChoose {
                             Text(t("campusPrint.screen.allPages", ["count": total]))
@@ -134,10 +130,9 @@ private struct PrintSettings: View {
                     Image(systemName: document.isPDF ? "doc.richtext" : "photo")
                         .foregroundStyle(Theme.accent)
                 }
-                if case let .image(image) = document.kind {
-                    ImagePage(image: image, layout: layout, marginMils: marginMils) {
-                        turns = (turns + 1) % 4
-                        landscape.toggle()
+                if case let .image(image) = document.kind, let layout {
+                    ImagePage(image: image, layout: layout, turns: turns) {
+                        turns += 1
                     }
                 } else if case let .pdf(pdf?) = document.kind {
                     pageStrip(pdf)
@@ -148,8 +143,11 @@ private struct PrintSettings: View {
                     LabeledContent(t("campusPrint.window.copies"), value: "\(copies)")
                 }
                 if canChoose { pagesRow }
-                if !document.isPDF {
-                    option(t("campusPrint.screen.orientation"), $landscape, [
+                if let layout {
+                    let orientation = Binding(get: { layout.pageWidth > layout.pageHeight }, set: { landscape in
+                        if landscape != (layout.pageWidth > layout.pageHeight) { flipPaper.toggle() }
+                    })
+                    option(t("campusPrint.screen.orientation"), orientation, [
                         (false, t("campusPrint.screen.portrait")), (true, t("campusPrint.screen.landscape")),
                     ])
                 }
@@ -164,7 +162,7 @@ private struct PrintSettings: View {
                 // A PDF prints on the paper its pages are made for; only a
                 // picture is laid out on the paper chosen here.
                 if !document.isPDF {
-                    option(t("campusPrint.screen.paper"), $media, (capabilities?.media ?? [.a4, .letter]).map {
+                    option(t("campusPrint.screen.paper"), $media, capabilities.media.map {
                         ($0, $0 == .a4 ? "A4" : "Letter")
                     })
                 }
@@ -175,25 +173,17 @@ private struct PrintSettings: View {
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) { bottomBar }
         .task(id: checkRound) {
-            check = .checking
-            let state = await model.campusPrinterState()
-            // Core answers with a student ID to bill or a reason it would
-            // not print; no answer (no session, a failed call) is neither.
-            if let problem = state?.problem {
-                check = .problem(CampusPrintRun.text(problem))
-            } else if let studentId = state?.studentId {
-                check = .ready(studentId: studentId)
-            } else {
-                check = .problem(t("campusPrint.screen.checkFailed"))
-            }
+            check = nil
+            check = await model.campusPrinterState() ?? .problem(
+                message: CampusPrintMessage(key: "campusPrint.screen.checkFailed", args: [:]))
         }
     }
 
     @ViewBuilder
     private var status: some View {
         switch check {
-        case .checking:
-            HStack(spacing: 8) {
+        case nil:
+            HStack(spacing: Theme.space4) {
                 ProgressView()
                 Text(t("campusPrint.screen.checking")).foregroundStyle(Theme.muted)
             }
@@ -206,18 +196,18 @@ private struct PrintSettings: View {
             }
             .foregroundStyle(Theme.ok)
         case let .problem(message):
-            VStack(alignment: .leading, spacing: 10) {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
+            VStack(alignment: .leading, spacing: Theme.space5) {
+                Label(CampusPrintRun.text(message), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warn)
                 Button(t("tools.checkAgain"), systemImage: "arrow.clockwise") { checkRound += 1 }
                     .buttonStyle(.bordered)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.space2)
         }
     }
 
     private var pagesRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.space5) {
             Text(t("campusPrint.screen.pages"))
             Picker(t("campusPrint.screen.pages"), selection: $choosing) {
                 Text(t("campusPrint.screen.allPages", ["count": total])).tag(false)
@@ -241,11 +231,11 @@ private struct PrintSettings: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.space2)
     }
 
     private func option<Value: Hashable>(_ label: String, _ selection: Binding<Value>, _ choices: [(Value, String)]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.space5) {
             Text(label)
             Picker(label, selection: selection) {
                 ForEach(choices.indices, id: \.self) { index in
@@ -255,11 +245,12 @@ private struct PrintSettings: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.space2)
     }
 
     private func pageStrip(_ pdf: PDFDocument) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let chosen = selection()?.pages.map { Set($0.map(Int.init)) }
+        return VStack(alignment: .leading, spacing: Theme.space3) {
             if canChoose {
                 HStack {
                     Text(choosing && chosen != nil
@@ -276,7 +267,7 @@ private struct PrintSettings: View {
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 10) {
+                LazyHStack(spacing: Theme.space5) {
                     ForEach(1...max(total, 1), id: \.self) { number in
                         let marked = choosing && (chosen?.contains(number) ?? false)
                         Button { toggle(number) } label: {
@@ -289,8 +280,8 @@ private struct PrintSettings: View {
                         .accessibilityAddTraits(marked ? .isSelected : [])
                     }
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 4)
+                .padding(.vertical, Theme.space4)
+                .padding(.horizontal, Theme.space2)
             }
         }
     }
@@ -298,36 +289,30 @@ private struct PrintSettings: View {
     /// The first tap prints only that page; later taps add or remove one,
     /// and choosing every page is printing all of them.
     private func toggle(_ page: Int) {
-        guard choosing else {
-            choosing = true
-            pagesText = "\(page)"
-            return
-        }
-        var next = parsePages(pagesText, total: total) ?? []
-        if next.contains(page) { next.remove(page) } else { next.insert(page) }
-        pagesText = formatPages(next)
-        if next.count == total { choosing = false }
+        guard let next = selection(toggling: UInt32(page)) else { return }
+        choosing = next.text != nil
+        pagesText = next.text ?? ""
     }
 
     /// Larger than Core takes: refused here, before anything is read.
     private var tooLarge: Bool { document.isPDF && document.tooLarge(maxBytes) }
-    private var maxBytes: UInt64 { capabilities?.maxDocumentBytes ?? 64 * 1024 * 1024 }
+    private var maxBytes: UInt64 { capabilities.maxDocumentBytes }
 
     private var blocked: Bool {
-        if pagesBad || tooLarge { return true }
+        if pagesBad || tooLarge || (!document.isPDF && layout == nil) { return true }
         if case .ready = check { return false }
         return true
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.space5) {
             if tooLarge {
-                Text(CampusPrintRun.tooLargeText)
+                Text(t("campusPrint.notice.tooLarge", ["megabytes": maxBytes / (1024 * 1024)]))
                     .font(.footnote)
                     .foregroundStyle(Theme.warn)
                     .multilineTextAlignment(.center)
-            } else if !pagesBad, !(document.isPDF && total == 0) {
-                Text(t("campusPrint.screen.summary", ["pages": count, "sheets": sheets, "copies": copies]))
+            } else if let selected = selection(), selected.pages != nil, total > 0 {
+                Text(t("campusPrint.screen.summary", ["pages": selected.count, "sheets": selected.sheets, "copies": copies]))
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
             }
@@ -335,23 +320,27 @@ private struct PrintSettings: View {
                 Label(t("campusPrint.window.print"), systemImage: "printer")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Theme.space3)
             }
             .buttonStyle(.borderedProminent)
             .disabled(blocked)
         }
         .padding(.horizontal, Theme.gutter)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
+        .padding(.top, Theme.space5)
+        .padding(.bottom, Theme.space3)
         .background(.bar)
     }
 
     private func send() {
-        let pages = choosing ? (chosen ?? []).sorted().map { UInt32($0) } : []
+        guard let pages = selection()?.pages else { return }
         let job = CampusPrintJob(
             title: document.name, copies: UInt32(copies), sides: sides, color: color, pages: pages)
-        let (file, placed, margin, limit) = (document, layout, marginMils, maxBytes)
-        CampusPrintRun.shared.start(model, job: job) { try file.bytes(placed, marginMils: margin, limit: limit) }
+        let (file, placed, rotation, limit) = (document, layout, turns % 4, maxBytes)
+        if let id = CampusPrintRun.shared.start(model, job: job, document: {
+            try file.bytes(placed, turns: rotation, limit: limit)
+        }) {
+            submittedID = id
+        }
     }
 }
 
@@ -364,17 +353,17 @@ private struct PageThumb: View {
     @State private var picture: UIImage?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.space2) {
             ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                     .fill(.white)
                     .overlay {
                         if let picture {
-                            Image(uiImage: picture).resizable().scaledToFit().padding(2)
+                            Image(uiImage: picture).resizable().scaledToFit().padding(Theme.space1)
                         }
                     }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                             .strokeBorder(marked ? Theme.accent : Theme.line, lineWidth: marked ? 2 : 1)
                     }
                     .frame(width: 52, height: 72)
@@ -384,7 +373,7 @@ private struct PageThumb: View {
                     .padding(.trailing, 9)
                 if marked {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.headline)
                         .foregroundStyle(Theme.accentInk, Theme.accent)
                 }
             }
@@ -404,33 +393,37 @@ private struct PageThumb: View {
 /// printer's margin, the picture fitted inside; and a button to turn it.
 private struct ImagePage: View {
     let image: UIImage
-    let layout: ImageLayout
-    let marginMils: Int32
+    let layout: CampusPrintImageLayout
+    let turns: Int
     let turn: () -> Void
     @State private var preview: UIImage?
 
     var body: some View {
         let page = layout.page
-        let height: CGFloat = layout.landscape ? 150 : 210
+        let height: CGFloat = page.width > page.height ? 150 : 210
         let width = height * page.width / page.height
-        let margin = width * (CGFloat(marginMils) * 72 / 1000) / page.width
-        HStack(spacing: 20) {
+        let scale = height / page.height
+        let rect = layout.picture
+        let sideways = !turns.isMultiple(of: 2)
+        HStack(spacing: Theme.space9) {
             Spacer(minLength: 0)
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                 .fill(.white)
                 .overlay {
                     if let preview {
-                        Image(uiImage: preview).resizable().scaledToFit().padding(margin)
+                        Image(uiImage: preview).resizable()
+                            .frame(width: (sideways ? rect.height : rect.width) * scale,
+                                   height: (sideways ? rect.width : rect.height) * scale)
+                            .rotationEffect(.degrees(Double(turns) * 90))
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.line)
+                    RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous).strokeBorder(Theme.line)
                 }
                 .frame(width: width, height: height)
-                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-                .animation(.snappy, value: layout)
+                .animation(.snappy, value: turns)
             Button(action: turn) {
-                VStack(spacing: 4) {
+                VStack(spacing: Theme.space2) {
                     Image(systemName: "rotate.right")
                         .font(.title3)
                         .frame(width: 44, height: 44)
@@ -441,12 +434,13 @@ private struct ImagePage: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 8)
-        .task(id: layout.turns) {
-            let (image, turns) = (image, layout.turns)
-            preview = await Task.detached {
-                let small = image.preparingThumbnail(of: CGSize(width: 600, height: 600 * image.size.height / max(image.size.width, 1))) ?? image
-                return ImageLayout.turned(small, turns)
+        .padding(.vertical, Theme.space4)
+        .task(id: ObjectIdentifier(image)) {
+            preview = await Task.detached { [image] in
+                let size = image.size
+                let scale = min(1, 600 / max(size.width, size.height))
+                let target = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+                return image.preparingThumbnail(of: target) ?? image
             }.value
         }
     }
@@ -457,7 +451,7 @@ private struct SendingView: View {
     let leave: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: Theme.space9) {
             Spacer()
             ProgressView().controlSize(.large)
             Text(t("campusPrint.window.sending")).font(.title3.weight(.bold))
@@ -466,7 +460,7 @@ private struct SendingView: View {
                 .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             Spacer()
             Button(action: leave) {
-                Text(t("campusPrint.screen.inBackground")).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text(t("campusPrint.screen.inBackground")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.bordered)
         }
@@ -480,13 +474,13 @@ private struct EndedView: View {
     let printed: Bool
     let message: String
     let done: () -> Void
-    let again: () -> Void
+    let again: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.space8) {
             Spacer()
             Image(systemName: printed ? "checkmark" : "exclamationmark.triangle")
-                .font(.system(size: 40, weight: .semibold))
+                .font(.largeTitle.weight(.semibold))
                 .foregroundStyle(printed ? Theme.ok : Theme.warn)
                 .frame(width: 88, height: 88)
                 .background(printed ? Theme.okSoft : Theme.warnSoft, in: Circle())
@@ -494,13 +488,15 @@ private struct EndedView: View {
             Text(title).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.center)
             Spacer()
             Button(action: done) {
-                Text(t("common.done")).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text(t("common.done")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.borderedProminent)
-            Button(action: again) {
-                Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, 6)
+            if let again {
+                Button(action: again) {
+                    Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         .padding(Theme.gutter)

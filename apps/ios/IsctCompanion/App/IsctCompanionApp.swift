@@ -204,7 +204,6 @@ struct RootView: View {
     /// A quarter's .ics is being written; another pick waits for it.
     @State private var exportingCalendar = false
     @State private var campusMapRequest: CampusMapRequest?
-    @State private var printRequest: CampusPrintRequest?
     @State private var widgetURL: URL?
     /// The shown page's bottom safe area, which the tab bar is part of.
     @State private var pageBottom: CGFloat = 0
@@ -219,26 +218,7 @@ struct RootView: View {
             .fullScreenCover(item: $campusMapRequest, onDismiss: model.campusMapClose) { request in
                 CampusMapScreen(request: request)
             }
-            // The campus print screen, for a reader's print button and the
-            // share sheet's "Print via campus printer".
-            .environment(\.openCampusPrint) { url, name in openPrint(CampusPrintRequest(url: url, name: name)) }
-            .sheet(item: $printRequest) { request in
-                CampusPrintScreen(request: request)
-                    .onDisappear {
-                        // A send still running reads the file first.
-                        if case .sending = CampusPrintRun.shared.state { return }
-                        request.transfer?.discard()
-                    }
-            }
-            // How a print ended, when it ended off the print screen.
-            .alert(unseenPrint?.title ?? "", isPresented: Binding(
-                get: { unseenPrint != nil },
-                set: { if !$0 { CampusPrintRun.shared.unseen = nil } }
-            )) {
-                Button(t("common.done"), role: .cancel) {}
-            } message: {
-                Text(unseenPrint?.message ?? "")
-            }
+            .modifier(CampusPrintPresentation())
             // System controls follow the app's language.
             .environment(\.locale, Localizer.shared.locale)
             .environment(\.isctTheme, model.preferences?.theme ?? "warm")
@@ -247,8 +227,6 @@ struct RootView: View {
                     Task { await inbox.receiveOpenIn(url) }
                 } else if url.scheme == "isctcompanion", url.host == "inbox" {
                     inbox.refresh()
-                } else if url.scheme == "isctcompanion", url.host == "print" {
-                    takeSharedPrint()
                 } else if url.scheme == "isctcompanion", url.host == "widget" {
                     widgetURL = url
                 }
@@ -256,25 +234,6 @@ struct RootView: View {
             .quickLookPreview(Binding(get: { web.downloads.first }, set: { value in
                 if value == nil { web.dismissDownload() }
             }))
-    }
-
-    /// A print the share sheet's action handed over, if one waits and no
-    /// print screen is open.
-    private func takeSharedPrint() {
-        guard printRequest == nil, let shared = CampusPrintRequest.shared() else { return }
-        openPrint(shared)
-    }
-
-    /// A send that ended off the print screen, as its title and words.
-    private var unseenPrint: (title: String, message: String)? {
-        guard case let .ended(title, _, message)? = CampusPrintRun.shared.unseen else { return nil }
-        return (title, message)
-    }
-
-    private func openPrint(_ request: CampusPrintRequest) {
-        CampusPrintRun.shared.forget()
-        CampusPrintRun.shared.unseen = nil
-        printRequest = request
     }
 
     @ViewBuilder
@@ -304,7 +263,6 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 inbox.refresh()
-                takeSharedPrint()
             }
         }
         .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }

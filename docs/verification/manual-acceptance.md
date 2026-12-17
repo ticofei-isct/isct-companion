@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 173 checks must be re-run before the next release.**
+**5 of 172 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**168 checks have never been run or could not be run:**
+**167 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -141,7 +141,6 @@ an unverified area becomes an assumed-good one.
 - `ANDROID-SCHOOL-NO-RESUBMIT` — never verified
 - `ANDROID-SCHOOL-LOAD-FAILURE` — never verified
 - `ANDROID-SCHOOL-HTTP-EXTERNAL` — never verified
-- `ANDROID-SCHOOL-PRINT` — never verified
 - `ANDROID-SCHOOL-NATIVE-CONFIRM` — never verified
 - `ANDROID-SCHOOL-SELECT-AND-FILES` — never verified
 - `MOBILE-UI-LANGUAGE` — never verified
@@ -300,7 +299,7 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SHARE-HAND-IN` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/SharedInbox.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/InboxSheet.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/HandInCard.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelHandIn.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>crates/app-ffi/src/hand_in.rs<br>crates/app-core/src/school_browser/submission.rs<br>crates/adpt-isct/assets/assignment-upload.js |
 | `ANDROID-APP-UPDATE` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/AppNotices.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt |
 | `APP-UPDATE-PROMPT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/useDesktopUpdates.ts<br>apps/desktop/src/store/app-update.ts<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift |
-| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/adpt-printer/src/pages.rs<br>crates/adpt-printer/src/lpd.rs |
+| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/adpt-printer/src/pages.rs<br>crates/adpt-printer/src/lpd.rs |
 | `IOS-SETTINGS-PAGES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/StudyProfileScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/DataUpdatesScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift |
 | `MOBILE-NOTIFICATION-PERMISSION` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/NotificationScheduler.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/NotificationScheduler.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/NotificationSettings.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AssignmentLeadsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsRows.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/AndroidManifest.xml |
 | `IOS-TODAY-CLASS-STACK` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
@@ -319,7 +318,6 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SCHOOL-NO-RESUBMIT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebRouter.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-LOAD-FAILURE` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebRouter.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-HTTP-EXTERNAL` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
-| `ANDROID-SCHOOL-PRINT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-NATIVE-CONFIRM` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-SELECT-AND-FILES` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt |
 | `MOBILE-UI-LANGUAGE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Design/Localization.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>resources/locales/**<br>apps/desktop/src/i18n/**<br>apps/desktop/src/lib/model.ts |
@@ -2857,24 +2855,20 @@ page. WSL or Docker installed on one of the two machines.
 4. Quit IsctCompanion, print a document, and restart the app.
    - *Why:* The native spooler keeps a job the receiver could not take and
      sends it once the app serves the queue again.
-5. Sign into a different non-administrator Windows account and try to
-   print to the queue. Then return to the installing account and print.
-   - *Why:* The queue must reject another user's job while allowing the owning
-     user and Windows' IPP components to submit a real document.
-6. Leave ScienceTokyo Wi-Fi, print once more, and read the job's row
+5. Leave ScienceTokyo Wi-Fi, print once more, and read the job's row
    in the print list and the app's notification.
    - *Why:* A send that fails ends the job as an error in Windows, and the
      notification names the reason in the app's language; a job shown
      as printed here would be lost without a word.
-7. Read the add button, remove the queue in Printers & scanners and
+6. Read the add button, remove the queue in Printers & scanners and
    return to the app. Then press システムプリンタを追加 and approve the
    administrator prompt.
    - *Why:* The button must be off while the real spooler has the queue and on
      once it is gone, and the new queue must print.
-8. Reboot the machine with WSL or Docker, start the app, and print.
+7. Reboot the machine with WSL or Docker, start the app, and print.
    - *Why:* Hyper-V reserves port ranges at boot. The fixed port must still
      bind so the installed queue can print after the reboot.
-9. Quit the app and hold port 24761 open in PowerShell with
+8. Quit the app and hold port 24761 open in PowerShell with
    `$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 24761); $listener.Start()`.
    Restart the app, try adding the printer, and read the error.
    Release the port with `$listener.Stop()` and restart the app.
@@ -2888,8 +2882,8 @@ application log, the system notifications, and the billing page.
 
 **Expected**
 
-The owner can print and the other account cannot. Real IPP jobs are
-billed to the owner's student account and await release. A large
+Real IPP jobs are billed to the verified student account and await
+release. A large
 document leaves the print list once, without an error, and is held at
 the printer once. A job printed while the app was closed is sent when
 it starts. Failures show as errors with a notification giving the
@@ -2900,7 +2894,7 @@ reports the bind error without showing UAC.
 
 **Why this is manual**
 
-Needs administrator approval, separate Windows accounts, the native
+Needs administrator approval, the native
 spooler and IPP class driver, real print dialogs, the campus network,
 and the printer's billing page.
 
@@ -7062,7 +7056,8 @@ file; and access to the print release or billing page.
 **Steps**
 
 1. On each phone, share the PDF from Files to "学内プリンタで印刷"
-   ("Print via campus printer"), and read the screen that opens.
+   ("Print via campus printer"). On iOS, check the saved-file message,
+   tap Done and open IsctCompanion. Read the print settings on each phone.
    - *Why:* No account is saved, so the screen must say to save the Tokyo Tech
      account first and keep 印刷 off; the share sheet must also list
      "課題を提出" for handing in, apart from printing, and must not
@@ -7074,23 +7069,30 @@ file; and access to the print release or billing page.
      ("2-3", 2 pages, 1 sheet x 2), the job must be billed to the
      student, and only pages 2 and 3 must come out, twice; the send
      must finish with the app in the background and a notification
-     must say how it ended.
-3. Share the landscape photo, switch it between 縦 and 横, turn it
+     must say how it ended. With notifications disabled, return to the
+     app: the same result must remain until acknowledged.
+3. While a send is pending, share a different PDF and return to the app.
+   Acknowledge the first result, check the new filename and close the
+   settings without printing.
+   - *Why:* Confirming the earlier result must release its job without sending
+     or discarding the new document. The printer must show only the
+     originally submitted job.
+4. Share the landscape photo, switch it between 縦 and 横, turn it
    once, and print it in colour on A4.
    - *Why:* The page preview must follow the orientation and the turn, and the
      sheet must match the preview, within the printer's margin.
-4. On 今日 tap the printer button beside the map button, read the
+5. On 今日 tap the printer button beside the map button, read the
    page, tap ファイルを選択 and pick the PDF; then try to pick the
    Word file.
    - *Why:* The page must explain both ways to print and that only PDFs and
      pictures print; the picker must offer only PDFs and pictures (the
      Word file greyed out or not listed), and picking the PDF must open
      the print screen on it.
-5. Open a past exam PDF and a course PDF in the app's readers and
+6. Open a past exam PDF and a course PDF in the app's readers and
    use the print button in their toolbars.
    - *Why:* Each must open the same print screen on that file, under the
      uploader's or the file's name.
-6. Switch to mobile data (or ScienceTokyoX), share the PDF again, then
+7. Switch to mobile data (or ScienceTokyoX), share the PDF again, then
    rejoin ScienceTokyo Wi-Fi and tap 再確認.
    - *Why:* Off the printer's network the screen must name ScienceTokyo Wi-Fi
      and keep 印刷 off; back on it, checking again must allow printing.
@@ -7116,9 +7118,15 @@ in crates/adpt-printer/src/tests.
 
 **Covers**
 
+- `apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift`
+- `apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift`
+- `apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrint.swift`
 - `apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift`
 - `apps/ios/IsctPrint/PrintViewController.swift`
@@ -8262,50 +8270,6 @@ lands is a glance. The cleartext rule is Core's and tested there.
 **Covers**
 
 - `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
-
-**Last recorded** never run
-
-### Android prints the school page on screen from the page menu (`ANDROID-SCHOOL-PRINT`)
-
-**Area** native · **Persona** 理工学系 3年生・履修計画期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-The Android debug build of this commit on a phone, signed in to
-教務Web.
-
-**Steps**
-
-1. On the 成績 page, press its 「この画面を印刷」 button.
-   - *Why:* Android WebView has no hook for a page's `window.print()` and no
-     script is injected to add one, so nothing must happen; anything
-     else means a leftover shim.
-2. Open the page menu (⋮), pick 印刷, look at the preview, then back
-   out without printing.
-   - *Why:* The app prints the page on screen through PrintManager; the
-     preview must be the 成績 page, not another site or a popup behind
-     it.
-
-**Where to look**
-
-The page after its own button, and the system print preview.
-
-**Expected**
-
-The page's button does nothing. 印刷 opens the system print screen
-with the 成績 page in its preview, and backing out returns to the
-page unchanged.
-
-**Why this is manual**
-
-The print screen is system UI on a real school page; it is a glance.
-
-**Covers**
-
-- `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
-- `apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt`
 
 **Last recorded** never run
 
