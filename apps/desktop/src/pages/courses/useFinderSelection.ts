@@ -13,7 +13,8 @@ type Mark = { placed: boolean; saving: boolean; after: number };
 
 export function useFinderSelection(
   finder: Finder,
-  add: (courses: FinderCourse[]) => Promise<unknown>,
+  /** Resolves false when the person cancels the add. */
+  add: (courses: FinderCourse[]) => Promise<boolean>,
   undo: (courses: FinderCourse[]) => Promise<unknown>,
 ) {
   const [error, setError] = useState("");
@@ -40,7 +41,9 @@ export function useFinderSelection(
     )
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
-  const chosenClashes = chosen.filter((row) => row.clash).length;
+  const chosenClashes = chosen.filter(
+    (row) => row.addition.kind === "keepsClash",
+  ).length;
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return;
     setSelected((current) => {
@@ -65,7 +68,10 @@ export function useFinderSelection(
     setError("");
     mark(courses, { placed: true, saving: true, after: Infinity });
     try {
-      await add(courses);
+      if (!(await add(courses))) {
+        mark(courses, undefined);
+        return;
+      }
       mark(courses, { placed: true, saving: false, after: finder.issued() });
       setLastAdded(courses);
       setSelected((current) => {

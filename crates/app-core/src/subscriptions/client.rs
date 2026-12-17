@@ -50,7 +50,8 @@ struct IndexedSource {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubscriptionIndex {
-    #[serde(default)]
+    /// Every index has it; without it the document is not an index, which must
+    /// not read as a year not published yet.
     academic_years: BTreeMap<String, AcademicYearEntry>,
     #[serde(default)]
     admission_years: BTreeMap<String, AdmissionYearEntry>,
@@ -262,7 +263,11 @@ impl SubscriptionClient {
         let source = &index
             .academic_years
             .get(&year.to_string())
-            .ok_or("calendar year is not published in this index")?
+            .ok_or_else(|| {
+                SubscriptionError::NotPublished(
+                    "calendar year is not published in this index".into(),
+                )
+            })?
             .academic_calendar;
         self.fetch_indexed(&base, source, known_hash).await
     }
@@ -278,7 +283,11 @@ impl SubscriptionClient {
             .admission_years
             .get(&year.to_string())
             .and_then(|entry| entry.departments_v2.as_ref())
-            .ok_or("the study guide of this admission year is not published in this index")?;
+            .ok_or_else(|| {
+                SubscriptionError::NotPublished(
+                    "the study guide of this admission year is not published in this index".into(),
+                )
+            })?;
         self.fetch_indexed(&base, source, known_hash).await
     }
     pub(crate) async fn fetch_important_dates(
@@ -293,7 +302,11 @@ impl SubscriptionClient {
             .academic_years
             .get(&year.to_string())
             .and_then(|entry| entry.important_dates.as_ref())
-            .ok_or("important dates are not published for this year")?;
+            .ok_or_else(|| {
+                SubscriptionError::NotPublished(
+                    "important dates are not published for this year".into(),
+                )
+            })?;
         self.fetch_indexed(&base, source, known_hash).await
     }
 
@@ -310,7 +323,11 @@ impl SubscriptionClient {
         let Some(source) = index
             .academic_years
             .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?
+            .ok_or_else(|| {
+                SubscriptionError::NotPublished(
+                    "academic year is not published in this index".into(),
+                )
+            })?
             .class_schedules
             .as_ref()
         else {
@@ -410,10 +427,16 @@ impl SubscriptionClient {
         let sources = &index
             .academic_years
             .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?
+            .ok_or_else(|| {
+                SubscriptionError::NotPublished(
+                    "academic year is not published in this index".into(),
+                )
+            })?
             .courses;
         if sources.is_empty() {
-            return Err("the course catalog is not published for this year".into());
+            return Err(SubscriptionError::NotPublished(
+                "the course catalog is not published for this year".into(),
+            ));
         }
         let remote_hash = manifest_hash(sources)?;
         let fetch = |value| ReferenceFetch {
@@ -457,10 +480,9 @@ impl SubscriptionClient {
         known_hash: Option<&str>,
     ) -> Result<ReferenceFetch<Vec<PublishedExamFeed>>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let entry = index
-            .academic_years
-            .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?;
+        let entry = index.academic_years.get(&year.to_string()).ok_or_else(|| {
+            SubscriptionError::NotPublished("academic year is not published in this index".into())
+        })?;
         // Class rows share the exam subscription; with none published the
         // combined hash equals the exams-only hash older apps stored.
         let selected: Vec<_> = entry

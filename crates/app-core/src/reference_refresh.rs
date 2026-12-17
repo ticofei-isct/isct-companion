@@ -156,7 +156,9 @@ pub enum ReferenceError {
 impl From<DataError> for ReferenceError {
     fn from(error: DataError) -> Self {
         match error {
-            DataError::ExamUnavailable => Self::InvalidInput(error.to_string()),
+            DataError::ExamUnavailable | DataError::CourseClash => {
+                Self::InvalidInput(error.to_string())
+            }
             DataError::InvalidInput(message) => Self::InvalidInput(message),
             DataError::Conflict(message) => Self::Conflict(message),
             DataError::Compatibility(message) => Self::Compatibility(message),
@@ -169,7 +171,9 @@ impl From<DataError> for ReferenceError {
 impl From<SubscriptionError> for ReferenceError {
     fn from(error: SubscriptionError) -> Self {
         match error {
-            SubscriptionError::Validation(message) => Self::InvalidInput(message),
+            SubscriptionError::Validation(message) | SubscriptionError::NotPublished(message) => {
+                Self::InvalidInput(message)
+            }
             SubscriptionError::Network(message) => Self::Network(message),
             SubscriptionError::Storage(message) => Self::Storage(message),
         }
@@ -581,7 +585,37 @@ async fn read_file(
     } else {
         &no_files
     };
-    let fetched = fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await?;
+    let fetched = match fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await {
+        // Isct-Data has not published this year's file (2025 has no catalog; a
+        // new year starts with its calendar). Stored rows stay and the read
+        // counts as current until the index changes, so it neither fails nor
+        // retries.
+        Err(SubscriptionError::NotPublished(_)) => {
+            let unpublished = Validator {
+                index_url: index_url.to_string(),
+                index_hash,
+                file_hash: "unpublished".into(),
+                rows: 0,
+                data_url: index_url.to_string(),
+            }
+            .encode();
+            return write(None, &mut |transaction: &Transaction<'_>| {
+                sync_state::commit(
+                    transaction,
+                    key,
+                    Commit {
+                        validator: Some(&unpublished),
+                        outcome: Outcome::Unavailable,
+                        message: None,
+                    },
+                    crate::clock::now(),
+                )?;
+                record(transaction, RunOutcome::Unchanged, 0, index_url, None)?;
+                Ok(0)
+            });
+        }
+        fetched => fetched?,
+    };
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
     }

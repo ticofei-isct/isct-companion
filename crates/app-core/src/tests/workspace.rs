@@ -676,6 +676,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![science("202602425")],
+            keep_clashes: false,
         },
     );
     let course_id = added.workspace["courses"][0]["id"]
@@ -960,6 +961,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![science("202602425")],
+            keep_clashes: false,
         },
     );
     for key in [first, second] {
@@ -1070,6 +1072,7 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
             WorkspaceIntent::AddCatalogCourses {
                 term_id: "2026-3Q".into(),
                 offerings: vec![offering.clone()],
+                keep_clashes: false,
             },
         );
         added.workspace["courses"]
@@ -1214,6 +1217,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
                 "academicUnit":{}, "intensive":false, "fetchedAt":{},
                 "schedule":[{"kind":"weekly","day":1,"periods":[1,2]}]
             })],
+            keep_clashes: false,
         },
     );
     let catalog_id = added.workspace["courses"]
@@ -1374,7 +1378,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     );
     assert!(!rows(&removed.workspace, "planItems")
         .unwrap()
-        .any(|row| row["courseId"] == manual_id && is_live(row)));
+        .any(|row| row["courseId"] == manual_id && not_deleted(row)));
     assert!(
         crate::schedule::scheduled_courses(&removed.workspace, "2026-3Q")
             .iter()
@@ -1407,6 +1411,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
             WorkspaceIntent::AddCatalogCourses {
                 term_id: term.into(),
                 offerings: vec![course],
+                keep_clashes: false,
             },
         );
     }
@@ -1633,6 +1638,194 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 }
 
 #[test]
+fn the_empty_quarter_on_screen_can_be_removed() {
+    let service = service("remove-shown-term");
+    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert_eq!(added.workspace["selectedTerm"], "2030-1Q");
+    // The bar offers removal only on the quarter on screen.
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert!(!removed.workspace["terms"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2030-1Q")));
+    assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
+fn a_catalog_add_replaces_drafts_only_when_no_registered_course_clashes() {
+    let service = service("catalog-replace-registered");
+    let add = |id: &str, code: &str| {
+        mutate(
+            &service,
+            WorkspaceIntent::AddCatalogCourses {
+                term_id: "2026-3Q".into(),
+                offerings: vec![offering(id, code, &["3Q"])],
+                keep_clashes: false,
+            },
+        )
+    };
+    let offerings = |snapshot: &ReadBack| {
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(&snapshot.workspace, "2026-3Q")
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    // Every clash is a draft: the add replaces it.
+    add("202630010", "AAA.A100");
+    assert_eq!(offerings(&add("202630020", "BBB.B200")), ["202630020"]);
+    // Two clashing courses added at once both replace the draft that was there
+    // and stay side by side.
+    let pair = |keep_clashes| WorkspaceIntent::AddCatalogCourses {
+        term_id: "2026-3Q".into(),
+        offerings: vec![
+            offering("202630040", "DDD.D400", &["3Q"]),
+            offering("202630050", "EEE.E500", &["3Q"]),
+        ],
+        keep_clashes,
+    };
+    // That clash needs a yes first, and until then nothing is written.
+    assert!(matches!(
+        run(&service, pair(false)),
+        Err(DataError::CourseClash)
+    ));
+    assert_eq!(offerings(&service.read_back().unwrap()), ["202630020"]);
+    let pair = mutate(&service, pair(true));
+    assert_eq!(offerings(&pair), ["202630040", "202630050"]);
+    // One more clashes only with drafts, so it replaces both.
+    assert_eq!(offerings(&add("202630020", "BBB.B200")), ["202630020"]);
+    // A registered course in the same slot keeps the draft too: replacing it
+    // would still leave the new course clashing.
+    mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"REG.R100","title":"Registered","meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"R1"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    let clashing = |keep_clashes| WorkspaceIntent::AddCatalogCourses {
+        term_id: "2026-3Q".into(),
+        offerings: vec![offering("202630030", "CCC.C300", &["3Q"])],
+        keep_clashes,
+    };
+    assert!(matches!(
+        run(&service, clashing(false)),
+        Err(DataError::CourseClash)
+    ));
+    assert_eq!(offerings(&service.read_back().unwrap()), ["202630020"]);
+    assert_eq!(
+        offerings(&mutate(&service, clashing(true))),
+        ["202630020", "202630030"]
+    );
+}
+
+#[test]
+fn a_catalog_add_asks_about_a_clash_in_every_quarter_it_joins() {
+    let service = service("catalog-clash-other-quarter");
+    let add = |term: &str, offering: Value, keep_clashes| WorkspaceIntent::AddCatalogCourses {
+        term_id: term.into(),
+        offerings: vec![offering],
+        keep_clashes,
+    };
+    let offerings = |term: &str| {
+        let snapshot = service.read_back().unwrap();
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(&snapshot.workspace, term)
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    for (term, id, code) in [
+        ("2026-3Q", "202630010", "AAA.A100"),
+        ("2026-4Q", "202630020", "BBB.B200"),
+    ] {
+        mutate(
+            &service,
+            add(term, offering(id, code, &[&term[5..]]), false),
+        );
+    }
+    // Added in 3Q it also joins 4Q, where a course holds its slot. Only the
+    // quarter on screen replaces drafts, so the add asks and writes nothing.
+    let both = || offering("202630030", "CCC.C300", &["3Q", "4Q"]);
+    assert!(matches!(
+        run(&service, add("2026-3Q", both(), false)),
+        Err(DataError::CourseClash)
+    ));
+    assert_eq!(offerings("2026-3Q"), ["202630010"]);
+    assert_eq!(offerings("2026-4Q"), ["202630020"]);
+    // After a yes every course stands side by side, in both quarters.
+    mutate(&service, add("2026-3Q", both(), true));
+    assert_eq!(offerings("2026-3Q"), ["202630010", "202630030"]);
+    assert_eq!(offerings("2026-4Q"), ["202630020", "202630030"]);
+    // It is there already: adding it again changes and asks nothing.
+    mutate(&service, add("2026-3Q", both(), false));
+    assert_eq!(offerings("2026-3Q"), ["202630010", "202630030"]);
+}
+
+#[test]
+fn a_catalog_add_judges_clashes_as_the_timetable_draws_them() {
+    let service = service("catalog-clash-like-timetable");
+    let add = |id: &str, code: &str, day: u8| {
+        let mut offering = offering(id, code, &["3Q"]);
+        offering["schedule"][0]["day"] = day.into();
+        run(
+            &service,
+            WorkspaceIntent::AddCatalogCourses {
+                term_id: "2026-3Q".into(),
+                offerings: vec![offering],
+                keep_clashes: false,
+            },
+        )
+    };
+    // A course saved with its own times instead of periods still holds them.
+    mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"OWN.O100","title":"Own times","meetings":[
+                {"days":[1],"periods":[],"startTime":"10:00","endTime":"11:00","room":"R1"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    assert!(matches!(
+        add("202630010", "AAA.A100", 1),
+        Err(DataError::CourseClash)
+    ));
+    // 演習 and 実験 of one class meet in turns, so neither replaces the other;
+    // another class's 演習 in the slot replaces both.
+    let offerings = |workspace: &Value| {
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(workspace, "2026-3Q")
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    add("202630105", "LAS.P105", 3).unwrap();
+    let both = add("202630107", "LAS.P107", 3).unwrap();
+    assert_eq!(offerings(&both), ["202630105", "202630107"]);
+    let other = add("202630106", "LAS.P106", 3).unwrap();
+    assert_eq!(offerings(&other), ["202630106"]);
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
@@ -1776,6 +1969,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![offering("202630300", "CSC.T301", &["3Q"])],
+            keep_clashes: false,
         },
     )
     .unwrap();
@@ -1818,6 +2012,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .apply(WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-4Q".into(),
             offerings: vec![allowed.clone(), submitted],
+            keep_clashes: false,
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
@@ -1825,7 +2020,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     assert_eq!(rejected.seq, before.seq);
     assert!(rows(&rejected.workspace, "courses")
         .unwrap()
-        .any(|course| is_live(course) && course["code"] == "CSC.T301"));
+        .any(|course| not_deleted(course) && course["code"] == "CSC.T301"));
     assert!(!rows(&rejected.workspace, "courses")
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
@@ -1835,19 +2030,20 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-4Q".into(),
             offerings: vec![allowed],
+            keep_clashes: false,
         },
     )
     .unwrap();
     assert!(rows(&accepted, "courses")
         .unwrap()
-        .any(|course| is_live(course) && course["code"] == "CSC.T101"));
+        .any(|course| not_deleted(course) && course["code"] == "CSC.T101"));
 }
 
 /// Live plan items as `(id, courseId, termId)`.
 fn live_plans(workspace: &Value) -> Vec<(String, String, String)> {
     let mut plans: Vec<_> = rows(workspace, "planItems")
         .unwrap()
-        .filter(|row| is_live(row))
+        .filter(|row| not_deleted(row))
         .map(|row| {
             (
                 row["id"].as_str().unwrap().to_string(),
@@ -1864,7 +2060,7 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
     let mut terms: Vec<_> = rows(workspace, "memberships")
         .unwrap()
         .chain(rows(workspace, "planItems").unwrap())
-        .filter(|row| is_live(row) && row["courseId"] == course_id)
+        .filter(|row| not_deleted(row) && row["courseId"] == course_id)
         .map(|row| row["termId"].as_str().unwrap().to_string())
         .collect();
     terms.sort();
@@ -1880,6 +2076,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
             WorkspaceIntent::AddCatalogCourses {
                 term_id: term.into(),
                 offerings: vec![offering],
+                keep_clashes: false,
             },
         )
         .unwrap()
@@ -2041,9 +2238,11 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
                 offering("202630010", "AAA.A100", &["3Q"]),
                 offering("202630020", "BBB.B200", &["3Q", "4Q"]),
             ],
+            keep_clashes: true,
         },
     );
-    assert!(placed_terms(&batch.workspace, &id("202630010")).is_empty());
+    // Courses added together keep their clash instead of replacing each other.
+    assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
     let undone = mutate(
         &service,
@@ -2086,6 +2285,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![offering("202630010", "AAA.A100", &["3Q"])],
+            keep_clashes: false,
         },
     );
     crate::backup::BackupService::new(other_device.store.clone())
@@ -2096,6 +2296,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![offering("202630020", "BBB.B200", &["3Q", "4Q"])],
+            keep_clashes: false,
         },
     );
     let courses = crate::schedule::scheduled_courses(&replaced.workspace, "2026-3Q");
@@ -2134,6 +2335,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![bbb],
+            keep_clashes: false,
         },
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);
@@ -2143,6 +2345,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
             offerings: vec![revised],
+            keep_clashes: false,
         },
     );
     let check_tuesday = |workspace: &Value| {
@@ -2194,6 +2397,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
         WorkspaceIntent::AddCatalogCourses {
             term_id: term.into(),
             offerings: vec![offering("202630010", "AAA.A100", &["3Q"])],
+            keep_clashes: false,
         },
     );
     let mut old = origin.store.export_document().unwrap();
@@ -2297,6 +2501,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
                 WorkspaceIntent::AddCatalogCourses {
                     term_id: "2026-3Q".into(),
                     offerings: vec![course],
+                    keep_clashes: false,
                 },
             )
         });

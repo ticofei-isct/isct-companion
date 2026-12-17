@@ -1663,7 +1663,12 @@ changes: Array<WorkspaceChange>,
  */
 seq: number, };
 
-export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setAdmissionYear", admissionYear: number | null, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "editCourseBatch", courseIds: Array<string>, changes: CourseBatchChanges, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled?: boolean, url?: string, } | { "kind": "deleteSubscription", subscriptionId: string, } | { "kind": "saveScheduleOverride", draft: unknown, editing?: EditedRow, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
+export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setAdmissionYear", admissionYear: number | null, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "editCourseBatch", courseIds: Array<string>, changes: CourseBatchChanges, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], 
+/**
+ * The person agreed to a clash that stays on the timetable. Without
+ * it such an add is refused as `course-clash` and writes nothing.
+ */
+keepClashes?: boolean, } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled?: boolean, url?: string, } | { "kind": "deleteSubscription", subscriptionId: string, } | { "kind": "saveScheduleOverride", draft: unknown, editing?: EditedRow, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**
  * Only when the values differ from what the exam shows: an unchanged
  * form saved for another reason must not settle a published-timetable
@@ -1695,15 +1700,14 @@ matched: Array<string>,
 /**
  * Its code is on the term's timetable.
  */
-placed: boolean, 
+placed: boolean, addition: Addition, 
 /**
- * One of its weekly slots overlaps the timetable.
+ * A weekly event of the person's own overlaps it. Only a mark: it
+ * changes neither `addition` nor what the add asks.
  */
-clash: boolean, 
-/**
- * The placed plan courses adding it would replace.
- */
-replaces: Array<string>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
+eventClash: boolean, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
+
+export type Addition = { "kind": "free" } | { "kind": "replaces", courseIds: Array<string>, } | { "kind": "keepsClash" };
 
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
 /**
@@ -1713,7 +1717,7 @@ export type Suggestion = { "kind": "category", key: string, label: string, } | {
  */
 outside: boolean, } | { "kind": "text", key: string, count: number, };
 
-export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, busy: Array<BusySlot>, };
+export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, busy: Array<WeeklySlot>, };
 
 export type Recommendation = { group: string, mark?: string | null, };
 
@@ -1723,7 +1727,7 @@ export type FinderDepartment = { id: string,
  */
 name: string, unitCode: string, codePrefix: string, scope: string | null, };
 
-export type BusySlot = { day: number, from: number, to: number, };
+export type WeeklySlot = { day: number, from: number, to: number, };
 
 export type Condition = { type: string, key: string, label: string, values: (string | number | TimeValue | { id: string; value: string })[], prefix?: boolean, exclude?: boolean, };
 
@@ -1811,7 +1815,7 @@ boundsFrameId: number | null,
  */
 keyframeFrameId: number | null, readyCells: number, captureElapsedMs: number, timedOut: boolean, completedSamples: number, totalSamples: number, cells: Array<MatrixVote>, };
 
-export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-maintenance" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "hand-in-too-large" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
+export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "course-clash" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-maintenance" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "hand-in-too-large" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
 
 export type CoreFailure = { code: ErrorCode, params?: Record<string, string> | undefined, detail: string, };
 

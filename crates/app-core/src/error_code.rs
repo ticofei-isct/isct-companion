@@ -40,6 +40,7 @@ codes! {
     InvalidInput => "invalid-input",
     ExamUnavailable => "exam-unavailable",
     Conflict => "conflict",
+    CourseClash => "course-clash",
     Storage => "storage",
     Compatibility => "compatibility",
     Network => "network",
@@ -318,6 +319,7 @@ coded!(DataError, |e| match e {
     DataError::ExamUnavailable => C::ExamUnavailable,
     DataError::InvalidInput(_) => C::InvalidInput,
     DataError::Conflict(_) => C::Conflict,
+    DataError::CourseClash => C::CourseClash,
     DataError::Compatibility(_) => C::Compatibility,
     DataError::Storage(_) => C::Storage,
     DataError::Open(error) => error.code(),
@@ -561,7 +563,9 @@ coded!(DiagnosticsError, |e| match e {
     DiagnosticsError::AlreadyConfigured => C::Internal,
 });
 coded!(SubscriptionError, |e| match e {
-    SubscriptionError::Validation(_) => C::SubscriptionInvalid,
+    SubscriptionError::Validation(_) | SubscriptionError::NotPublished(_) => {
+        C::SubscriptionInvalid
+    }
     SubscriptionError::Network(_) => C::Network,
     SubscriptionError::Storage(_) => C::Storage,
 });

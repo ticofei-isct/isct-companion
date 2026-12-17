@@ -2,7 +2,8 @@
 //! from the device, each marked with whether it has an exam this quarter. Each opens its subject on ScienceTokyoExam only when
 //! tapped, so listing them asks the site nothing.
 use super::{
-    array, enrolled, search::subject_codes, text, visible, ScheduleError, SchoolReads, Term,
+    array, enrolled, memberships_in, search::subject_codes, text, visible, ScheduleError,
+    SchoolReads, Term,
 };
 use crate::locale::{self, ContentLanguage};
 use serde::{Deserialize, Serialize};
@@ -43,9 +44,8 @@ pub(super) fn current(
     let term = text(workspace, "currentTerm")
         .ok_or_else(|| ScheduleError::InvalidInput("Current term is unavailable.".into()))?;
     let term = Term::parse(term)?.to_string();
-    let taken: HashSet<&str> = array(workspace, "memberships")
-        .iter()
-        .filter(|row| enrolled(row) && text(row, "termId") == Some(term.as_str()))
+    let taken: HashSet<&str> = memberships_in(workspace, &term)
+        .filter(|row| enrolled(row))
         .filter_map(|row| text(row, "courseId"))
         .collect();
     let quizzes = super::exams::quizzes_count(workspace);

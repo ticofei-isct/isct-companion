@@ -145,13 +145,36 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
 }
 
 #[test]
-fn replacement_ignores_same_course_and_nonweekly_results() {
-    let placed =
-        ["202602427", "202602425", "202602444", "202602451"].map(|id| planned(id, "2026-3Q"));
-    let clashes = clashing_courses(&science("202602427"), &placed);
-    assert_eq!(clashes.len(), 1);
-    assert_eq!(clashes[0]["code"], "CSC.T364");
-    assert!(clashing_courses(&science("202602451"), &placed).is_empty());
+fn an_added_course_replaces_only_drafts_it_clashes_with_on_screen() {
+    let addition = |id: &str, drafts: &[(&str, &str)]| {
+        let courses: Vec<_> = drafts.iter().map(|(id, term)| planned(id, term)).collect();
+        let plans: Vec<_> = drafts
+            .iter()
+            .map(|(id, term)| json!({"id":id,"termId":term,"courseId":id,"offeringId":id}))
+            .collect();
+        Timetable::new(&json!({"courses":courses,"planItems":plans}), "2026-3Q")
+            .unwrap()
+            .addition(&science(id))
+    };
+    let replaces = |id: &str| Addition::Replaces {
+        course_ids: vec![id.to_owned()],
+    };
+    // The course itself, one in other periods and an intensive one stay.
+    let drafts = ["202602427", "202602425", "202602444", "202602451"].map(|id| (id, "2026-3Q"));
+    let same_periods = replaces("202602444");
+    assert_eq!(addition("202602427", &drafts), same_periods);
+    assert_eq!(addition("202602427", &drafts[..2]), Addition::Free);
+    assert_eq!(addition("202602451", &drafts), Addition::Free);
+    // A clash in another quarter counts only when the course is taught there,
+    // and nothing is replaced outside the quarter on screen.
+    let other_quarter = [drafts[2], ("202602378", "2026-4Q")];
+    assert_eq!(addition("202602427", &other_quarter), same_periods);
+    let both_quarters = [("202602421", "2026-3Q"), ("202602433", "2026-4Q")];
+    assert_eq!(
+        addition("202602404", &both_quarters[..1]),
+        replaces("202602421")
+    );
+    assert_eq!(addition("202602404", &both_quarters), Addition::KeepsClash);
 }
 
 fn planned(id: &str, term: &str) -> Value {
@@ -190,6 +213,38 @@ fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {
             view.context.busy[0].to
         ),
         (2, 7, 8)
+    );
+}
+#[test]
+fn a_weekly_event_marks_the_courses_it_overlaps_without_a_course_clash() {
+    let event = |term: &str, start: &str, end: &str| {
+        json!({"id":format!("{term}-{start}"),"kind":"event","termId":term,"title":"Work",
+            "days":[2],"startTime":start,"endTime":end})
+    };
+    let workspace = json!({
+        "currentTerm":"2026-3Q", "settings":{}, "courses":[], "memberships":[], "planItems":[],
+        // Ends as periods 3–4 start; another quarter's event does not count.
+        "events":[event("2026-3Q", "10:00", "10:45"), event("2026-4Q", "10:45", "12:25")]
+    });
+    let view = finder_page(
+        &workspace,
+        vec![science("202602396"), science("202602427")],
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap(),
+    )
+    .unwrap();
+    let mut marks: Vec<_> = view
+        .rows
+        .iter()
+        .map(|row| (text(&row.course, "id"), row.event_clash, &row.addition))
+        .collect();
+    marks.sort_by_key(|(id, ..)| *id);
+    assert_eq!(
+        marks,
+        [
+            ("202602396", true, &Addition::Free),
+            ("202602427", false, &Addition::Free)
+        ]
     );
 }
 #[test]
