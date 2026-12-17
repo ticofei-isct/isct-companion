@@ -24,12 +24,12 @@ use windows::{
             WiFi::{
                 dot11_BSS_type_infrastructure, wlan_connection_mode_profile,
                 wlan_interface_state_connected, wlan_notification_acm_connection_attempt_fail,
-                wlan_notification_acm_connection_complete, WlanCloseHandle, WlanConnect,
-                WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanRegisterNotification,
-                WlanSetProfile, L2_NOTIFICATION_DATA, WLAN_API_VERSION_2_0,
-                WLAN_CONNECTION_NOTIFICATION_DATA, WLAN_CONNECTION_PARAMETERS,
-                WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_ACM, WLAN_NOTIFICATION_SOURCE_ACM,
-                WLAN_PROFILE_USER, WLAN_REASON_CODE_SUCCESS,
+                wlan_notification_acm_connection_complete, wlan_notification_acm_scan_complete,
+                wlan_notification_acm_scan_fail, WlanCloseHandle, WlanConnect, WlanEnumInterfaces,
+                WlanFreeMemory, WlanOpenHandle, WlanRegisterNotification, WlanScan, WlanSetProfile,
+                L2_NOTIFICATION_DATA, WLAN_API_VERSION_2_0, WLAN_CONNECTION_NOTIFICATION_DATA,
+                WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_ACM,
+                WLAN_NOTIFICATION_SOURCE_ACM, WLAN_PROFILE_USER, WLAN_REASON_CODE_SUCCESS,
             },
         },
         Networking::WinSock::AF_INET,
@@ -87,27 +87,34 @@ pub(super) fn interface() -> Option<String> {
     Some(format!("{{{guid:?}}}"))
 }
 
+/// What the WLAN service reports while `join` waits.
+enum Report {
+    Scanned,
+    /// A connection ended with this WLAN reason code.
+    Connection(u32),
+}
+
 /// Saves the network for this user when the system has none of that name, then
 /// joins it. The service answers at once and reports the result later.
 pub(super) fn join(interface: &str) -> Result<(), CommandError> {
     let failed = || CommandError::from(format!("Could not join {SSID}."));
     let guid = GUID::try_from(interface.trim_matches(['{', '}'])).map_err(shell)?;
-    let (results, joined) = channel::<u32>();
+    let (sender, reports) = channel::<Report>();
     // Declared before the session, so it outlives the callbacks using it.
-    let results = Box::new(results);
+    let sender = Box::new(sender);
     let wlan = Wlan::open()?;
     let ssid = HSTRING::from(SSID);
     let profile = HSTRING::from(profile());
     let mut reason = 0;
-    // SAFETY: the strings and parameters outlive the calls, and `results`
+    // SAFETY: the strings and parameters outlive the calls, and `sender`
     // outlives the session that calls back with it.
     unsafe {
         check(WlanRegisterNotification(
             wlan.0,
             WLAN_NOTIFICATION_SOURCE_ACM,
             false,
-            Some(connection_result),
-            Some(std::ptr::from_ref(&*results).cast()),
+            Some(report),
+            Some(std::ptr::from_ref(&*sender).cast()),
             None,
             None,
         ))?;
@@ -125,6 +132,12 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
         if saved != ERROR_ALREADY_EXISTS.0 {
             check(saved)?;
         }
+        // While on another network the last scan can be missing this one, and
+        // connecting would drop that network only to find no access point.
+        // Drivers finish a scan within 4 s; without one, connecting still may work.
+        if WlanScan(wlan.0, &guid, None, None, None) == 0 {
+            let _ = reports.recv_timeout(Duration::from_secs(5));
+        }
         check(WlanConnect(
             wlan.0,
             &guid,
@@ -137,31 +150,40 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
             None,
         ))?;
     }
-    match joined.recv_timeout(Duration::from_secs(30)) {
-        Ok(WLAN_REASON_CODE_SUCCESS) => Ok(()),
-        Ok(reason) => {
-            log::info!("[campus-wifi] join failed, WLAN reason {reason:#x}");
-            Err(failed())
+    loop {
+        match reports.recv_timeout(Duration::from_secs(30)) {
+            Ok(Report::Scanned) => {}
+            Ok(Report::Connection(WLAN_REASON_CODE_SUCCESS)) => return Ok(()),
+            Ok(Report::Connection(reason)) => {
+                log::info!("[campus-wifi] join failed, WLAN reason {reason:#x}");
+                return Err(failed());
+            }
+            Err(_) => return Err(failed()),
         }
-        Err(_) => Err(failed()),
     }
 }
 
-unsafe extern "system" fn connection_result(data: *mut L2_NOTIFICATION_DATA, context: *mut c_void) {
-    // SAFETY: the service passes a live notification, whose payload for these
-    // two codes is a WLAN_CONNECTION_NOTIFICATION_DATA; `context` is the
-    // sender `join` keeps until its session is closed.
+unsafe extern "system" fn report(data: *mut L2_NOTIFICATION_DATA, context: *mut c_void) {
+    // SAFETY: the service passes a live notification, whose payload for the
+    // two connection codes is a WLAN_CONNECTION_NOTIFICATION_DATA; `context`
+    // is the sender `join` keeps until its session is closed.
     unsafe {
         let data = &*data;
         let code = WLAN_NOTIFICATION_ACM(data.NotificationCode as i32);
-        if data.pData.is_null()
-            || (code != wlan_notification_acm_connection_complete
-                && code != wlan_notification_acm_connection_attempt_fail)
+        let report = if code == wlan_notification_acm_scan_complete
+            || code == wlan_notification_acm_scan_fail
         {
+            Report::Scanned
+        } else if !data.pData.is_null()
+            && (code == wlan_notification_acm_connection_complete
+                || code == wlan_notification_acm_connection_attempt_fail)
+        {
+            let result = &*data.pData.cast::<WLAN_CONNECTION_NOTIFICATION_DATA>();
+            Report::Connection(result.wlanReasonCode)
+        } else {
             return;
-        }
-        let result = &*data.pData.cast::<WLAN_CONNECTION_NOTIFICATION_DATA>();
-        let _ = (*context.cast::<Sender<u32>>()).send(result.wlanReasonCode);
+        };
+        let _ = (*context.cast::<Sender<Report>>()).send(report);
     }
 }
 
