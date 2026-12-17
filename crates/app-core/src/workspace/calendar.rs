@@ -59,7 +59,7 @@ pub(super) fn save_calendar_exception(
     }
     if rows(current, "exceptions")?.any(|row| {
         row.get("date").and_then(Value::as_str) == Some(date.as_str())
-            && row.get("deletedAt").is_none_or(Value::is_null)
+            && not_deleted(row)
             && row.get("id").and_then(Value::as_str) != editing.as_ref().map(|row| row.id.as_str())
     }) {
         return Err("that date already has a calendar exception".into());
@@ -140,14 +140,13 @@ pub(super) fn set_subscription(
         return Err("subscription URL must use HTTPS".into());
     }
     let existing = rows(current, "subscriptions")?.find(|row| {
-        row.get("kind").and_then(Value::as_str) == Some(&subscription_kind)
-            && row.get("deletedAt").is_none_or(Value::is_null)
+        row.get("kind").and_then(Value::as_str) == Some(&subscription_kind) && not_deleted(row)
     });
     let mut row = existing.cloned().unwrap_or_else(|| {
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            "url":"https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json",
+            "url":crate::reference_refresh::PUBLIC_INDEX,
             "enabled":true
         })
     });
@@ -187,9 +186,8 @@ pub(super) fn save_intensive(
     }
     // One schedule per course: a form opened on none must not add a second.
     if editing.is_none()
-        && rows(current, "intensiveSchedules")?.any(|row| {
-            row["courseId"] == course_id && row.get("deletedAt").is_none_or(Value::is_null)
-        })
+        && rows(current, "intensiveSchedules")?
+            .any(|row| row["courseId"] == course_id && not_deleted(row))
     {
         return Err(DataError::conflict(
             "this course's intensive dates were set elsewhere",

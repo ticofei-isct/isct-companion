@@ -1355,51 +1355,8 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
 }
 
 #[test]
-fn snapshot_wire_names_match_the_shell_contract() {
-    let snapshot = SyncSnapshot {
-        generation: 2,
-        resetting: false,
-        attention: Default::default(),
-        runs: vec![RunView {
-            run: "r".into(),
-            dataset: "lms.course".into(),
-            label: Label {
-                key: "sync.run.lms-course".into(),
-                args: serde_json::json!({"term": "current"}),
-            },
-            priority: Priority::Interactive,
-            done: 1,
-            total: Some(3),
-            current: None,
-            scope: Some("12345".into()),
-            retry: Some(RetryPlan {
-                scopes: vec![Scope::Course {
-                    lms_course_id: 12345,
-                }],
-            }),
-            held: Some(Held::HostPaused {
-                host: "lms.s.isct.ac.jp".into(),
-                until: now(),
-            }),
-            failure: Some(SyncFailure {
-                kind: "timeout".into(),
-                reason: Label {
-                    key: "syncStatus.failure.timedOut".into(),
-                    args: serde_json::json!({}),
-                },
-                keys_failed: 1,
-                retry_at: None,
-                detail: None,
-            }),
-        }],
-        sources: Vec::new(),
-        references: Vec::new(),
-    };
-    let wire = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(wire["runs"][0]["priority"], "interactive");
-    assert_eq!(wire["runs"][0]["held"]["kind"], "host-paused");
-    assert_eq!(wire["runs"][0]["failure"]["keysFailed"], 1);
-    // The shapes `apps/desktop/src/platform/sync.ts` sends.
+fn hints_read_the_shapes_the_desktop_sends() {
+    // `apps/desktop/src/platform/sync.ts`.
     let hint: Hint = serde_json::from_value(serde_json::json!({
         "kind": "open", "view": {"kind": "course", "lmsCourseId": 12345}
     }))
@@ -1434,9 +1391,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
             scope: Scope::Timetable
         }
     );
-    let event = crate::events::CoreEvent::SyncSnapshot(snapshot);
-    assert_eq!(event.name(), "sync-snapshot");
-    assert_eq!(event.payload(), wire);
 }
 
 /// The plan's own deadline includes what is not due yet: a fresh key at the
@@ -1706,15 +1660,15 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
 /// A duty that is due once, counting its runs.
 struct Once {
     work: BackgroundWork,
-    due: std::sync::Mutex<bool>,
+    due: std::sync::Mutex<Option<DateTime<Utc>>>,
     runs: std::sync::atomic::AtomicUsize,
 }
 
 impl Once {
-    fn new(work: BackgroundWork) -> Arc<Self> {
+    fn new(work: BackgroundWork, at: DateTime<Utc>) -> Arc<Self> {
         Arc::new(Self {
             work,
-            due: std::sync::Mutex::new(true),
+            due: std::sync::Mutex::new(Some(at)),
             runs: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -1731,11 +1685,11 @@ impl Duty for Once {
         self.work
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.due.lock().unwrap().then_some(DateTime::UNIX_EPOCH)
+        *self.due.lock().unwrap()
     }
     fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
         Box::pin(async move {
-            *self.due.lock().unwrap() = false;
+            *self.due.lock().unwrap() = None;
             self.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     }
@@ -1754,12 +1708,32 @@ async fn a_suspended_engine_runs_only_what_its_opportunity_allows() {
     engine.hint(Hint::Network {
         network: Network::Offline,
     });
-    let local = Once::new(BackgroundWork::Local);
-    let network = Once::new(BackgroundWork::Network);
+    let local = Once::new(BackgroundWork::Local, DateTime::UNIX_EPOCH);
+    let network = Once::new(BackgroundWork::Network, DateTime::UNIX_EPOCH);
     engine.register(local.clone());
     engine.register(network.clone());
+    let later = DateTime::from_timestamp(crate::clock::now().timestamp() + 3600, 0).unwrap();
+    engine.register(Once::new(BackgroundWork::Local, later));
+    let mut directives = engine.wake_directives();
     engine.start(&tokio::runtime::Handle::current()).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(DateTime::UNIX_EPOCH)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(engine.deadline_reached(revision));
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(later)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(!engine.deadline_reached(revision));
     assert_eq!((local.runs(), network.runs()), (0, 0));
 
     engine.begin_opportunity("local".into(), false);

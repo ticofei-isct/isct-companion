@@ -344,6 +344,18 @@ pub(super) fn next_assignment_boundary(
         .min()
 }
 
+/// Whether pinned work shows in a pinned group: Today's until it is
+/// submitted, the record's while its deadline is ahead or absent. The
+/// grouping in [`task_view`] follows the same two rules, and a pin is offered
+/// only where it shows.
+pub(crate) fn shows_when_pinned(
+    submitted: bool,
+    due: Option<DateTime<FixedOffset>>,
+    now: DateTime<FixedOffset>,
+) -> bool {
+    !submitted || due.is_none_or(|due| due > now)
+}
+
 pub(crate) fn task_view(
     workspace: &Value,
     now: DateTime<FixedOffset>,
@@ -406,12 +418,9 @@ pub(crate) fn task_view(
     let mut today_pinned = Vec::new();
     // A deadline of その他 is not course work: it lists apart, in `other`.
     let known_courses = known_courses(workspace);
-    for row in array(workspace, "assignments")
-        .iter()
-        .filter(|row| {
-            visible(row) && (!is_custom_assignment(row) || course_deadline(row, &known_courses))
-        })
-    {
+    for row in array(workspace, "assignments").iter().filter(|row| {
+        visible(row) && (!is_custom_assignment(row) || course_deadline(row, &known_courses))
+    }) {
         let Some(id) = text(row, "id") else { continue };
         let due = parsed.get(id).copied();
         let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);

@@ -10,6 +10,7 @@ import { notify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
+import { errorCode } from "../../platform/native-error";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
 import { useState } from "react";
@@ -17,7 +18,7 @@ import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
+import { weeklySlot, type FinderCourse } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
@@ -126,9 +127,7 @@ export function CoursePlanningPage({
   ) => {
     // With a course open on the right, an empty cell just closes it.
     if (panelCourseId) return setPanelCourseId(null);
-    const name = FINDER_DAYS[day - 1];
-    if (name)
-      pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
+    pickFinderTime(weeklySlot(day, from, to), append, `${day}:${from}-${to}`);
   };
   // Start from the quarter being planned ("curr" when it is the current one)
   // and your own department; remove the department pill to search everywhere.
@@ -146,26 +145,26 @@ export function CoursePlanningPage({
   const termCredits = workspaceView.termCredits;
   // Resolves false when the person keeps a clashing course off the timetable.
   const addFinderCourses = async (rows: FinderCourse[]) => {
-    // A replacement clears its clash; any other clash asks first.
-    const clashing = finder.rows.some(
-      (row) =>
-        rows.some((course) => course.id === row.course.id) &&
-        row.clash &&
-        !row.placed &&
-        !row.replaces.length,
-    );
-    if (
-      clashing &&
-      !(await confirmAction(t("courses.conflictAddConfirm"), t("common.add"), {
-        danger: false,
-      }))
-    )
-      return false;
-    await academicIntentOrThrow({
-      kind: "addCatalogCourses",
-      termId: courseTerm,
-      offerings: rows,
-    });
+    const add = (keepClashes: boolean) =>
+      academicIntentOrThrow({
+        kind: "addCatalogCourses",
+        termId: courseTerm,
+        offerings: rows,
+        keepClashes,
+      });
+    try {
+      await add(false);
+    } catch (error) {
+      // Core decides which clashes stay on the timetable and need a yes.
+      if (errorCode(error) !== "course-clash") throw error;
+      const agreed = await confirmAction(
+        t("courses.conflictAddConfirm"),
+        t("common.add"),
+        { danger: false },
+      );
+      if (!agreed) return false;
+      await add(true);
+    }
     return true;
   };
   const removePlan = async (course: Course) => {
@@ -230,7 +229,7 @@ export function CoursePlanningPage({
           day,
           slot:
             meeting && day
-              ? `${quarter} ${FINDER_DAYS[day - 1]}${Math.min(...meeting.periods)}-${Math.max(...meeting.periods)}`
+              ? `${quarter} ${weeklySlot(day, Math.min(...meeting.periods), Math.max(...meeting.periods))}`
               : `${quarter} ${t("timetable.intensiveUnscheduled")}`,
         };
       })
@@ -283,10 +282,15 @@ export function CoursePlanningPage({
               key={shownOffering.course.id}
               course={shownOffering.course}
               placed={finder.placedOfferingIds.has(shownOffering.course.id)}
-              replaces={shownOffering.replaces.map(
-                (id) =>
-                  data.courses.find((course) => course.id === id)?.title ?? "",
-              )}
+              replaces={
+                shownOffering.addition.kind === "replaces"
+                  ? shownOffering.addition.courseIds.map(
+                      (id) =>
+                        data.courses.find((course) => course.id === id)
+                          ?.title ?? "",
+                    )
+                  : []
+              }
               readOnly={readOnly}
               close={() => setOfferingPanel(null)}
               add={() => {

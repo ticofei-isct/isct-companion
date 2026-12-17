@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.Preference
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.isctcompanion.LocalModel
 import app.isctcompanion.features.settings.WelcomeSheet
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,7 +64,24 @@ class AppNotices {
     fun setFlow(id: UUID, open: Boolean) { if (open) flows += id else flows -= id }
 
     fun show(text: String) { feedback = Feedback(text) }
+
+    /** Runs what the person asked for; a failure shows its reason as a
+     * snackbar. Whether it succeeded. */
+    suspend fun attempt(work: suspend () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        show(AppModel.describe(error))
+        false
+    }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }
+
+    /** A dialog with nothing to decide. */
+    fun inform(title: String, body: String, closeLabel: String) {
+        requests += Message(UUID.randomUUID().toString(), title, body, primary = Action(closeLabel) {})
+    }
 
     fun confirm(title: String, action: String, body: String? = null, destructive: Boolean = false,
                 cancelLabel: String = t("common.cancel"), run: () -> Unit) {
@@ -90,7 +109,7 @@ fun NoticeFlow(open: Boolean = true) {
  * Focus comes from the activity window, including when a native page,
  * permission prompt, sheet or file picker takes it away. */
 @Composable
-fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -> Unit) {
+fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, openSync: () -> Unit, connect: () -> Unit) {
     val model = LocalModel.current
     val notices = model.notices
     val scope = rememberCoroutineScope()
@@ -98,8 +117,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
     val interactive = resumed && LocalWindowInfo.current.isWindowFocused
     var welcome by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<AppNotices.Message?>(null) }
-    val offered = remember { mutableSetOf<String>() }
-    val release = model.updater.offer.takeIf { model.preferences?.appUpdateChecks ?: true }
+    val release = model.updater.offer
     val undo = model.undo
     val request = notices.nextRequest
     val busy = userFlow || notices.inFlow
@@ -115,8 +133,8 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             welcome = true
             return@LaunchedEffect
         }
-        if (release != null && offered.add("update:${release.version}")) {
-            val close = { model.updater.answered(release.version) }
+        if (release != null) {
+            val close = { model.setUpdateAside(release.version) }
             message = AppNotices.Message(
                 id = "update:${release.version}",
                 title = t("appUpdate.prompt.available", "version" to release.version),
@@ -125,7 +143,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
                 secondary = listOf(
                     AppNotices.Action(t("common.later"), close),
                     AppNotices.Action(t("appUpdate.prompt.skip")) {
-                        close()
+                        model.updater.answered(release.version)
                         scope.launch { model.setPreference(Preference.SkippedAppVersion(release.version)) }
                     },
                 ),
@@ -164,7 +182,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
         }
     }
 
-    if (welcome) WelcomeSheet(onClosed = { welcome = false }, connect = connect)
+    if (welcome) WelcomeSheet(onClosed = { welcome = false }, openSync = openSync, connect = connect)
     message?.let { shown ->
         fun close(action: () -> Unit) {
             if (message?.id != shown.id) return

@@ -1,5 +1,7 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.shared.screenNow
+import app.isctcompanion.shared.waitUntil
 import app.isctcompanion.BackgroundWake
 import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
@@ -174,9 +176,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             runCatching { session.wakeDirective() }.onSuccess(::applyDirective)
             if (foreground && !openedInFront) runCatching { session.resume() }
             if (!foreground && openedInFront) runCatching { session.suspend() }
-            // The launch's first foreground came before the session opened, so
-            // its update check never ran.
-            if (foreground) scope.launch { updater.check(session, launch = true) }
+            session.startAppUpdates()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -212,6 +212,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
         )
         session.attachWidgets(WidgetStorage(context))
+        session.attachOwnerCheck(OwnerCheck(context))
         val model = java.lang.ref.WeakReference(this)
         session.attachReminderPort(NotificationScheduler(context) { needed ->
             model.get()?.notificationsBlocked = needed
@@ -243,11 +244,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             hint(Hint.Foreground)
             armDeadline()
             scheduleRefresh(force = true)
-            scope.launch { checkForUpdate() }
         } else {
+            boundaryJob?.cancel()
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
+            browser.background()
             runCatching { session.suspend() }
             scope.launch { BackgroundWake.schedule(context, directive) }
         }
@@ -336,10 +338,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         deadlineJob = null
         val session = session ?: return
         val directive = directive ?: return
-        val at = Format.date(directive.at) ?: return
+        val at = directive.at ?: return
         deadlineJob = scope.launch {
-            val wait = at.toEpochMilli() - Instant.now().toEpochMilli()
-            if (wait > 0) delay(wait)
+            while (true) {
+                val wait = wakeDelayMs(at)
+                if (wait == 0L) break
+                delay(wait)
+            }
             runCatching { session.deadlineReached(directive.revision) }
         }
     }
@@ -412,6 +417,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                         .onSuccess(::applyDirective)
                     "exam-account" -> runCatching { decodeExamAccount(update.event.payload) }
                         .onSuccess { examAccount = it }
+                    "app-update" -> runCatching { decodeAppUpdate(update.event.payload) }
+                        .onSuccess(updater::apply)
                     "ocr-progress" -> runCatching {
                         val progress = JSONObject(update.event.payload)
                         if (progress.getLong("operationId").toULong() == ocrOperation) {
@@ -429,6 +436,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     runCatching { session?.refreshWidgets() }
                     scheduleRefresh(force = true)
                     session?.let { runCatching { it.wakeDirective() }.onSuccess(::applyDirective) }
+                    session?.let { runCatching { it.appUpdate() }.onSuccess(updater::apply) }
                     web.refreshPages()
                     refreshAccounts()
                     readSync()
@@ -455,7 +463,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun refresh() { scheduleRefresh(force = true)?.join() }
 
     private suspend fun readDashboard(session: Session, generation: Long) {
-        val instant = Instant.now()
+        val instant = screenNow()
         val now = instant.toString()
         val queries = listOf(
             WorkspaceQuery.Preferences, WorkspaceQuery.Today(now),
@@ -470,7 +478,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
         val snapshot = if (overview == null) result else result.copy(reads = (result.reads + overview.reads).distinct())
         val boundary = result.values.filterIsInstance<WorkspaceQueryResult.Today>().firstOrNull()?.v1?.nextBoundary
-        if (Format.date(boundary)?.let { !it.isAfter(Instant.now()) } == true) return
+        if (Format.date(boundary)?.let { !it.isAfter(screenNow()) } == true) return
         if (!dashboardReads.accept(snapshot, generation, session)) return
         // Publish every view and its revision before the next suspension. A
         // view whose digest Core reports unchanged is not set again.
@@ -494,13 +502,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         scheduleBoundary()
     }
 
-    /** Re-query when Core says the phase or hero changes next. */
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val at = Format.date(today?.nextBoundary) ?: return
-        val delayMs = maxOf(1L, at.toEpochMilli() - System.currentTimeMillis())
         boundaryJob = scope.launch {
-            delay(delayMs)
+            waitUntil(at)
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }
@@ -571,31 +578,31 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     /** A course's page as of now: exams already over are left out. */
     suspend fun courseDetail(id: String): CourseDetail? =
-        (answer(WorkspaceQuery.CourseDetail(id, Format.timestamp(Instant.now())), "courseDetail/$id") as? WorkspaceQueryResult.CourseDetail)?.v1
+        (answer(WorkspaceQuery.CourseDetail(id, Format.timestamp(screenNow())), "courseDetail/$id") as? WorkspaceQueryResult.CourseDetail)?.v1
 
     /** A course's LMS content lesson by lesson. */
     suspend fun courseContent(id: String): CourseContent? =
-        (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(Instant.now())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
+        (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(screenNow())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
 
     /** The class-days editor's preview: the course's class days as `draft`
      * would leave them, numbered, without writing (Core's `ClassDays`). With
      * `edit`, Core makes that change first and the view carries the next draft. */
     suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
-        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(screenNow()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
         (answer(WorkspaceQuery.AssignmentDetail(id), "assignmentDetail/$id") as? WorkspaceQueryResult.AssignmentDetail)?.v1
 
     suspend fun deadlineDisplay(at: String): TaskDeadlineView? =
-        (query(WorkspaceQuery.DeadlineDisplay(at, Instant.now().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
+        (query(WorkspaceQuery.DeadlineDisplay(at, screenNow().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
 
     suspend fun board(term: String): AssignmentBoard? =
-        (answer(WorkspaceQuery.AssignmentBoard(Instant.now().toString(), term), "board/$term") as? WorkspaceQueryResult.AssignmentBoard)?.v1
+        (answer(WorkspaceQuery.AssignmentBoard(screenNow().toString(), term), "board/$term") as? WorkspaceQueryResult.AssignmentBoard)?.v1
 
     /** The quarter's courses as Core lists them for the course list. */
     suspend fun lectureList(term: String): LectureList? =
-        (answer(WorkspaceQuery.LectureList(term, Format.timestamp(Instant.now())), "lectureList/$term") as? WorkspaceQueryResult.LectureList)?.v1
+        (answer(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow())), "lectureList/$term") as? WorkspaceQueryResult.LectureList)?.v1
 
     suspend fun examShare(action: ExamAction): ExamAnswer {
         val session = session ?: throw SdkException.Closed()
@@ -618,7 +625,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** A quarter as an iCalendar file, written by Core as the desktop's export. */
     suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
         val session = session ?: throw SdkException.Unavailable("quarter calendar")
-        val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(Instant.now()))
+        val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
         val value = (session.scheduleQuery(listOf(query)).value() as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull()
         return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw SdkException.Unavailable("quarter calendar")
     }
@@ -632,10 +639,15 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Material)?.material
     }
 
-    /** Asks Core for a newer release when a check is due (or now, `manual`). */
-    suspend fun checkForUpdate(manual: Boolean = false) {
+    suspend fun checkForUpdate() {
         val session = session ?: return
-        updater.check(session, manual)
+        updater.check(session)
+    }
+
+    /** "Later": Core stops offering [version] until the next launch. */
+    fun setUpdateAside(version: String) {
+        updater.answered(version)
+        session?.let { runCatching { it.setAppUpdateAside(version) } }
     }
 
     /** The syllabus departments, as the desktop's course finder lists them. */
@@ -674,7 +686,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val session = session ?: return null
         val held = answers[key]
         if (held != null &&
-            held.validUntil?.isAfter(Instant.now()) != false &&
+            held.validUntil?.isAfter(screenNow()) != false &&
             runCatching { session.readVersion(held.reads) }.getOrNull()
                 ?.let { it <= held.seq } == true
         ) {
@@ -708,21 +720,27 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     // Intents
 
     // Every status change offers Undo, which commits the opposite change.
-    suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
-            undo = UndoAction(
-                t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
-            )
+    // The model runs it, not the row that asked: a pin or hide moves the row
+    // out of its list, which would cancel the row's scope before Undo is set.
+    fun setHidden(item: DeadlineItem, hidden: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
+                undo = UndoAction(
+                    t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
+                )
+            }
         }
     }
 
-    suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
-            undo = UndoAction(
-                t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
-            )
+    fun setPinned(item: DeadlineItem, pinned: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
+                undo = UndoAction(
+                    t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
+                )
+            }
         }
     }
 
@@ -925,24 +943,28 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     companion object {
-        fun sessionText(session: SchoolProfileSession): String =
-            signInText(session.presentation, session.retryAt)
+        fun sessionText(session: SchoolProfileSession): String = signInText(session.presentation)
 
-        fun signInText(presentation: SignInPresentation, retryAt: String? = null): String {
-            val time = Format.date(retryAt)?.let { Format.time(it) }
-            val state = if (time != null) t(presentation.stateKey, "time" to time) else t(presentation.stateKey)
-            return listOfNotNull(state, presentation.reasonKey?.let { t(it) }).joinToString(" · ")
-        }
+        fun signInText(presentation: SignInPresentation): String =
+            listOfNotNull(stateText(presentation), reasonText(presentation)).joinToString(" · ")
+
+        fun stateText(presentation: SignInPresentation): String =
+            Format.waits(presentation.stateKey, presentation.time)
+
+        fun reasonText(presentation: SignInPresentation): String? =
+            presentation.reasonKey?.let { Format.waits(it, presentation.time) }
+
+        /** Retry while nobody may sign in: greyed out, saying when it works. */
+        fun retryWaitText(presentation: SignInPresentation): String? =
+            if (presentation.retryWaits) Format.waits("schoolSession.retryWhen", presentation.time) else null
 
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
             val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
-            val line = if (Format.date(maintenance.until) != null) {
-                t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
-            } else {
-                t("syncStatus.sourceIsUnderMaintenance", "source" to source)
-            }
+            val line = Format.clock(maintenance.until)
+                ?.let { t("schoolSession.maintenance.until", "site" to source, "time" to it) }
+                ?: t("syncStatus.sourceIsUnderMaintenance", "source" to source)
             return listOfNotNull(line, maintenance.notice?.ifBlank { null }).joinToString("\n")
         }
 

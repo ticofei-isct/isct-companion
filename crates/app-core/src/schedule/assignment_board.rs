@@ -1,6 +1,6 @@
 //! Assignment timelines resolved to rows for native lists and widgets.
-use super::tasks::{task_view, AssignmentGroups, HandInAvailability};
 use super::reminders::reminder_term;
+use super::tasks::{task_view, AssignmentGroups, HandInAvailability};
 use super::today::{deadline_item_with_course, jst, DeadlineItem};
 use super::{array, display_color, text, visible, ScheduleError};
 use chrono::{DateTime, FixedOffset};
@@ -144,8 +144,16 @@ pub(super) fn open_assignment_groups(
     };
     by_due(&mut groups.due_today_ids, other.due_today_ids, false);
     by_due(&mut groups.due_tomorrow_ids, other.due_tomorrow_ids, false);
-    by_due(&mut groups.due_this_week_ids, other.due_this_week_ids, false);
-    by_due(&mut groups.due_next_week_ids, other.due_next_week_ids, false);
+    by_due(
+        &mut groups.due_this_week_ids,
+        other.due_this_week_ids,
+        false,
+    );
+    by_due(
+        &mut groups.due_next_week_ids,
+        other.due_next_week_ids,
+        false,
+    );
     by_due(&mut groups.later_ids, other.later_ids, false);
     by_due(&mut groups.past_recent_ids, other.past_recent_ids, true);
     groups.undated_ids.extend(other.undated_ids);

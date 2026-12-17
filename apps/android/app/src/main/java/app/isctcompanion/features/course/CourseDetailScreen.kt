@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -45,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import app.isctcompanion.core.CourseSearch
 import kotlinx.coroutines.delay
@@ -190,6 +192,7 @@ fun CourseDetailScreen(courseId: String) {
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 Links(detail, title, courseId)
+                RoomPlaces(detail)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
@@ -254,6 +257,7 @@ private fun Lessons(
 
 @Composable
 private fun SearchField(query: String, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         query, change,
         singleLine = true,
@@ -265,6 +269,8 @@ private fun SearchField(query: String, change: (String) -> Unit) {
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Compose gives Search no default action.
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -488,7 +494,7 @@ private fun subtitle(detail: CourseDetail?): String {
             ?.let { Format.periods(byteArrayOf(it.first(), it.last())) }
         val day = meeting.days.firstOrNull()?.toInt() ?: 0
         parts.add("${Format.weekday(day)} ${periods ?: "${meeting.startTime}–${meeting.endTime}"}")
-        meeting.room.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        meeting.roomLabel.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
     }
     return parts.joinToString(" · ")
 }
@@ -500,19 +506,18 @@ private fun examLine(exam: ExamView): String {
     val start = exam.startTime
     val end = exam.endTime
     if (periods != null) time += " $periods" else if (start != null && end != null) time += " $start–$end"
-    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.room.ifEmpty { null })).joinToString(" · ")
+    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
 }
 
 /** The course's links as one wrapping flow of chips, never a row to swipe:
- * シラバス, LMS, each distinct room string on the campus map in meeting order
- * (a room chip shows only once Core can place its string), adding a deadline,
+ * シラバス, LMS, each room on the campus map (a room chip shows only once Core can
+ * place it), adding a deadline,
  * then the course's past exams. iOS keeps the same order. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     val navigator = LocalNavigator.current
     var adding by remember { mutableStateOf(false) }
-    val rooms = detail?.meetings.orEmpty().map { it.room }.filter { it.isNotEmpty() }.distinct()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Theme.space4),
         verticalArrangement = Arrangement.spacedBy(Theme.space4),
@@ -523,8 +528,8 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
         detail?.lmsUrl?.let { url ->
             LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
         }
-        for (room in rooms) {
-            RoomMapButton(room, Modifier.clip(CircleShape)) { LinkChip(room, Icons.Rounded.Map) }
+        for (room in detail?.rooms.orEmpty()) {
+            RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
         }
         if (detail != null) {
             LinkChip(t("assignments.addDeadline"), Icons.Rounded.Add) { adding = true }

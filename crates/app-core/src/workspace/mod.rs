@@ -17,12 +17,14 @@ pub(crate) use catalog::{
     catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
 };
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
+pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans, OnClash};
 use courses::*;
 use custom_deadlines::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind};
+use crate::schedule::{
+    not_deleted, ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind,
+};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -126,6 +128,11 @@ pub enum WorkspaceIntent {
         term_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
         offerings: Vec<Value>,
+        /// The person agreed to a clash that stays on the timetable. Without
+        /// it such an add is refused as `course-clash` and writes nothing.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+        keep_clashes: bool,
     },
     UndoCatalogCourses {
         term_id: String,
@@ -623,8 +630,7 @@ fn copy_events(
     }
     let events: Vec<Value> = rows(current, "events")?
         .filter(|row| {
-            row.get("deletedAt").is_none()
-                && object_string(row, "termId").as_deref() == Some(from_term_id)
+            not_deleted(row) && object_string(row, "termId").as_deref() == Some(from_term_id)
         })
         .cloned()
         .collect();
@@ -721,8 +727,18 @@ fn apply_intent(
             course_id,
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
-        WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
-            undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
+        WorkspaceIntent::AddCatalogCourses {
+            term_id,
+            offerings,
+            keep_clashes,
+        } => {
+            undo.catalog = Some(add_catalog_courses(
+                write,
+                current,
+                &term_id,
+                offerings,
+                keep_clashes,
+            )?);
             Ok(())
         }
         WorkspaceIntent::UndoCatalogCourses {
@@ -1029,10 +1045,7 @@ fn save_recent_seen(
 /// `save_exam_override` writes back.
 fn session_record(current: &Value, key: &str) -> Result<Option<Value>, DataError> {
     Ok(rows(current, "scheduleOverrides")?
-        .find(|row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("targetKey").and_then(Value::as_str) == Some(key)
-        })
+        .find(|row| not_deleted(row) && row.get("targetKey").and_then(Value::as_str) == Some(key))
         .and_then(Value::as_object)
         .map(|row| {
             let mut draft = row.clone();
@@ -1050,10 +1063,8 @@ fn save_exam_override(
     key: &str,
     row: Option<Value>,
 ) -> Result<(), DataError> {
-    let existing = rows(current, "scheduleOverrides")?.find(|row| {
-        row.get("deletedAt").is_none_or(Value::is_null)
-            && row.get("targetKey").and_then(Value::as_str) == Some(key)
-    });
+    let existing = rows(current, "scheduleOverrides")?
+        .find(|row| not_deleted(row) && row.get("targetKey").and_then(Value::as_str) == Some(key));
     // A correction the exam adopted from its renamed row moves to the
     // exam's own key.
     if existing.is_none() {
@@ -1116,10 +1127,11 @@ fn edited_row<'a>(
 }
 
 fn visible_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Option<&'a Value> {
-    workspace.get(field)?.as_array()?.iter().find(|row| {
-        row.get("id").and_then(Value::as_str) == Some(id)
-            && row.get("deletedAt").is_none_or(Value::is_null)
-    })
+    workspace
+        .get(field)?
+        .as_array()?
+        .iter()
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(id) && not_deleted(row))
 }
 
 fn revision(value: &Value) -> Option<u64> {

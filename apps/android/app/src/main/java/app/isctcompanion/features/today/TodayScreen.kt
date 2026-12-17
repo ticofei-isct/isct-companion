@@ -1,6 +1,6 @@
 package app.isctcompanion.features.today
 
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.InlineDisclosure
 import app.isctcompanion.design.SkeletonRows
@@ -15,7 +15,6 @@ import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
 import kotlin.math.abs
 import app.isctcompanion.features.assignments.todayAssignments
-import app.isctcompanion.features.timetable.firstRoom
 import app.isctcompanion.design.t
 import app.isctcompanion.core.OccurrenceKind
 import app.isctcompanion.core.SchoolAuthProfile
@@ -131,7 +130,7 @@ fun TodayScreen() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
-    val now = rememberNow(30)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
     TabPage(
         t("common.today"),
@@ -437,7 +436,7 @@ private fun StackCard(item: TodayClass, now: Instant, leads: Boolean, enabled: B
                     style = MaterialTheme.typography.displaySmall.tabular(), color = Theme.colors.ink, maxLines = 1,
                 )
                 Text(
-                    item.occurrence.room, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    item.occurrence.roomLabel, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                     color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = Theme.space2),
                 )
@@ -489,7 +488,7 @@ private fun HeroLine(text: String, tint: Color, trailing: @Composable () -> Unit
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = tint,
-            modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         trailing()
     }
@@ -514,8 +513,6 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
             .nowTint(tint, Theme.colors, RoundedCornerShape(Theme.radiusPanel)),
         onClick = id?.let { { navigator.openCourse(it, HERO_ZOOM) } },
     ) {
-        // The first room only, so the line never wraps; every room is on the
-        // course page.
         HeroLine(
             listOfNotNull(
                 when {
@@ -523,7 +520,7 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
                     item.occurrence.quiz == true -> t("today.quizInProgress")
                     else -> t("today.examInProgress")
                 },
-                Format.periods(item.periods), firstRoom(item.occurrence.room),
+                Format.periods(item.periods), item.occurrence.roomLabel,
             ).filter { it.isNotEmpty() }.joinToString(" · "),
             tint,
         ) {
@@ -671,7 +668,7 @@ private fun ExamCard(exams: List<ExamView>) {
  * quiz says 小テスト first. */
 private fun examDetail(exam: ExamView): String {
     val time = Format.periods(exam.periods) ?: exam.startTime?.let { start -> listOfNotNull(start, exam.endTime).joinToString("–") }
-    return listOfNotNull(if (exam.kind == "quiz") t("common.quiz") else null, Format.dayTitle(exam.date), time, exam.room).filter { it.isNotEmpty() }.joinToString(" · ")
+    return listOfNotNull(if (exam.kind == "quiz") t("common.quiz") else null, Format.dayTitle(exam.date), time, exam.roomLabel).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /**

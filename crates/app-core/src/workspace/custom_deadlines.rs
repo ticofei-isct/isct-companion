@@ -17,14 +17,17 @@ pub(super) struct CustomDeadlineDraft {
 }
 
 fn trimmed(value: Option<String>) -> Option<String> {
-    value.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
+    value
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 /// A web page's address as typed: `lms.s.isct.ac.jp/…` or `www.…` without a
 /// scheme opens over https, as a browser's address bar would. Only http and
 /// https pages with a dotted host are kept.
 fn web_address(typed: &str) -> Result<String, DataError> {
-    let invalid = || DataError::InvalidInput("Enter a web address, such as lms.s.isct.ac.jp.".into());
+    let invalid =
+        || DataError::InvalidInput("Enter a web address, such as lms.s.isct.ac.jp.".into());
     let full = if typed.contains("://") {
         typed.to_owned()
     } else {
@@ -61,8 +64,13 @@ pub(super) fn save_custom_deadline(
     let course_title = course_code
         .as_ref()
         .map(|code| trimmed(draft.course_title).unwrap_or_else(|| code.clone()));
-    let url = trimmed(draft.url).map(|url| web_address(&url)).transpose()?;
-    let existing = existing_id.as_deref().map(|id| custom_row(current, id)).transpose()?;
+    let url = trimmed(draft.url)
+        .map(|url| web_address(&url))
+        .transpose()?;
+    let existing = existing_id
+        .as_deref()
+        .map(|id| custom_row(current, id))
+        .transpose()?;
     let key = existing_id.unwrap_or_else(|| format!("custom:{}", Uuid::now_v7()));
     let custom = json!({
         "title": title,
@@ -87,13 +95,21 @@ pub(super) fn set_custom_deadline_done(
     if done && is_other_deadline(current, row) {
         return delete_custom_deadline(write, current, assignment_id);
     }
-    put_mark(write, assignment_id, Some(row), custom_payload(row), |mark| {
-        mark["completedAt"] = if done {
-            Value::String(crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        } else {
-            Value::Null
-        };
-    })
+    put_mark(
+        write,
+        assignment_id,
+        Some(row),
+        custom_payload(row),
+        |mark| {
+            mark["completedAt"] = if done {
+                Value::String(
+                    crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                )
+            } else {
+                Value::Null
+            };
+        },
+    )
 }
 
 /// Deletes a deadline the person added: every device's mark for it.
@@ -118,7 +134,10 @@ pub(super) fn delete_custom_deadline(
 /// reads, so a mark written for it (hide, pin, complete) keeps it. One that
 /// names a catalog course keeps the code, not the course it reads as.
 pub(crate) fn custom_payload(row: &Value) -> Value {
-    let code = row.get("courseCode").and_then(Value::as_str).filter(|code| !code.is_empty());
+    let code = row
+        .get("courseCode")
+        .and_then(Value::as_str)
+        .filter(|code| !code.is_empty());
     json!({
         "title": row.get("title"),
         "dueAt": row.get("dueAt"),

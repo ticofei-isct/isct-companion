@@ -51,6 +51,7 @@ pub struct FinderSchedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub periods: Option<(u8, u8)>,
+    /// As shown (`crate::rooms`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub room: Option<String>,
@@ -69,10 +70,10 @@ pub struct FinderRowView {
     pub matched: Vec<String>,
     /// Its code is on the term's timetable.
     pub placed: bool,
-    /// One of its weekly slots overlaps the timetable.
-    pub clash: bool,
-    /// The placed plan courses adding it would replace.
-    pub replaces: Vec<String>,
+    pub addition: Addition,
+    /// A weekly event of the person's own overlaps it. Only a mark: it
+    /// changes neither `addition` nor what the add asks.
+    pub event_clash: bool,
     pub credits: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -80,6 +81,23 @@ pub struct FinderRowView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
+}
+/// What adding a course does to the timetable.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Addition {
+    /// Its weekly slots are free.
+    Free,
+    /// Every course it clashes with is a plan draft, so adding it takes
+    /// their place.
+    Replaces { course_ids: Vec<String> },
+    /// It clashes with a course that stays, so they stand side by side.
+    KeepsClash,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]

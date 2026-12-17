@@ -46,9 +46,6 @@ pub enum OperationResult {
     SchoolSession {
         snapshot: SchoolSessionSnapshot,
     },
-    SchoolWeb {
-        result: SchoolWebResult,
-    },
     SchoolWebPage {
         page: SchoolWebPage,
     },
@@ -61,6 +58,12 @@ pub enum OperationResult {
     Cloud {
         state: SyncState,
     },
+    CredentialBackup {
+        state: CredentialBackupState,
+    },
+    RestorePreview {
+        preview: RestorePreview,
+    },
     File {
         file: LocalFile,
     },
@@ -71,14 +74,6 @@ pub enum OperationResult {
         id: String,
         url: String,
         receipt: std::sync::Arc<crate::hand_in::UploadReceipt>,
-    },
-    /// `checked`: whether a check was due and ran; `release`: a newer build
-    /// for this platform, if it ran and found one; `prompt`: whether Core
-    /// offers it in the update prompt (`app_updates::prompts`).
-    AppUpdate {
-        checked: bool,
-        release: Option<crate::services::AppRelease>,
-        prompt: bool,
     },
     Material {
         material: Material,

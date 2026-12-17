@@ -185,6 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "catalog.rs",
         "course_query/contracts.rs",
         "school_auth/mod.rs",
+        "saved_secrets.rs",
         "school_service.rs",
         "school_session/mod.rs",
         "school_browser/mod.rs",
@@ -192,7 +193,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "school_browser/otp_types.rs",
         "lifecycle.rs",
         "cloud_sync/mod.rs",
+        "cloud_credentials.rs",
+        "data/restore_preview.rs",
         "plan/mod.rs",
+        "app_updates/model.rs",
         "course_materials.rs",
         "file_preview/mod.rs",
         "storage.rs",
@@ -217,7 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if matches!(
                     (name, child.as_str()),
                     ("schedule/occurrence/mod.rs", "planning")
-                        | ("course_query/mod.rs", "catalog" | "personal" | "conditions")
+                        | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
                         | ("school_auth/mod.rs", "matrix")
                         | ("school_session/mod.rs", "presentation" | "snapshot")
                 ) {
@@ -290,7 +294,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         a.path().is_ident("derive")
                             && a.to_token_stream().to_string().contains("Default")
                     });
-                    if name == "course_query/contracts.rs" && item.ident != "Suggestion" {
+                    if name == "course_query/contracts.rs"
+                        && item.ident != "Suggestion"
+                        && item.ident != "Addition"
+                    {
                         continue;
                     }
                     if name.starts_with("../../adpt-isct/") {

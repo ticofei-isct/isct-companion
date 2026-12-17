@@ -1,6 +1,7 @@
 //! The course finder's product grammar, shared by all shells.
 //! Its pills and syllabus fan-out rules are application-specific; regex and
 //! Unicode normalization handle the parsing primitives.
+mod clash;
 mod contracts;
 mod matching;
 
@@ -10,16 +11,17 @@ pub use contracts::*;
 pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
-pub(crate) use personal::{replaceable_drafts, replaced_drafts};
 pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
-pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
-    personal::clashes, personal::total_credits, personal::BusySlot, personal::FinderPersonal,
+    clash::planned_terms, clash::Timetable, clash::WeeklySlot, personal::total_credits,
+    personal::FinderPersonal,
 };
+pub(crate) use {matching::suggest, matching::IndexedCourse};
 
 use conditions::normalized;
 
 use crate::locale::ContentLanguage;
+use crate::rooms::Rooms;
 use crate::workspace_changes::WorkspaceChange;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -42,7 +44,7 @@ pub struct FinderContext {
     #[serde(default)]
     pub departments: Vec<FinderDepartment>,
     #[serde(default)]
-    pub busy: Vec<BusySlot>,
+    pub busy: Vec<WeeklySlot>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -200,7 +202,7 @@ pub(crate) struct FinderCache {
     catalog: Mutex<Option<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
-type CatalogEntry = ((u16, u64, u64, ContentLanguage), Arc<FinderCatalog>);
+type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
 impl FinderCache {
     pub(crate) fn page(
@@ -234,8 +236,7 @@ impl FinderCache {
         let version = store.catalog_version();
         let key = (
             year,
-            version,
-            store.subject_version(),
+            [version, store.subject_version(), store.room_table_version()],
             ContentLanguage::of(workspace),
         );
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
@@ -248,7 +249,11 @@ impl FinderCache {
                 FinderError::InvalidInput(message)
             }
         })?;
-        let catalog = Arc::new(FinderCatalog::new(offerings, store.subject_index()?, key.3));
+        let catalog = Arc::new(FinderCatalog::new(
+            offerings,
+            store.subject_index()?,
+            &Rooms::new(store.room_table()?, key.2),
+        ));
         *entry = Some((key, catalog.clone()));
         Ok((version, catalog))
     }
@@ -305,8 +310,12 @@ impl FinderCache {
         let own = owned
             .into_iter()
             .filter(|course| {
-                conditions::lower(&format!("{} {}", text(course, "code"), text(course, "title")))
-                    .contains(&needle)
+                conditions::lower(&format!(
+                    "{} {}",
+                    text(course, "code"),
+                    text(course, "title")
+                ))
+                .contains(&needle)
             })
             .take(DEADLINE_COURSES)
             .map(|course| DeadlineCourseOption {
@@ -400,7 +409,11 @@ pub(crate) fn finder_page(
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
     validate(&request)?;
-    let catalog = FinderCatalog::new(offerings, subjects, ContentLanguage::of(workspace));
+    let catalog = FinderCatalog::new(
+        offerings,
+        subjects,
+        &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
+    );
     let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
     page(&catalog, &personal, request, (0, ""))
 }
@@ -578,11 +591,12 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderCourse::decl(cfg),
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
+        Addition::decl(cfg),
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
         FinderDepartment::decl(cfg),
-        BusySlot::decl(cfg),
+        WeeklySlot::decl(cfg),
         Condition::decl(cfg),
         Factor::decl(cfg),
         conditions::Factors::decl(cfg),

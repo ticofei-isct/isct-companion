@@ -61,6 +61,7 @@ impl From<DataError> for AgentError {
     fn from(error: DataError) -> Self {
         match error {
             DataError::ExamUnavailable => Self::Unavailable(error.to_string()),
+            DataError::CourseClash => Self::InvalidInput(error.to_string()),
             DataError::InvalidInput(message) => Self::InvalidInput(message),
             DataError::Conflict(message) => Self::Conflict(message),
             DataError::Compatibility(message) => Self::Compatibility(message),
@@ -199,7 +200,7 @@ fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|row| row.get("deletedAt").is_none() && row.get("missingSince").is_none())
+        .filter(|row| crate::schedule::visible(row))
         .cloned()
         .collect()
 }

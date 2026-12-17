@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,13 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** Which school page is on screen. Two entries share the resident views: the
- * ウェブ tab (site switcher) and pushes from a course or assignment. Opening a
- * page asks Core (`openSchool`), which seeds the account's sign-in, then
- * ensures and navigates the view; the visibility fact goes back to Core
- * (`schoolBrowsing`), which publishes that site's page. What the screen says
- * about the page (address, popups, Back and Forward, a failed load) is Core's
- * `SchoolWebPage`, never read from the views. */
+/** School screens share Core’s resident views and report their own surface IDs. */
 class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScope, context: Context, feedback: (String) -> Unit) {
     /** The site the ウェブ tab opens on at launch, kept on this device (設定 › ウェブ). */
     private val preferences = context.getSharedPreferences("web", Context.MODE_PRIVATE)
@@ -43,15 +36,10 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     /** The note each site shows, until its job hides it again. */
     val notices = mutableStateMapOf<SchoolSite, Notice>()
     private val noticeJobs = mutableMapOf<SchoolSite, Job>()
-    var loading by mutableStateOf<SchoolSite?>(null)
-        private set
+    var tabSurface = "web-tab-${java.util.UUID.randomUUID()}"
     var error by mutableStateOf<String?>(null)
         private set
-    /** Bumped when Core opened a page, so containers re-attach its view. */
-    var attachRevision by mutableIntStateOf(0)
-        private set
     var session: Session? = null
-    private val opened = mutableSetOf<SchoolSite>()
 
     private val downloads = SchoolDownloads(context, feedback)
 
@@ -130,7 +118,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     /** The ウェブ tab shows `site`, restoring its last page. */
     fun showTab(site: SchoolSite) {
         tabSite = site
-        open(site, target = null, restore = true)
+        open(site, tabSurface, SchoolWebEntry.Resume)
     }
 
     /** 設定 › ウェブ › 最初のサイト; takes effect at the next launch. */
@@ -143,15 +131,14 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
      * the tab again does. */
     fun goHome(site: SchoolSite) {
         tabSite = site
-        open(site, target = runCatching { schoolStartUrl(site) }.getOrNull())
+        open(site, tabSurface, SchoolWebEntry.Go(schoolStartUrl(site)))
     }
 
     /** Picks a site in the switcher: Core shows a page of it, the start page
-     * of the one marked (`SchoolWebEntry::Pick`). Core's opening makes the
-     * site the one on screen; telling it before would change what is marked. */
+     * of the one marked (`SchoolWebEntry::Pick`). */
     fun choose(site: SchoolSite) {
         tabSite = site
-        load(site) { it.pickSchool(site) }
+        open(site, tabSurface, SchoolWebEntry.Pick)
     }
 
     /** The site the switcher marks: the one whose page Core says the ウェブ
@@ -170,25 +157,26 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
             ?: pages[tabSite]?.url?.let { Uri.parse(it).host }
             ?: name(tabSite)
 
-    /** Opens `site` in its resident view. A site already open, or opening,
-     * keeps its page unless a target is given. */
-    fun open(site: SchoolSite, target: String?, restore: Boolean = false) {
-        if (restore && target == null && (loading == site || site in opened && browser.webView(site) != null)) return
-        load(site) { it.openSchool(site, target) }
+    fun open(site: SchoolSite, surface: String, entry: SchoolWebEntry) {
+        val session = session ?: return
+        runCatching { session.openSchool(site, surface, entry) }
+            .onSuccess {
+                error = null
+                scope.launch { readPage(site) }
+            }
+            .onFailure { error = AppModel.describe(it) }
     }
 
-    /** The ウェブ tab shows `site`'s start page as it is, signed in nowhere
-     * (`openSchoolUnsigned`): the Connect form's way to the Science Tokyo
-     * portal, where the person sets up App OTP by hand. */
+    fun leave(surface: String) { runCatching { session?.leaveSchool(surface) } }
+
     fun openUnsigned(site: SchoolSite) {
         tabSite = site
-        load(site) { it.openSchoolUnsigned(site) }
+        open(site, tabSurface, SchoolWebEntry.Unsigned)
     }
 
-    /** Settings consent starts the shared Core enrollment on the visible portal. */
     fun openOtpSetup(username: String) {
         tabSite = SchoolSite.SCIENCE_PORTAL
-        load(tabSite) { it.openSchoolOtpSetup(username) }
+        open(tabSite, tabSurface, SchoolWebEntry.OtpSetup(username))
     }
 
     fun otpIntent(otp: SchoolOtpEnrollment, intent: SchoolOtpIntent) {
@@ -199,34 +187,14 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         }
     }
 
-    /** Runs Core's opening of `site`, then re-attaches its view and reads
-     * its page. */
-    private fun load(site: SchoolSite, opening: (Session) -> Operation) {
+    /** The page's styles switch (`SchoolWebPage.styles`): Core turns this
+     * device's styles for the page's site on or off, the same setting as in
+     * Settings, and reloads the open pages of that site. */
+    fun setStyles(site: SchoolSite, on: Boolean) {
         val session = session ?: return
-        loading = site
-        error = null
         scope.launch {
-            try {
-                opening(session).value()
-                opened.add(site)
-                attachRevision++
-                readPage(site)
-            } catch (failure: Exception) {
-                error = AppModel.describe(failure)
-            }
-            if (loading == site) loading = null
-        }
-    }
-
-    /** A web page appeared or disappeared on screen. Core publishes
-     * `school-web-page` only for the site on screen, so once it is, the
-     * snapshot fills in what changed while it was not. */
-    fun setVisible(site: SchoolSite?) {
-        val browsing = runCatching { session?.schoolBrowsing(site) }.getOrNull() ?: return
-        site ?: return
-        scope.launch {
-            runCatching { browsing.value() }
-            readPage(site)
+            runCatching { session.setSchoolPageStyles(site, on).value() }
+                .onFailure { error = t("web.siteStylesCouldNotBeChanged") }
         }
     }
 

@@ -18,9 +18,9 @@ const _: () = assert!(
     app_core::DEMO == cfg!(feature = "demo"),
     "app-core's `demo` feature must match app-ffi's"
 );
+mod about;
 #[cfg(target_os = "android")]
 mod android_tls;
-mod about;
 mod campus_print;
 mod clock;
 mod diagnostics;
@@ -37,7 +37,7 @@ pub use campus_print::{
     CampusPrintMessage, CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities,
     CampusPrinterState,
 };
-pub use clock::clock_offset_ms;
+pub use clock::{clock_offset_ms, wake_delay_ms};
 pub use diagnostics::{export_application_logs, feedback_form_url};
 pub use error::SdkError;
 pub use json::JsonValue;
@@ -49,6 +49,8 @@ pub mod ports;
 mod reminders;
 pub use reminders::NativeReminderPort;
 mod reset;
+mod saved_secrets;
+pub use saved_secrets::{copied_secret_seconds, NativeOwnerCheck, OwnerCheckAnswer};
 mod session;
 pub use events::{Event, StreamUpdate, Subscription};
 pub use matrix::{
