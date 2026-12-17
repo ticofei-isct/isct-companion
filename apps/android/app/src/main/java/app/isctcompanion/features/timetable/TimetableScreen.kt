@@ -113,8 +113,7 @@ private const val weekCenter = weekPages / 2
  * that names each week's quarter (`TimetableYear`). A long press marks one
  * session as an exam, a quiz or 休講 (choosing the checked mark again makes
  * it a plain class); the header exports the quarter as an .ics. A weekly
- * event is added from 「＋」 (today) or a long press on an empty cell (that
- * day and periods); adding and planning courses stay on desktop. */
+ * event is added by a long press on an empty cell (that day and periods); adding and planning courses stay on desktop. */
 @Composable
 fun TimetableScreen() {
     val model = LocalModel.current

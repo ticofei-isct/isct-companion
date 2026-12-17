@@ -1,8 +1,8 @@
 import IsctCore
 import SwiftUI
 
-/// Where a new weekly event was asked for: the 「＋」 above the week (today),
-/// or a long press on an empty cell (that day and its periods).
+/// Where a new weekly event was asked for: the empty cell long pressed, by its
+/// day and periods.
 struct NewEventRequest: Identifiable {
     let id = UUID()
     let day: Date

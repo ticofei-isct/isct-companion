@@ -837,7 +837,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
         (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
 
-    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray): NewEventDraft? {
         val session = session ?: return null
         val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
         return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1

@@ -41,9 +41,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.launch
 
-/** Where a new weekly event was asked for: the 「＋」 above the week (today),
- * or a long press on an empty cell (that day and its periods). */
-internal class NewEventRequest(val day: LocalDate, val periods: ByteArray? = null)
+/** Where a new weekly event was asked for: the empty cell long pressed, by
+ * its day and periods. */
+internal class NewEventRequest(val day: LocalDate, val periods: ByteArray)
 
 /** A new weekly event, laid out as the desktop's event editor: title, room,
  * the weekdays it repeats on and its times. Core gives the day, the times

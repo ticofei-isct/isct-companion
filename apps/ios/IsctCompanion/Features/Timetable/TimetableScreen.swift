@@ -5,7 +5,7 @@ import SwiftUI
 /// Monday–Friday, whatever quarter the week is in; the title opens a picker
 /// that names each week's quarter (`TimetableYear`). A long press marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class). A weekly event is added from 「＋」 (today) or a long
+/// it a plain class). A weekly event is added by a long
 /// press on an empty cell (that day and periods); adding and planning
 /// courses stay on desktop.
 struct TimetableScreen: View {
