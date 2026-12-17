@@ -22,6 +22,10 @@ mod about;
 #[cfg(target_os = "android")]
 mod android_tls;
 mod campus_print;
+mod campus_wifi;
+pub use campus_wifi::{
+    campus_wifi_network, CampusWifiNetwork, NativeWifiHttp, NativeWifiJoin, WifiReply,
+};
 mod clock;
 mod diagnostics;
 mod error;
