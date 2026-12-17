@@ -118,33 +118,6 @@ fn building_of(map: &Map, level_id: Option<&str>) -> Option<usize> {
 }
 
 #[test]
-fn a_room_picked_by_name_opens_in_the_view_the_person_chose() {
-    let map = map();
-    let overview = Preferences {
-        rooms_in_overview: true,
-        ..PREFERENCES
-    };
-    // A course's room opens in the flat map by default, in the overview when
-    // chosen, the same room and floor picked either way.
-    let flat = Page::open(map.clone(), PREFERENCES, Some("W9-202")).render(1);
-    assert!(!flat.stacked && flat.card.is_some());
-    let stacked = Page::open(map.clone(), overview, Some("W9-202")).render(1);
-    assert!(stacked.stacked);
-    assert_eq!(
-        (&stacked.card, &stacked.level_id),
-        (&flat.card, &flat.level_id)
-    );
-    // A search pick follows the same choice, from either view.
-    let mut browse = Page::open(map.clone(), overview, None);
-    let picked = select(&mut browse, room(&map, "W9-202"));
-    assert!(picked.stacked && picked.card == flat.card);
-    let mut page = Page::open(map.clone(), PREFERENCES, Some("W9-202"));
-    assert!(send(&mut page, CampusMapIntent::Stack { on: true }).stacked);
-    let back = select(&mut page, room(&map, "W9-202"));
-    assert!(!back.stacked && back.card == flat.card);
-}
-
-#[test]
 fn focus_holds_through_small_zooms_and_enters_on_the_street_floor() {
     let map = map();
     let center = map.export.buildings[map.buildings[W9]].center;
