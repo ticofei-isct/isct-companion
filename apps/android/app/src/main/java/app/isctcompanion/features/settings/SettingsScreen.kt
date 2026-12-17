@@ -1,6 +1,7 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.Preference
+import app.isctcompanion.design.SegmentedChoices
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.TabPage
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -17,9 +18,6 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Widgets
 import app.isctcompanion.design.t
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SegmentedButton
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -46,7 +44,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -413,7 +410,7 @@ private fun MapCard() {
     Card {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
             IconHeading(t("settings.main.roomsOpenIn"), Icons.Rounded.Layers, Theme.colors.accent)
-            Choices(
+            SegmentedChoices(
                 listOf("flat" to t("settings.main.roomFlatMap"), "overview" to t("settings.main.roomBuildingOverview")),
                 model.preferences?.campusMapRoomView ?: "flat",
             ) { view -> scope.launch { model.setPreference(Preference.CampusMapRoomView(view)) } }
@@ -429,7 +426,7 @@ private fun WebCard() {
     Card {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
             IconHeading(t("web.pageZoom"), Icons.Rounded.FormatSize, Theme.colors.muted)
-            Choices(SchoolBrowserHost.textScales.map { "$it" to "$it%" }, "${web.browser.textScale}") {
+            SegmentedChoices(SchoolBrowserHost.textScales.map { "$it" to "$it%" }, "${web.browser.textScale}") {
                 web.browser.chooseTextScale(it.toInt())
             }
         }
@@ -457,20 +454,6 @@ private fun WebCard() {
                     )
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun Choices(options: List<Pair<String, String>>, selected: String, choose: (String) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, (value, label) ->
-            SegmentedButton(
-                selected = value == selected,
-                onClick = { if (value != selected) choose(value) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { Text(label) }
         }
     }
 }

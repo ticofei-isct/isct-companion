@@ -360,8 +360,8 @@ immediately (Cancel, or Leave for `beforeunload`). On macOS and iOS the
 the visible page.
 
 On macOS `window.print()` opens the system print panel for the foreground
-view. Android prints the visible page through the app's page menu and
-`PrintManager`; its WebView has no hook for `window.print()`.
+view. The phones do not print school pages: neither answers a page's
+`window.print()`, and the page menus offer no print.
 
 A file input (`<input type=file>`) chooses files only for the page in front of
 the view on screen, in a main view and a popup alike; anything else chooses

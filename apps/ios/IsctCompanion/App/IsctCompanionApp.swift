@@ -218,6 +218,7 @@ struct RootView: View {
             .fullScreenCover(item: $campusMapRequest, onDismiss: model.campusMapClose) { request in
                 CampusMapScreen(request: request)
             }
+            .modifier(CampusPrintPresentation())
             // System controls follow the app's language.
             .environment(\.locale, Localizer.shared.locale)
             .environment(\.isctTheme, model.preferences?.theme ?? "warm")
@@ -260,7 +261,9 @@ struct RootView: View {
         }
         .onChange(of: stacked, initial: true) { _, stacked in navigator.setWorkbench(!stacked) }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { inbox.refresh() }
+            if phase == .active {
+                inbox.refresh()
+            }
         }
         .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
@@ -464,9 +467,11 @@ extension View {
         }
         .navigationDestination(for: WebRouter.PushedPage.self) { WebPageScreen(page: $0) }
         .navigationDestination(for: CourseMarkdownRoute.self) { CourseMarkdownScreen(route: $0) }
+        .navigationDestination(for: CourseDocumentRoute.self) { CourseDocumentScreen(route: $0) }
         .navigationDestination(for: CourseArchiveRoute.self) { CourseArchiveScreen(route: $0) }
         .navigationDestination(for: AssignmentListRoute.self) { _ in AssignmentListScreen() }
         .navigationDestination(for: AssignmentRecordRoute.self) { _ in RecordScreen() }
+        .navigationDestination(for: PrintGuideRoute.self) { _ in PrintGuideScreen() }
         .navigationDestination(for: AssignmentRoute.self) { AssignmentScreen(assignmentId: $0.id) }
         .navigationDestination(for: PastExamsRoute.self) { route in
             PastExamsScreen(courseId: route.courseId)
