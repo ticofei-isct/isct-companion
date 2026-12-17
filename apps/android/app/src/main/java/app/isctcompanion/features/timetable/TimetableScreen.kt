@@ -40,12 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -470,9 +465,8 @@ private fun DayColumn(
     }
 }
 
-/** One cell per teaching block under the classes: a long press offers a
- * weekly event there, as a right click on the desktop timetable does. A
- * screen reader finds the cells nothing covers. */
+/** One cell per teaching block under the classes: a long press opens a
+ * new weekly event there. A screen reader finds the cells nothing covers. */
 @Composable
 private fun EmptyCells(
     day: LocalDate,
@@ -487,7 +481,6 @@ private fun EmptyCells(
         for (row in axis.rows) {
             val periods = row.periods?.takeIf { it.size == 2 } ?: continue
             key(row.top) {
-                var menu by remember { mutableStateOf(false) }
                 val covered = blocks.any { it.startTime < row.endTime && it.endTime > row.startTime }
                 val place = listOfNotNull(Format.dayTitle(Format.civil(day)), Format.periods(periods)).joinToString(", ")
                 val addHere by rememberUpdatedState { addEvent(day, periods) }
@@ -500,7 +493,7 @@ private fun EmptyCells(
                         .pointerInput(Unit) {
                             detectTapGestures(onLongPress = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menu = true
+                                addHere()
                             })
                         }
                         .then(
@@ -513,18 +506,7 @@ private fun EmptyCells(
                                 }
                             },
                         ),
-                ) {
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(add) },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
-                            onClick = {
-                                menu = false
-                                addHere()
-                            },
-                        )
-                    }
-                }
+                )
             }
         }
     }

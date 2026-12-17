@@ -23,6 +23,8 @@ struct TimetableScreen: View {
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
     @State private var event: EventRequest?
+    /// Long presses on empty cells, for their haptic.
+    @State private var cellPresses = 0
     @State private var room: CourseRoomRequest?
     @State private var deleting: Occurrence?
     @State private var dragOffset: CGFloat = 0
@@ -99,6 +101,7 @@ struct TimetableScreen: View {
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .background(Theme.bg)
         .sensoryFeedback(.selection, trigger: ticks.count)
+        .sensoryFeedback(.impact(weight: .medium), trigger: cellPresses)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
@@ -408,9 +411,8 @@ struct TimetableScreen: View {
         )
     }
 
-    /// One cell per teaching block under the classes: a long press adds a
-    /// weekly event there, as a right click on the desktop timetable does.
-    /// A screen reader finds the cells nothing covers.
+    /// One cell per teaching block under the classes: a long press opens a
+    /// new weekly event there. A screen reader finds the cells nothing covers.
     private func emptyCells(_ day: Date, blocks: [Occurrence], axis: TimetableAxis, rowHeight: CGFloat) -> some View {
         ZStack(alignment: .top) {
             ForEach(axis.rows.filter { $0.periods?.count == 2 }, id: \.top) { row in
@@ -420,8 +422,9 @@ struct TimetableScreen: View {
                 Color.clear
                     .frame(height: CGFloat(row.bottom - row.top) * rowHeight)
                     .contentShape(.rect)
-                    .contextMenu {
-                        Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus", action: add)
+                    .onLongPressGesture {
+                        cellPresses += 1
+                        add()
                     }
                     .accessibilityElement()
                     .accessibilityLabel(
