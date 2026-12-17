@@ -3043,7 +3043,8 @@ The rail, the Tools cards and the Settings sidebar.
 
 **Expected**
 
-macOS and Windows each show three cards, each with its state and actions on the page. Settings no longer has them.
+macOS and Windows each show three cards, each with its state and
+actions on the page. Settings no longer has them.
 
 **Why this is manual**
 

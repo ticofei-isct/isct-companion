@@ -2525,7 +2525,8 @@ checks:
           homes.
     observe: The rail, the Tools cards and the Settings sidebar.
     expected: |
-      macOS and Windows each show three cards, each with its state and actions on the page. Settings no longer has them.
+      macOS and Windows each show three cards, each with its state and
+      actions on the page. Settings no longer has them.
     why_manual: |
       A layout a person confirms at a glance in the real app; which tools a
       build has is in the Campus VPN suite.
