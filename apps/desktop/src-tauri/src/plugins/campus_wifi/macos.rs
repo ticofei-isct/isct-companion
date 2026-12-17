@@ -28,7 +28,7 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
     match (output.status.success(), message.is_empty()) {
         (true, true) => Ok(()),
         (_, false) => Err(message.into()),
-        (false, true) => Err(format!("Could not join {SSID}.").into()),
+        (false, true) => Err(format!("networksetup: {}", output.status).into()),
     }
 }
 

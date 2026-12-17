@@ -9,7 +9,7 @@ use std::{
         mpsc::{channel, Sender},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::Notify;
 use windows::{
@@ -30,6 +30,7 @@ use windows::{
                 L2_NOTIFICATION_DATA, WLAN_API_VERSION_2_0, WLAN_CONNECTION_NOTIFICATION_DATA,
                 WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_ACM,
                 WLAN_NOTIFICATION_SOURCE_ACM, WLAN_PROFILE_USER, WLAN_REASON_CODE_SUCCESS,
+                WLAN_REASON_CODE_USER_CANCELLED,
             },
         },
         Networking::WinSock::AF_INET,
@@ -90,14 +91,13 @@ pub(super) fn interface() -> Option<String> {
 /// What the WLAN service reports while `join` waits.
 enum Report {
     Scanned,
-    /// A connection ended with this WLAN reason code.
+    /// An attempt to join ScienceTokyo ended with this WLAN reason code.
     Connection(u32),
 }
 
 /// Saves the network for this user when the system has none of that name, then
 /// joins it. The service answers at once and reports the result later.
 pub(super) fn join(interface: &str) -> Result<(), CommandError> {
-    let failed = || CommandError::from(format!("Could not join {SSID}."));
     let guid = GUID::try_from(interface.trim_matches(['{', '}'])).map_err(shell)?;
     let (sender, reports) = channel::<Report>();
     // Declared before the session, so it outlives the callbacks using it.
@@ -150,15 +150,15 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
             None,
         ))?;
     }
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        match reports.recv_timeout(Duration::from_secs(30)) {
-            Ok(Report::Scanned) => {}
+        match reports.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            // Windows may already have been joining by itself; this join
+            // replaces that attempt, which then ends as cancelled.
+            Ok(Report::Scanned | Report::Connection(WLAN_REASON_CODE_USER_CANCELLED)) => {}
             Ok(Report::Connection(WLAN_REASON_CODE_SUCCESS)) => return Ok(()),
-            Ok(Report::Connection(reason)) => {
-                log::info!("[campus-wifi] join failed, WLAN reason {reason:#x}");
-                return Err(failed());
-            }
-            Err(_) => return Err(failed()),
+            Ok(Report::Connection(reason)) => return Err(format!("WLAN reason {reason:#x}").into()),
+            Err(_) => return Err("no connection result within 30 s".into()),
         }
     }
 }
@@ -179,6 +179,11 @@ unsafe extern "system" fn report(data: *mut L2_NOTIFICATION_DATA, context: *mut 
                 || code == wlan_notification_acm_connection_attempt_fail)
         {
             let result = &*data.pData.cast::<WLAN_CONNECTION_NOTIFICATION_DATA>();
+            // Another network's attempt, cut short by this join, reports too.
+            let profile = String::from_utf16_lossy(&result.strProfileName);
+            if profile.split('\0').next() != Some(SSID) {
+                return;
+            }
             Report::Connection(result.wlanReasonCode)
         } else {
             return;

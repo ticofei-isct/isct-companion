@@ -66,7 +66,7 @@ async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandErro
 }
 
 async fn read_status() -> Result<CampusWifiStatus, CommandError> {
-    let interface = system::interface().ok_or("No Wi-Fi interface found.")?;
+    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
     let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX => return Ok(CampusWifiStatus::ScienceTokyoX),
@@ -95,17 +95,14 @@ async fn connect(
     on_step: tauri::ipc::Channel<CampusWifiStep>,
 ) -> Result<CampusWifiOutcome, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "A Wi-Fi sign-in is already running.".to_string())?;
+    let _busy = state.0.try_lock().map_err(|_| "error.busy")?;
     let step = |step| {
         let _ = on_step.send(step);
     };
     let runtime = app.state::<crate::core_ports::DesktopRuntime>();
     let result = tokio::select! {
         result = sign_in(&app, leave_science_tokyo_x, step) => result,
-        () = runtime.closed() => Err("Wi-Fi sign-in stopped.".into()),
+        () = runtime.closed() => Err("error.stopped".into()),
     };
     log::info!("[campus-wifi] {result:?}");
     result
@@ -120,7 +117,7 @@ async fn sign_in(
     let Some(credentials) = campus_wifi::saved_account(auth).await.map_err(coded)? else {
         return Ok(CampusWifiOutcome::NeedsAccount);
     };
-    let interface = system::interface().ok_or("No Wi-Fi interface found.")?;
+    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
     let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX if !leave_science_tokyo_x => {
@@ -131,7 +128,11 @@ async fn sign_in(
             let name = interface.clone();
             tauri::async_runtime::spawn_blocking(move || system::join(&name))
                 .await
-                .map_err(shell)??;
+                .map_err(shell)?
+                .map_err(|error| {
+                    log::warn!("[campus-wifi] join failed: {error}");
+                    "tools.campusWifi.joinFailed"
+                })?;
             wait_for_address(&interface).await?
         }
     };
