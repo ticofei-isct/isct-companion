@@ -21,6 +21,7 @@ mod preferences;
 mod profile_validation;
 mod range;
 mod reminders;
+pub(crate) mod room_overrides;
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
 #[cfg(test)]
@@ -63,6 +64,8 @@ use thiserror::Error;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+pub(crate) use assignment_board::assignment_board;
+pub use assignment_board::AssignmentBoard;
 pub use calendar::TimetableYear;
 pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
 pub(crate) use colors::is_hex_color;
@@ -75,7 +78,7 @@ pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
 pub(crate) use event_draft::event_problem;
-pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
+pub use event_draft::{EventCheck, EventForm, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
@@ -86,20 +89,17 @@ pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
 pub(crate) use lecture_list::LectureList;
 pub(crate) use occurrence::extra_class_dates;
+pub(crate) use occurrence::meeting_clock;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
-pub use occurrence::PlanningWeek;
-pub(crate) use occurrence::{key_date, session_with};
-pub(crate) use range::{calendar_between, TimetablePage};
-// Named by callers building a `WorkspaceQuery::TimetableWeeks`.
-pub(crate) use assignment_board::assignment_board;
-pub use assignment_board::AssignmentBoard;
-pub(crate) use occurrence::meeting_clock;
 #[cfg(any(test, feature = "agent"))]
 pub(crate) use occurrence::schedule_problems;
+pub use occurrence::PlanningWeek;
+pub use occurrence::RoomSlot;
 #[cfg(feature = "agent")]
 pub(crate) use occurrence::ScheduleProblem;
-pub use range::TimetableMode;
+pub(crate) use occurrence::{key_date, session_with};
+pub(crate) use range::{calendar_between, TimetablePage};
 pub(crate) use reminders::ReminderChanges;
 pub(crate) use requests::ColorCourse;
 pub(crate) use school::SchoolReads;
@@ -235,7 +235,10 @@ pub enum WorkspaceQuery {
     TimetableWeeks {
         monday: String,
         reach: u8,
-        mode: TimetableMode,
+    },
+    /// The Monday of the week a dated timetable opens on and goes back to.
+    TimetableHome {
+        date: String,
     },
     /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
@@ -348,6 +351,10 @@ pub enum WorkspaceQuery {
         weekday: Option<u8>,
         #[serde(default)]
         periods: Option<[u8; 2]>,
+    },
+    /// A stored weekly event, for the form that changes or deletes it.
+    EventForm {
+        event_id: String,
     },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
@@ -468,6 +475,7 @@ impl WorkspaceQuery {
             | Self::QuarterRange { .. }
             | Self::AcademicYear { .. }
             | Self::TimetableYear { .. } => CALENDAR,
+            Self::EventForm { .. } => &[Events],
             Self::SubscriptionViews => &[Subscriptions, Freshness, Settings],
             Self::DeclaredCredits { .. } => &[Registrations, Settings],
             Self::ScheduledCourses { .. } | Self::ExamCourses | Self::ClassGroups { .. } => {
@@ -494,6 +502,7 @@ impl WorkspaceQuery {
                 Settings,
             ],
             Self::TimetableWeeks { .. }
+            | Self::TimetableHome { .. }
             | Self::PlanningWeek { .. }
             | Self::DayAgenda { .. }
             | Self::QuarterIcs { .. } => AGENDA,
@@ -626,6 +635,10 @@ pub enum CourseTimetableControl {
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
     pub can_delete_course: bool,
+    /// Whether the person sets this course's code, credits, language and
+    /// meeting times. A school course's schedule comes from the school; only
+    /// its meeting rooms take the person's override.
+    pub can_edit_schedule: bool,
     pub timetable: Option<CourseTimetableControl>,
 }
 
@@ -678,6 +691,7 @@ pub enum WorkspaceQueryResult {
     Announcements(AnnouncementsView),
     TodayAgenda(TodayAgenda),
     TimetableWeeks(Vec<TimetablePage>),
+    TimetableHome(String),
     AssignmentBoard(AssignmentBoard),
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
@@ -685,6 +699,7 @@ pub enum WorkspaceQueryResult {
     ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
+    EventForm(Option<EventForm>),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
@@ -825,12 +840,13 @@ pub fn query(
         WorkspaceQuery::TodayAgenda { date, now } => Ok(WorkspaceQueryResult::TodayAgenda(
             today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::TimetableWeeks {
-            monday,
-            reach,
-            mode,
-        } => Ok(WorkspaceQueryResult::TimetableWeeks(
-            range::timetable_weeks(workspace, school, &monday, reach, mode)?,
+        WorkspaceQuery::TimetableWeeks { monday, reach } => {
+            Ok(WorkspaceQueryResult::TimetableWeeks(
+                range::timetable_weeks(workspace, school, &monday, reach)?,
+            ))
+        }
+        WorkspaceQuery::TimetableHome { date } => Ok(WorkspaceQueryResult::TimetableHome(
+            range::timetable_home(workspace, school, &date)?,
         )),
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
@@ -875,6 +891,9 @@ pub fn query(
             periods,
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
+        )),
+        WorkspaceQuery::EventForm { event_id } => Ok(WorkspaceQueryResult::EventForm(
+            event_draft::event_form(workspace, &event_id)?,
         )),
         WorkspaceQuery::CourseCheck { meetings } => {
             Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
@@ -1290,6 +1309,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
+        course_detail::RoomConflict::decl(cfg),
         course_detail::CourseRoom::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),
@@ -1300,6 +1320,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LectureSearch::decl(cfg),
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
+        EventForm::decl(cfg),
+        RoomSlot::decl(cfg),
         EventCheck::decl(cfg),
         CourseCheck::decl(cfg),
         MeetingProblem::decl(cfg),
@@ -1335,7 +1357,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lecture_list::LectureExamGroups::decl(cfg),
         LectureList::decl(cfg),
         TimetablePage::decl(cfg),
-        TimetableMode::decl(cfg),
         TodayAgenda::decl(cfg),
         today_agenda::AgendaDate::decl(cfg),
         today_agenda::AgendaRow::decl(cfg),

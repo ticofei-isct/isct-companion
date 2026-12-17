@@ -216,8 +216,7 @@ impl Tool for WeeklyEventUpdate {
         let id = non_empty(&change.id, "id")?;
         cx.store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
-                let mut row = live_event(current, id)?;
-                let editing = crate::workspace::EditedRow::current(&row)?;
+                let row = live_event(current, id)?;
                 let fields = [
                     ("title", change.title.clone().map(Value::from)),
                     ("days", change.days.clone().map(Value::from)),
@@ -225,13 +224,13 @@ impl Tool for WeeklyEventUpdate {
                     ("endTime", change.end_time.clone().map(Value::from)),
                     ("room", change.room.clone().map(Value::from)),
                 ];
-                for (key, value) in fields {
-                    if let Some(value) = value {
-                        row[key] = value;
-                    }
-                }
+                let draft: Value = fields
+                    .into_iter()
+                    .filter_map(|(key, value)| Some((key.to_owned(), value?)))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into();
                 let term = text(&row, "termId").unwrap_or_default().to_string();
-                crate::workspace::save_event(write, current, &row, &term, Some(editing))
+                crate::workspace::save_event(write, current, &draft, &term, Some(id))
             })?;
         Ok(EventWritten { id: id.into() })
     }

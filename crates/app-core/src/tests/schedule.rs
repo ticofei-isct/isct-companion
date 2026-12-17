@@ -62,7 +62,6 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-10-05".into(),
             reach: 0,
-            mode: TimetableMode::Classes,
         },
     )
     .unwrap();
@@ -106,7 +105,7 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
     );
 }
 
-/// `approach/content-language-in-core`: one rule picks every school text.
+/// `approach/language-model`: one rule picks every school text.
 #[test]
 fn school_text_reads_in_the_content_language_and_falls_back_to_the_other() {
     use crate::locale::{pick, ContentLanguage};
@@ -2086,7 +2085,6 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-11-30".into(),
             reach: 1,
-            mode: TimetableMode::Calendar,
         },
     )
     .unwrap() else {
@@ -2343,6 +2341,14 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
             .collect::<Vec<_>>(),
         [(course, None, "Lab meeting")]
     );
+    // The template shares the column as a dated week does.
+    let lanes: Vec<_> = week.days[0]
+        .blocks
+        .iter()
+        .filter_map(|block| block.grid.as_ref())
+        .map(|slot| (slot.lane, slot.lanes))
+        .collect();
+    assert_eq!(lanes, [(0, 2), (1, 2)]);
     assert!(week.days[4].blocks.iter().all(|b| b.conflict != Some(true)));
     // A chosen colour is drawn as chosen; an event without one (synced
     // from an older app) still gets a palette colour, not grey.
@@ -3599,6 +3605,9 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
         ),
         (Some("2026-4Q"), vec![1], "10:45", "15:10")
     );
+    // Between quarters, the one that starts next.
+    let between = draft(json!({"kind":"newEventDraft","date":"2026-11-27"})).unwrap();
+    assert_eq!(between.term_id.as_deref(), Some("2026-4Q"));
     let column = draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":2})).unwrap();
     assert_eq!(column.days, [2]);
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":8})).is_err());

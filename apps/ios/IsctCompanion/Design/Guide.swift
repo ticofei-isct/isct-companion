@@ -37,7 +37,7 @@ enum Guide {
 struct TimetableLongPressTip: Tip {
     /// The same guide id as the Android tip.
     var id: String { "timetable-long-press" }
-    var title: Text { Text(t("timetable.longPressToMarkOrAdd")) }
+    var title: Text { Text(t("timetable.longPressAClassTo")) }
     var image: Image? { Image(systemName: "hand.draw") }
     var rules: [Rule] { #Rule(Guide.$welcomed) { $0 == true } }
 }

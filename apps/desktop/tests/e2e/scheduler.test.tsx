@@ -24,7 +24,6 @@ import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 
 const event: PersonalEvent = {
   id: "event-lab-meeting",
-  editVersion: "opened-event",
   rev: 1,
   updatedAt: "2026-09-28T00:00:00.000Z",
   updatedBy: "device:test",
@@ -244,10 +243,7 @@ describe("The weekly event editor", () => {
     await click(await enabledSave());
 
     await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
-    expect(intentsOfKind(core, "saveEvent")[0].editing).toEqual({
-      id: event.id,
-      version: event.editVersion,
-    });
+    expect(intentsOfKind(core, "saveEvent")[0].eventId).toBe(event.id);
     await until(() => expect(modal()).toBeNull());
   }, 40_000);
 
@@ -273,15 +269,10 @@ describe("The weekly event editor", () => {
 
     await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
     const saved = intentsOfKind(core, "saveEvent")[0];
-    expect(saved.editing).toEqual({ id: event.id, version: event.editVersion });
+    expect(saved.eventId).toBe(event.id);
     expect(saved.termId).toBe(event.termId);
-    expect(saved.draft).toEqual({
-      title: event.title,
-      room: event.room,
-      days: event.days,
-      startTime: event.startTime,
-      endTime: event.endTime,
-    });
+    // Nothing was changed in the form, so nothing is written.
+    expect(saved.draft).toEqual({});
     await until(() => expect(modal()).toBeNull());
   }, 40_000);
 

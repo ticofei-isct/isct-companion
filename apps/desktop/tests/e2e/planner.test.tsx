@@ -280,12 +280,16 @@ afterEach(async () => {
   app = undefined;
 });
 
-function plannerQueries(allTerms: TermId[] = [FALLBACK]) {
+function plannerQueries(
+  allTerms: TermId[] = [FALLBACK],
+  placements: Record<string, unknown> = {},
+) {
   return {
     workspaceOverview: (query: unknown, core: FakeCore) =>
       overviewFor(core.workspace, {
         term: (query as { term: string }).term || core.workspace.selectedTerm,
         allTerms,
+        placements,
         coursesTerm: core.workspace.selectedTerm,
         selectedTerm: core.workspace.selectedTerm,
         currentTerm: core.workspace.currentTerm,
@@ -1176,7 +1180,6 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
     meetings: [meeting],
     source: { provider: "manual" },
     id: "course-1",
-    editVersion: "opened-course",
     rev: 1,
     updatedAt: "2026-10-15T00:00:00Z",
     updatedBy: "test",
@@ -1190,7 +1193,15 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
         courses: [course],
         planItems: [planItemFor(course)],
       }),
-      queries: plannerQueries(),
+      // Core's placement actions for a course the person made.
+      queries: plannerQueries([FALLBACK], {
+        [course.id]: {
+          canRemovePlan: true,
+          canDeleteCourse: true,
+          canEditSchedule: true,
+          timetable: { kind: "manual", visible: true },
+        },
+      }),
       handle: finderHandler({ courses: [eligible] }),
     },
     { route: paths.timetable() },
@@ -1251,7 +1262,7 @@ async function saveEditor(core: FakeCore, selectValue?: string) {
 }
 
 describe("the course editor", () => {
-  it("keeps a cross-block period range when only the course details change", async () => {
+  it("saves only the title when only the title changes", async () => {
     const course = meetingCourse({
       days: [1],
       periods: [1, 2, 3, 4],
@@ -1269,50 +1280,8 @@ describe("the course editor", () => {
     );
 
     const intent = await saveEditor(app.core);
-    expect(intent.draft.title).toBe("Renamed course");
-    expect(intent.draft.meetings[0].periods).toEqual([1, 2, 3, 4]);
-  }, 60_000);
-
-  it("keeps an explicit custom time as a custom meeting", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [],
-      startTime: "09:10",
-      endTime: "10:20",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
-
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    expect(period.textContent?.replace(/⌄$/, "")).toBe("Custom time");
-
-    const intent = await saveEditor(app.core);
-    expect(intent.draft.meetings[0]).toMatchObject({
-      periods: [],
-      startTime: "09:10",
-      endTime: "10:20",
-    });
-  }, 60_000);
-
-  it("keeps a normal paired teaching slot period-backed", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [1, 2],
-      startTime: "08:50",
-      endTime: "10:30",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
-
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    expect(period.textContent?.replace(/⌄$/, "")).toContain("1-2");
-
-    const intent = await saveEditor(app.core);
-    expect(intent.draft.meetings[0].periods).toEqual([1, 2]);
+    // The class times stay as stored, whatever their periods or term.
+    expect(intent.draft).toEqual({ title: "Renamed course" });
   }, 60_000);
 
   it("clears the periods only when Custom time is chosen", async () => {

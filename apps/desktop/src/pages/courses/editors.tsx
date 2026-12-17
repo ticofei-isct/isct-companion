@@ -16,6 +16,7 @@ import {
   DeadlineCourseField,
   type DeadlineCourseChoice,
 } from "../../components/assignments/DeadlineCourseSearch";
+import { changedFields } from "../../lib/changed-fields";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { useState, type FormEvent } from "react";
 import type {
@@ -37,6 +38,7 @@ import type {
   DeadlineCourse,
   TeachingPeriod,
 } from "../../generated/persistence";
+import { SchoolMeetings, type RoomEdits } from "./SchoolMeetings";
 import { dayNames, dayShort } from "../../components/timetable/timetable";
 import {
   Checkbox,
@@ -68,6 +70,8 @@ export type CourseDraft = {
   color: string;
   url: string;
   meetings: Meeting[];
+  /** A school course's rooms the person decided here, by slot. */
+  rooms: { slot: string; room: string; base?: string }[];
   onTimetable?: boolean;
 };
 
@@ -240,6 +244,7 @@ export function CourseEditor({
   course,
   term,
   timetable,
+  canEditSchedule = true,
   onClose,
   onSave,
   onDelete,
@@ -249,15 +254,18 @@ export function CourseEditor({
   course?: Course;
   term: TermId;
   timetable: CourseTimetableControl | null;
+  /** Core's `canEditSchedule`: false for a school course, whose meetings take only a room. */
+  canEditSchedule?: boolean;
   onClose: () => void;
-  onSave: (draft: CourseDraft) => Promise<unknown> | void;
+  /** The fields the person changed, or all of a new course's. */
+  onSave: (draft: Partial<CourseDraft>) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
   deletingPlan?: boolean;
   teachingPeriods: readonly TeachingPeriod[];
 }) {
   const submission = useSubmissionGuard();
   const classSlots = teachingClassSlots(teachingPeriods);
-  const [values, setValues] = useState({
+  const [shown] = useState({
     title: course?.title ?? "",
     code: course?.code ?? "",
     instructor: course?.instructor ?? "",
@@ -266,13 +274,16 @@ export function CourseEditor({
     color: course?.color ?? palette[0],
     url: course?.url ?? "",
   });
+  const [values, setValues] = useState(shown);
   const [timetableChoice, setTimetableChoice] = useState<boolean>();
   const onTimetable = timetableChoice ?? timetable?.visible;
-  const [rows, setRows] = useState<MeetingRow[]>(() =>
+  const [shownRows] = useState<MeetingRow[]>(() =>
     course?.meetings.length
       ? course.meetings.map((meeting) => rowFromMeeting(meeting, classSlots))
       : [blankRow(classSlots)],
   );
+  const [rows, setRows] = useState(shownRows);
+  const [roomEdits, setRoomEdits] = useState<RoomEdits>({});
   const [error, setError] = useState("");
   const setRow = (index: number, patch: Partial<MeetingRow>) =>
     setRows((current) =>
@@ -294,13 +305,27 @@ export function CourseEditor({
       timetable?.kind === "lms" ? timetableChoice : onTimetable;
     void submission.run(async () => {
       // Core judges the meetings as saving would (`CourseCheck`); saving
-      // checks again, so a form Core has not answered for still saves.
-      const check = await scheduleQuery<CourseCheck | null>({
-        kind: "courseCheck",
-        meetings,
+      // checks again, so a form Core has not answered for still saves. A
+      // school course's times are the school's, with nothing here to correct.
+      if (canEditSchedule) {
+        const check = await scheduleQuery<CourseCheck | null>({
+          kind: "courseCheck",
+          meetings,
+        });
+        if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
+      }
+      const rooms = Object.entries(roomEdits)
+        .filter(([, edit]) => !edit.same)
+        .map(([slot, { room, base }]) => ({ slot, room, base }));
+      await onSave({
+        ...changedFields(course && shown, values),
+        ...((!course || rows !== shownRows) && { meetings }),
+        ...(rooms.length > 0 && { rooms }),
+        onTimetable:
+          course && timetableChange === timetable?.visible
+            ? undefined
+            : timetableChange,
       });
-      if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
-      await onSave({ ...values, meetings, onTimetable: timetableChange });
     });
   };
   return (
@@ -340,7 +365,8 @@ export function CourseEditor({
             <span>{t("courses.title")}</span>
             <UiInput
               autoFocus
-              required
+              // Emptied, a school course takes the school's name again.
+              required={canEditSchedule}
               value={values.title}
               onChange={(e) => setValues({ ...values, title: e.target.value })}
               placeholder={t("courses.titleExample")}
@@ -349,7 +375,8 @@ export function CourseEditor({
           <label className="field">
             <span>{t("courses.code")}</span>
             <UiInput
-              required
+              required={canEditSchedule}
+              disabled={!canEditSchedule}
               value={values.code}
               onChange={(e) => setValues({ ...values, code: e.target.value })}
               placeholder="CSC.T354"
@@ -361,6 +388,7 @@ export function CourseEditor({
               type="number"
               min="0"
               step="0.5"
+              disabled={!canEditSchedule}
               value={values.credits}
               onChange={(e) =>
                 setValues({ ...values, credits: Number(e.target.value) })
@@ -379,6 +407,7 @@ export function CourseEditor({
           <label className="field">
             <span>{t("common.language")}</span>
             <UiSelect
+              disabled={!canEditSchedule}
               value={values.language}
               onChange={(value) =>
                 setValues({
@@ -435,96 +464,106 @@ export function CourseEditor({
         <section className="sheetCol">
           <div className="sheetColHead">
             <b>{t("courses.meetings")}</b>
-            <UiButton
-              type="button"
-              className="button small"
-              onClick={() => setRows([...rows, blankRow(classSlots)])}
-            >
-              {t("courses.add")}
-            </UiButton>
-          </div>
-          <div className="meetingRows">
-            {rows.map((row, index) => (
-              <div className="meetingRow" key={index}>
-                <DayChips
-                  value={row.days}
-                  onChange={(days) => setRow(index, { days })}
-                />
-                <UiSelect
-                  aria-label={t("courses.period")}
-                  value={row.slot}
-                  onChange={(value) => {
-                    const slot = classSlots.find((s) => s.label === value);
-                    setRow(index, {
-                      slot: value,
-                      periods: slot
-                        ? [...slot.periods]
-                        : value === "custom"
-                          ? []
-                          : row.periods,
-                      startTime: slot?.start ?? row.startTime,
-                      endTime: slot?.end ?? row.endTime,
-                    });
-                  }}
-                  data={[
-                    ...classSlots.map((slot) => ({
-                      value: slot.label,
-                      label: `${slot.label} · ${slot.start}–${slot.end}`,
-                    })),
-                    ...(row.periods.length > 0 &&
-                    !classSlots.some((slot) => slot.label === row.slot)
-                      ? [
-                          {
-                            value: row.slot,
-                            label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
-                          },
-                        ]
-                      : []),
-                    { value: "custom", label: t("courses.customTime") },
-                  ]}
-                />
-                {row.slot === "custom" && (
-                  <div className="timeRange">
-                    <UiInput
-                      type="time"
-                      aria-label={t("courses.starts")}
-                      value={row.startTime}
-                      onChange={(e) =>
-                        setRow(index, { startTime: e.target.value })
-                      }
-                    />
-                    <UiInput
-                      type="time"
-                      aria-label={t("courses.ends")}
-                      value={row.endTime}
-                      onChange={(e) =>
-                        setRow(index, { endTime: e.target.value })
-                      }
-                    />
-                  </div>
-                )}
-                <UiInput
-                  aria-label={t("common.room")}
-                  placeholder={t("common.room")}
-                  value={row.room}
-                  onChange={(e) => setRow(index, { room: e.target.value })}
-                />
-                <UiButton
-                  type="button"
-                  className="iconButton"
-                  aria-label={t("courses.removeMeeting")}
-                  onClick={() => setRows(rows.filter((_, i) => i !== index))}
-                >
-                  ×
-                </UiButton>
-              </div>
-            ))}
-            {!rows.length && (
-              <EmptyState compact icon={CalendarPlus}>
-                {t("courses.noMeetingsAddOneAbove")}
-              </EmptyState>
+            {canEditSchedule && (
+              <UiButton
+                type="button"
+                className="button small"
+                onClick={() => setRows([...rows, blankRow(classSlots)])}
+              >
+                {t("courses.add")}
+              </UiButton>
             )}
           </div>
+          {course && !canEditSchedule ? (
+            <SchoolMeetings
+              courseId={course.id}
+              edits={roomEdits}
+              onChange={setRoomEdits}
+            />
+          ) : (
+            <div className="meetingRows">
+              {rows.map((row, index) => (
+                <div className="meetingRow" key={index}>
+                  <DayChips
+                    value={row.days}
+                    onChange={(days) => setRow(index, { days })}
+                  />
+                  <UiSelect
+                    aria-label={t("courses.period")}
+                    value={row.slot}
+                    onChange={(value) => {
+                      const slot = classSlots.find((s) => s.label === value);
+                      setRow(index, {
+                        slot: value,
+                        periods: slot
+                          ? [...slot.periods]
+                          : value === "custom"
+                            ? []
+                            : row.periods,
+                        startTime: slot?.start ?? row.startTime,
+                        endTime: slot?.end ?? row.endTime,
+                      });
+                    }}
+                    data={[
+                      ...classSlots.map((slot) => ({
+                        value: slot.label,
+                        label: `${slot.label} · ${slot.start}–${slot.end}`,
+                      })),
+                      ...(row.periods.length > 0 &&
+                      !classSlots.some((slot) => slot.label === row.slot)
+                        ? [
+                            {
+                              value: row.slot,
+                              label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
+                            },
+                          ]
+                        : []),
+                      { value: "custom", label: t("courses.customTime") },
+                    ]}
+                  />
+                  {row.slot === "custom" && (
+                    <div className="timeRange">
+                      <UiInput
+                        type="time"
+                        aria-label={t("courses.starts")}
+                        value={row.startTime}
+                        onChange={(e) =>
+                          setRow(index, { startTime: e.target.value })
+                        }
+                      />
+                      <UiInput
+                        type="time"
+                        aria-label={t("courses.ends")}
+                        value={row.endTime}
+                        onChange={(e) =>
+                          setRow(index, { endTime: e.target.value })
+                        }
+                      />
+                    </div>
+                  )}
+                  <UiInput
+                    aria-label={t("common.room")}
+                    placeholder={t("common.room")}
+                    value={row.room}
+                    onChange={(e) => setRow(index, { room: e.target.value })}
+                  />
+                  <UiButton
+                    type="button"
+                    className="iconButton"
+                    aria-label={t("courses.removeMeeting")}
+                    onClick={() => setRows(rows.filter((_, i) => i !== index))}
+                  >
+                    ×
+                  </UiButton>
+                </div>
+              ))}
+              {!rows.length && (
+                <EmptyState compact icon={CalendarPlus}>
+                  {t("courses.noMeetingsAddOneAbove")}
+                </EmptyState>
+              )}
+            </div>
+          )}
           {error && (
             <p className="formError" role="alert">
               {error}
@@ -573,11 +612,12 @@ export function EventEditor({
   defaults?: Pick<NewEventDraft, "days" | "startTime" | "endTime">;
   term: TermId;
   onClose: () => void;
-  onSave: (draft: EventDraft) => Promise<unknown> | void;
+  /** The fields the person changed, or all of a new event's. */
+  onSave: (draft: Partial<EventDraft>) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
 }) {
   const submission = useSubmissionGuard();
-  const [draft, setDraft] = useState<EventDraft>({
+  const [shown] = useState<EventDraft>({
     title: event?.title ?? "",
     room: event?.room ?? "",
     days: event?.days ?? defaults?.days ?? [],
@@ -585,6 +625,7 @@ export function EventEditor({
     endTime: event?.endTime ?? defaults?.endTime ?? "",
     color: event?.color,
   });
+  const [draft, setDraft] = useState(shown);
   const [error, setError] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -600,11 +641,12 @@ export function EventEditor({
         color: draft.color,
       });
       if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
-      await onSave({
-        ...draft,
-        title: draft.title.trim(),
-        room: draft.room.trim(),
-      });
+      const changed = changedFields(event && shown, draft);
+      const { days, startTime, endTime } = draft;
+      // The days and times say one thing together, so they go together.
+      const when = { days, startTime, endTime };
+      const moved = Object.keys(when).some((key) => key in changed);
+      await onSave({ ...changed, ...(moved && when) });
     });
   };
   return (

@@ -822,6 +822,23 @@ summary,
   border-radius: 9px;
   background: var(--surface-2);
 }
+/* A school course's meeting: its time as text, the room, and the way back to
+   the school's room; under them, what the school changed since. */
+.meetingRow.schoolTime {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.8fr) auto;
+}
+.schoolTime .roomConflictActions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+.roomConflict {
+  display: block;
+  color: var(--warn);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
 .meetingRow .timeRange {
   grid-column: 1 / -1;
   display: flex;
@@ -1383,7 +1400,7 @@ summary,
   padding-block: 5px;
 }
 
-/* Reduced motion (slotledger approach/motion-reduced): nothing moves, but
+/* Reduced motion (slotledger approach/motion-tokens): nothing moves, but
    changes still read. Every animation and transition runs at the fast
    duration without delay; the keyframes that move or scale become plain
    fades, and the indicators that slide jump instead. */

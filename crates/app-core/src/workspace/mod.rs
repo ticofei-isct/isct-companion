@@ -3,7 +3,7 @@
 //! An intent reads its declared fields and writes them under one SQLite
 //! IMMEDIATE transaction. A form checks the displayed row's full edit version
 //! under that lock. The commit tells shells which queries to refresh
-//! (`approach/workspace-revision-conflict`).
+//! (`approach/single-commit-path-events`).
 
 mod calendar;
 mod catalog;
@@ -101,16 +101,30 @@ pub enum WorkspaceIntent {
     RemoveTerm {
         term_id: String,
     },
+    /// Creates a course, or changes `course_id`: only the fields the draft
+    /// carries are written, over whatever they hold by now, and a null clears
+    /// the person's own.
     SaveCourse {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
+        course_id: Option<String>,
+    },
+    /// Sets the room of one weekly slot of a school course
+    /// (`Occurrence.roomSlot`) for its whole quarter. An empty room, or the
+    /// school's, follows the school again.
+    SetCourseRoom {
+        course_id: String,
+        slot: String,
+        room: String,
+        /// The school's room the form showed. When the school gives another
+        /// by now, the course shows both (`CourseDetail.roomConflicts`).
+        base: String,
     },
     DeleteCourseBatch {
-        courses: Vec<EditedRow>,
+        course_ids: Vec<String>,
     },
     RemoveCatalogPlans {
         course_ids: Vec<String>,
@@ -138,16 +152,20 @@ pub enum WorkspaceIntent {
         term_id: String,
         offering_ids: Vec<String>,
     },
+    /// Adds a weekly event, or changes `event_id`: only the fields the draft
+    /// carries are written, over whatever they hold by now. The days and
+    /// times mean something only together, so a form that changed one of them
+    /// sends all three.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
+        event_id: Option<String>,
     },
     DeleteEvent {
-        event: EditedRow,
+        event_id: String,
     },
     /// Copies every weekly event of `from_term_id` into `term_id`.
     CopyEvents {
@@ -176,13 +194,6 @@ pub enum WorkspaceIntent {
     },
     DeleteSubscription {
         subscription_id: String,
-    },
-    SaveScheduleOverride {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        draft: Value,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
     },
     /// Replaces an exam's personal date, time and room. A field that is
     /// empty or equals the published value follows the source.
@@ -238,9 +249,6 @@ pub enum WorkspaceIntent {
     /// `MarkSession` or `LinkExam` with the previous value restores it.
     RemoveExam {
         exam_key: String,
-    },
-    DeleteScheduleOverride {
-        override_id: String,
     },
     SetScheduledTaskEnabled {
         task_id: String,
@@ -363,9 +371,9 @@ pub enum WorkspaceIntent {
     },
 }
 
-/// The row a form edits, as the form was opened on it. The save is refused
-/// when the row changed or was deleted since
-/// (`approach/workspace-revision-conflict`).
+/// The row a form that saves whole edits, as the form was opened on it. The
+/// save is refused when the row changed or was deleted since
+/// (`approach/single-commit-path-events`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -442,11 +450,11 @@ impl WorkspaceIntent {
             | Self::DismissAnnouncement { .. }
             | Self::SetClassGroup { .. } => &[],
             Self::EditAcademicProfile { .. } => &[],
-            Self::SaveCalendarException { .. }
-            | Self::DeleteCalendarException { .. }
-            | Self::SaveScheduleOverride { .. }
-            | Self::DeleteScheduleOverride { .. } => &[Calendar],
+            Self::SaveCalendarException { .. } | Self::DeleteCalendarException { .. } => {
+                &[Calendar]
+            }
             Self::SetCourseOnTimetable { .. }
+            | Self::SetCourseRoom { .. }
             | Self::RecordLesson { .. }
             | Self::RemoveLessonMark { .. }
             | Self::SetLessonMarks { .. } => &[Courses],
@@ -562,50 +570,55 @@ impl WorkspaceService {
     }
 }
 
-/// Saves one weekly personal event in `term_id` and returns its id. Shared
-/// by the `SaveEvent` intent and agent tools, so both meet one set of rules
+/// Saves one weekly personal event in `term_id` and returns its id. An edit
+/// writes only the fields `draft` carries. Shared by the `SaveEvent` intent
+/// and agent tools, so both meet one set of rules
 /// (`data::records::validate_local_record`).
 pub(crate) fn save_event(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     draft: &Value,
     term_id: &str,
-    editing: Option<EditedRow>,
+    event_id: Option<&str>,
 ) -> Result<String, DataError> {
     validate_term(term_id)?;
-    let mut row = Map::new();
+    let mut fields = Map::new();
     for key in ["title", "room", "days", "startTime", "endTime", "color"] {
-        row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
+        let Some(value) = draft.get(key).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        let value = match value {
+            Value::String(text) => text.trim().into(),
+            Value::Array(days) => {
+                let mut days = days.clone();
+                days.sort_by_key(Value::as_u64);
+                days.dedup();
+                days.into()
+            }
+            other => other.clone(),
+        };
+        fields.insert(key.into(), value);
     }
-    if let Some(Value::String(title)) = row.get_mut("title") {
-        *title = title.trim().to_string();
+    fields.insert("termId".into(), term_id.into());
+    match event_id {
+        Some(id) => {
+            live_row(current, "events", id)?;
+            write.patch("personal_events", id, fields)?;
+            Ok(id.into())
+        }
+        None => {
+            fields.entry("room").or_insert_with(|| "".into());
+            if !fields.contains_key("color") {
+                let color = crate::schedule::event_color(&Value::Object(fields.clone()));
+                fields.insert("color".into(), color.into());
+            }
+            fields.insert("kind".into(), "event".into());
+            let id = Uuid::now_v7().to_string();
+            fields.insert("id".into(), id.as_str().into());
+            write.put("personal_events", fields.into(), None)?;
+            Ok(id)
+        }
     }
-    if row.get("color").is_none_or(Value::is_null) {
-        let color = crate::schedule::event_color(&Value::Object(row.clone()));
-        row.insert("color".into(), Value::String(color));
-    }
-    match row.get_mut("room") {
-        Some(Value::String(room)) => *room = room.trim().to_string(),
-        Some(room) => *room = Value::String(String::new()),
-        None => {}
-    }
-    if let Some(Value::Array(days)) = row.get_mut("days") {
-        days.sort_by_key(|day| day.as_u64());
-        days.dedup();
-    }
-    save_simple_record(
-        write,
-        current,
-        "events",
-        "personal_events",
-        Value::Object(row),
-        editing,
-        |row| {
-            row.insert("kind".into(), Value::String("event".into()));
-            row.insert("termId".into(), Value::String(term_id.into()));
-            Ok(())
-        },
-    )
 }
 
 pub(crate) fn delete_event(
@@ -630,7 +643,10 @@ fn copy_events(
     }
     let events: Vec<Value> = rows(current, "events")?
         .filter(|row| {
-            not_deleted(row) && object_string(row, "termId").as_deref() == Some(from_term_id)
+            // A one-date event an older app synced has no weekday to copy.
+            not_deleted(row)
+                && object_string(row, "termId").as_deref() == Some(from_term_id)
+                && row["days"].as_array().is_some_and(|days| !days.is_empty())
         })
         .cloned()
         .collect();
@@ -710,10 +726,29 @@ fn apply_intent(
         WorkspaceIntent::SaveCourse {
             draft,
             term_id,
-            editing,
-        } => save_course(write, current, draft, term_id, editing),
-        WorkspaceIntent::DeleteCourseBatch { courses } => {
-            delete_course_batch(write, current, courses)
+            course_id,
+        } => save_course(
+            write,
+            current,
+            draft,
+            term_id,
+            course_id.as_deref(),
+            school.rooms.table(),
+        ),
+        WorkspaceIntent::SetCourseRoom {
+            course_id,
+            slot,
+            room,
+            base,
+        } => set_course_room(
+            write,
+            current,
+            &course_id,
+            json!({"slot": slot, "room": room, "base": base}),
+            school.rooms.table(),
+        ),
+        WorkspaceIntent::DeleteCourseBatch { course_ids } => {
+            delete_course_batch(write, current, course_ids)
         }
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids,
@@ -751,12 +786,9 @@ fn apply_intent(
         WorkspaceIntent::SaveEvent {
             draft,
             term_id,
-            editing,
-        } => save_event(write, current, &draft, &term_id, editing).map(|_| ()),
-        WorkspaceIntent::DeleteEvent { event } => {
-            edited_row(current, "events", &event)?;
-            delete_event(write, current, &event.id)
-        }
+            event_id,
+        } => save_event(write, current, &draft, &term_id, event_id.as_deref()).map(|_| ()),
+        WorkspaceIntent::DeleteEvent { event_id } => delete_event(write, current, &event_id),
         WorkspaceIntent::CopyEvents {
             from_term_id,
             term_id,
@@ -782,23 +814,6 @@ fn apply_intent(
             "subscriptions",
             &subscription_id,
         ),
-        WorkspaceIntent::SaveScheduleOverride { draft, editing } => {
-            if draft["targetKind"] == "exam" {
-                return Err(DataError::InvalidInput(
-                    "Use editExam or linkExam to change an exam.".into(),
-                ));
-            }
-            save_simple_record(
-                write,
-                current,
-                "scheduleOverrides",
-                "schedule_overrides",
-                draft,
-                editing,
-                |_| Ok(()),
-            )
-            .map(|_| ())
-        }
         WorkspaceIntent::EditExam {
             exam_key,
             date,
@@ -859,13 +874,6 @@ fn apply_intent(
             let row = crate::schedule::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
-        WorkspaceIntent::DeleteScheduleOverride { override_id } => delete_visible(
-            write,
-            current,
-            "scheduleOverrides",
-            "schedule_overrides",
-            &override_id,
-        ),
         WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
             set_scheduled_task_enabled(write, current, &task_id, enabled)
         }
@@ -1113,8 +1121,14 @@ fn rows<'a>(
         .ok_or_else(|| format!("workspace {field} must be an array").into())
 }
 
-/// The row a form edits, still live. A target deleted since the form opened
-/// is a conflict, not a row to bring back.
+/// The row an edit names, still live. One deleted since the form opened is a
+/// conflict, not a row to bring back.
+fn live_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Result<&'a Value, DataError> {
+    visible_row(workspace, field, id)
+        .ok_or_else(|| DataError::conflict(format!("{field}/{id} was deleted")))
+}
+
+/// The row a form that saves whole edits, as that form showed it.
 fn edited_row<'a>(
     workspace: &'a Value,
     field: &str,

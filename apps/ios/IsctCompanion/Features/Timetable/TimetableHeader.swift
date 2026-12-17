@@ -7,6 +7,8 @@ import TipKit
 /// grid; the chip and the range open the week picker.
 struct TimetableHeader: View {
     let monday: Date
+    /// How many days the grid shows from Monday.
+    let days: Int
     let year: TimetableYear?
     /// The shown week's quarter; none between quarters.
     let exportTerm: String?
@@ -28,7 +30,7 @@ struct TimetableHeader: View {
                 actions.fixedSize()
             }
             Button(action: openPicker) {
-                Text(weekDateRange(from: monday))
+                Text(weekDateRange(from: monday, days: days))
                     .font(.largeTitle.bold().monospacedDigit())
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
@@ -104,7 +106,7 @@ struct TimetableHeader: View {
     }
 }
 
-func weekDateRange(from monday: Date) -> String {
-    let friday = Calendar.tokyo.date(byAdding: .day, value: 4, to: monday) ?? monday
-    return "\(Format.shownDate(monday)) – \(Format.shownDate(friday))"
+func weekDateRange(from monday: Date, days: Int = 5) -> String {
+    let last = Calendar.tokyo.date(byAdding: .day, value: days - 1, to: monday) ?? monday
+    return "\(Format.shownDate(monday)) – \(Format.shownDate(last))"
 }

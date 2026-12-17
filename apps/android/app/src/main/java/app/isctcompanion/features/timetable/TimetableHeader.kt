@@ -41,12 +41,14 @@ import java.time.LocalDate
 @Composable
 internal fun TimetableHeader(
     monday: LocalDate,
+    /** How many days the grid shows from Monday. */
+    days: Int,
     year: TimetableYear?,
     term: String?,
+    atThisWeek: Boolean,
     openPicker: () -> Unit,
     toToday: () -> Unit,
 ) {
-    val atThisWeek = monday == thisWeek()
     Column(
         Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2, end = Theme.space2),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
@@ -68,7 +70,7 @@ internal fun TimetableHeader(
                 fontWeight = FontWeight.Bold,
                 lineHeight = TextUnit.Unspecified,
             )
-            val range = weekDateRange(monday)
+            val range = weekDateRange(monday, days)
             CountingText(
                 range,
                 Modifier
@@ -139,7 +141,7 @@ private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
     return week?.let { weekLabel(it, year) } ?: t("timetable.academicYear", "year" to year.year)
 }
 
-internal fun weekDateRange(monday: LocalDate): String {
-    val friday = monday.plusDays(4)
-    return "${Format.shownDate(monday)} – ${Format.shownDate(friday)}"
+internal fun weekDateRange(monday: LocalDate, days: Int = 5): String {
+    val last = monday.plusDays(days - 1L)
+    return "${Format.shownDate(monday)} – ${Format.shownDate(last)}"
 }

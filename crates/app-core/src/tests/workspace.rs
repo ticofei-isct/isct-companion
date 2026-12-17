@@ -150,57 +150,54 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     assert_eq!(background(&mac), merged);
 }
 
+/// A form open while another device's edit arrives saves its own fields over
+/// it and leaves the rest, as two devices' edits merge.
 #[test]
-fn a_form_saves_only_onto_the_row_it_was_opened_on() {
-    let service = service("row-revision");
-    let save = |editing: Option<EditedRow>, title: &str| {
+fn an_edit_keeps_what_another_device_changed_and_a_deleted_event_stays_deleted() {
+    let (mac, phone) = (service("edit-mac"), service("edit-phone"));
+    let save = |service: &WorkspaceService, id: Option<&str>, draft: Value| {
         service.apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            draft,
             term_id: "2026-3Q".into(),
-            editing,
+            event_id: id.map(str::to_owned),
         })
     };
-    // What the editor sends: the event it opened, as the view showed it.
-    let opened = |back: &ReadBack| EditedRow::current(&back.workspace["events"][0]).unwrap();
-    let created = save(None, "Original").unwrap();
-    let edited = save(Some(opened(&created)), "Edited here").unwrap();
+    let receive = |to: &WorkspaceService, from: &WorkspaceService| {
+        to.store
+            .merge_cloud_data(
+                &from.store.export_document().unwrap(),
+                crate::data::WorkspaceChangeSource::CloudSync,
+            )
+            .unwrap();
+    };
+    let created = save(
+        &mac,
+        None,
+        json!({"title":"Original","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+    )
+    .unwrap();
+    let id = created.workspace["events"][0]["id"].as_str().unwrap();
+    receive(&phone, &mac);
 
-    // Another device edited the same revision offline and later; its edit
-    // wins the merge without changing its revision.
-    let backup = crate::backup::BackupService::new(service.store.clone());
-    let mut document = backup.snapshot().unwrap();
-    for row in document["tables"]["personal_events"]
-        .as_array_mut()
-        .unwrap()
-    {
-        row["title"] = json!("Renamed elsewhere");
-        row["updatedAt"] = json!("2030-01-01T00:00:00Z");
-        row["updatedBy"] = json!("other-device");
-    }
-    backup
-        .apply(&document, crate::data::WorkspaceChangeSource::CloudSync)
-        .unwrap();
-    let merged = service.read_back().unwrap();
-    assert_eq!(merged.workspace["events"][0]["title"], "Renamed elsewhere");
-    let stale = save(Some(opened(&edited)), "Edited on an old form").unwrap_err();
-    assert!(matches!(stale, DataError::Conflict(_)));
-    assert_eq!(service.read_back().unwrap().seq, merged.seq);
-
-    let saved = save(Some(opened(&merged)), "Edited on the current form").unwrap();
+    save(&mac, Some(id), json!({"title":"Renamed"})).unwrap();
+    receive(&phone, &mac);
+    let saved = save(&phone, Some(id), json!({"room":"W8E-307"})).unwrap();
+    let event = &saved.workspace["events"][0];
     assert_eq!(
-        saved.workspace["events"][0]["title"],
-        "Edited on the current form"
+        (&event["title"], &event["room"]),
+        (&json!("Renamed"), &json!("W8E-307"))
     );
-    // A form open on an event deleted meanwhile does not bring it back.
-    service
-        .apply(WorkspaceIntent::DeleteEvent {
-            event: opened(&saved),
-        })
-        .unwrap();
-    let deleted = service.read_back().unwrap();
-    let revived = save(Some(opened(&saved)), "Brought back").unwrap_err();
+
+    mac.apply(WorkspaceIntent::DeleteEvent {
+        event_id: id.into(),
+    })
+    .unwrap();
+    receive(&phone, &mac);
+    let deleted = phone.read_back().unwrap();
+    assert!(deleted.workspace["events"][0]["deletedAt"].is_string());
+    let revived = save(&phone, Some(id), json!({"title":"Brought back"})).unwrap_err();
     assert!(matches!(revived, DataError::Conflict(_)));
-    assert_eq!(service.read_back().unwrap().seq, deleted.seq);
+    assert_eq!(phone.read_back().unwrap().seq, deleted.seq);
 }
 
 /// A school site's pages take its styles only while this device's switch for
@@ -560,7 +557,7 @@ fn invalid_record_rolls_back_the_whole_intent() {
         .apply(WorkspaceIntent::SaveEvent {
             draft: json!({"title":"Missing required event fields"}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            event_id: None,
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
@@ -580,7 +577,7 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
                 "endTime":"15:10", "date":"2026-10-14", "blocking":true
             }),
             term_id: "2026-3Q".into(),
-            editing: None,
+            event_id: None,
         })
         .unwrap();
     let event = &saved.workspace["events"][0];
@@ -609,12 +606,37 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
             .apply(WorkspaceIntent::SaveEvent {
                 draft,
                 term_id: "2026-3Q".into(),
-                editing: None,
+                event_id: None,
             })
             .unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)));
         assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
+
+    // An edit writes the field it carries and leaves the rest, the colour too.
+    let moved = service
+        .apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"endTime":"16:00"}),
+            term_id: "2026-3Q".into(),
+            event_id: event["id"].as_str().map(str::to_owned),
+        })
+        .unwrap();
+    let event = &moved.workspace["events"][0];
+    assert_eq!(
+        (
+            &event["title"],
+            &event["days"],
+            &event["startTime"],
+            &event["endTime"]
+        ),
+        (
+            &json!("Lab meeting"),
+            &json!([1, 3]),
+            &json!("13:30"),
+            &json!("16:00")
+        )
+    );
+    assert_eq!(event["color"], color);
 
     let copied = service
         .apply(WorkspaceIntent::CopyEvents {
@@ -852,7 +874,7 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
         WorkspaceIntent::SaveCourse {
             draft: json!({"code":"CSC.T999","title":"Sitting in","instructor":"Teacher","credits":1,"meetings":[]}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            course_id: None,
         },
     );
     let course_id = joined.workspace["courses"]
@@ -941,26 +963,6 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
         },
     );
     assert_eq!(titles(&board(&reopened).today.pinned), ["Audit essay"]);
-}
-
-#[test]
-fn schedule_override_periods_must_name_a_class_slot() {
-    let service = service("override-periods");
-    let original = service.read_back().unwrap();
-    for draft in [
-        json!({"targetKey":"course-weekly-0-2026-10-14","targetKind":"course","periods":[5,3],"hidden":false}),
-        // Exams have their own intents so a link cannot freeze published facts.
-        json!({"targetKey":"exam:any","targetKind":"exam","courseId":"course","hidden":false}),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::SaveScheduleOverride {
-                draft,
-                editing: None,
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().seq, original.seq);
-    }
 }
 
 #[test]
@@ -1302,7 +1304,7 @@ fn a_course_form_is_judged_as_saving_judges_it() {
         service.apply(WorkspaceIntent::SaveCourse {
             draft: json!({"title":"Seminar","meetings":meetings}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            course_id: None,
         })
     };
     let fine = vec![
@@ -1445,7 +1447,6 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
             crate::data::WorkspaceChangeSource::CloudSync,
         )
         .unwrap();
-    let opened = tablet.read_back().unwrap();
     let mut competing = phone.store.export_document().unwrap();
     // These aliases counted edits independently. A larger revision on the
     // older physical row must not displace the most recently edited one.
@@ -1465,19 +1466,12 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
         .store
         .merge_cloud_data(&competing, crate::data::WorkspaceChangeSource::CloudSync)
         .unwrap();
-    let stale = WorkspaceIntent::SaveCourse {
-        draft: json!({"title":"stale"}),
-        term_id: "2026-3Q".into(),
-        editing: Some(EditedRow::current(course(&opened, &tablet_course)).unwrap()),
-    };
-    assert!(matches!(tablet.apply(stale), Err(DataError::Conflict(_))));
-    let opened = tablet.read_back().unwrap();
     let renamed = mutate(
         &tablet,
         WorkspaceIntent::SaveCourse {
             draft: json!({"title":"Renamed","instructor":"Teacher One","color":"#123456"}),
             term_id: "2026-3Q".into(),
-            editing: Some(EditedRow::current(course(&opened, &tablet_course)).unwrap()),
+            course_id: Some(tablet_course.to_owned()),
         },
     );
     assert_eq!(
@@ -1533,7 +1527,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         WorkspaceIntent::SaveCourse {
             draft: json!({"code":"X.1","title":"Own","instructor":"Me","credits":1,"meetings":[]}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            course_id: None,
         },
     );
     let manual_id = manual.workspace["courses"]
@@ -1550,13 +1544,9 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     let rename = |title: &str| WorkspaceIntent::SaveCourse {
         draft: json!({"title":title,"instructor":"Teacher A","color":"#123456"}),
         term_id: "2026-3Q".into(),
-        editing: Some(EditedRow::current(course(&added, &catalog_id)).unwrap()),
+        course_id: Some(catalog_id.to_owned()),
     };
-    let renamed = mutate(&service, rename("Renamed"));
-    // A second editor opened on the same course before that save is stale.
-    let error = service.apply(rename("Renamed twice")).unwrap_err();
-    assert!(matches!(error, DataError::Conflict(_)));
-    assert_eq!(service.read_back().unwrap().seq, renamed.seq);
+    mutate(&service, rename("Renamed"));
     let marked = mutate(
         &service,
         WorkspaceIntent::RecordLesson {
@@ -1686,7 +1676,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     let deleted = mutate(
         &service,
         WorkspaceIntent::DeleteCourseBatch {
-            courses: vec![EditedRow::current(course(&removed, &manual_id)).unwrap(); 2],
+            course_ids: vec![manual_id.clone(); 2],
         },
     );
     assert!(
@@ -2014,7 +2004,7 @@ fn a_catalog_add_replaces_drafts_only_when_no_registered_course_clashes() {
                 {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"R1"}
             ]}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            course_id: None,
         },
     );
     let clashing = |keep_clashes| WorkspaceIntent::AddCatalogCourses {
@@ -2100,7 +2090,7 @@ fn a_catalog_add_judges_clashes_as_the_timetable_draws_them() {
                 {"days":[1],"periods":[],"startTime":"10:00","endTime":"11:00","room":"R1"}
             ]}),
             term_id: "2026-3Q".into(),
-            editing: None,
+            course_id: None,
         },
     );
     assert!(matches!(
@@ -2142,7 +2132,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
                 "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
             }]}),
             term_id: "2026-1Q".into(),
-            editing: None,
+            course_id: None,
         },
     );
     let course_id = saved.workspace["courses"]
@@ -2481,7 +2471,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let unchanged = run(
         &service,
         WorkspaceIntent::DeleteCourseBatch {
-            courses: vec![EditedRow::current(course).unwrap()],
+            course_ids: vec![course["id"].as_str().unwrap().to_owned()],
         },
     )
     .unwrap();
@@ -2910,4 +2900,204 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
             ["assignmentLeadMinutes"],
         json!([180, 17])
     );
+}
+
+/// The course a published offering becomes on a device that plans it.
+fn planned(service: &WorkspaceService, term: &str, offering: &Value) -> String {
+    let added = mutate(
+        service,
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: term.into(),
+            offerings: vec![offering.clone()],
+            keep_clashes: false,
+        },
+    );
+    let courses = added.workspace["courses"].as_array().unwrap();
+    let course = courses
+        .iter()
+        .find(|course| course["offeringId"] == offering["id"])
+        .unwrap();
+    course["id"].as_str().unwrap().to_owned()
+}
+
+/// Saves a school course's form opened on what the device holds now.
+fn save_school_course(
+    service: &WorkspaceService,
+    id: &str,
+    draft: Value,
+) -> Result<ReadBack, DataError> {
+    let shown = service.read_back()?;
+    service.apply(WorkspaceIntent::SaveCourse {
+        draft,
+        term_id: course(&shown, id)["termId"].as_str().unwrap().into(),
+        course_id: Some(id.to_owned()),
+    })
+}
+
+fn shown_rooms(snapshot: &ReadBack, id: &str) -> Vec<String> {
+    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .meetings
+        .into_iter()
+        .map(|meeting| meeting.room)
+        .collect()
+}
+
+/// A school course's form keeps the rooms the person sets, two devices that
+/// each set another class's room keep both, and what the school sets is
+/// refused instead of reported saved.
+#[test]
+fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
+    let offering = crate::subscriptions::tests::science("202602375");
+    let (mac, pc) = (service("rooms-mac"), service("rooms-pc"));
+    let id = planned(&mac, "2026-3Q", &offering);
+    let room = |slot: &str, room: &str| json!({"title":"Systems","rooms":[{"slot":slot,"room":room,"base":"W8E-307"}]});
+    let (monday, thursday) = ("2026-3Q:1:5-6", "2026-3Q:4:3-4");
+
+    let changed = save_school_course(&mac, &id, room(monday, "M-178")).unwrap();
+    assert_eq!(shown_rooms(&changed, &id), ["M-178", "W8E-307"]);
+    // An edit that says nothing of the rooms leaves them.
+    let renamed = save_school_course(&mac, &id, json!({"title":"Sys"})).unwrap();
+    assert_eq!(shown_rooms(&renamed, &id), ["M-178", "W8E-307"]);
+
+    // A room set from the timetable touches nothing else, and a form that
+    // carries only a room neither.
+    let there = planned(&pc, "2026-3Q", &offering);
+    let named = course(&pc.read_back().unwrap(), &there)["title"].clone();
+    let set = |base: &str| {
+        pc.apply(WorkspaceIntent::SetCourseRoom {
+            course_id: there.clone(),
+            slot: thursday.into(),
+            room: "W9-324".into(),
+            base: base.into(),
+        })
+    };
+    let roomed = set("W8E-307").unwrap();
+    assert_eq!(course(&roomed, &there)["title"], named);
+    assert!(course(&roomed, &there)["overrides"].get("title").is_none());
+    assert!(course(&roomed, &there)["overrides"].get("color").is_none());
+    mac.store
+        .merge_cloud_data(
+            &pc.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    let merged = mac.read_back().unwrap();
+    assert_eq!(shown_rooms(&merged, &id), ["M-178", "W9-324"]);
+
+    let mut moved = course(&merged, &id)["meetings"].clone();
+    moved[0]["days"] = json!([3]);
+    for refused in [
+        json!({"title":"Sys","credits":4}),
+        json!({"title":"Sys","code":"X.1"}),
+        json!({"title":"Sys","instructionLanguage":"en"}),
+        json!({"title":"Sys","meetings":moved}),
+    ] {
+        assert!(save_school_course(&mac, &id, refused).is_err());
+    }
+    assert_eq!(mac.read_back().unwrap().seq, merged.seq);
+
+    let cleared = save_school_course(&mac, &id, room(monday, "")).unwrap();
+    assert_eq!(shown_rooms(&cleared, &id), ["W8E-307", "W9-324"]);
+}
+
+/// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
+/// before that stays and is flagged until the person decides; one the school
+/// itself moved to is no conflict.
+#[test]
+fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
+    let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
+    let before = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/before.json"
+    ));
+    let after = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/after.json"
+    ));
+    let set = |room: &str, base: &str| json!({"title":"Stat","rooms":[{"slot":"2026-4Q:5:3-4","room":room,"base":base}]});
+    let open = |snapshot: &ReadBack, id: &str| {
+        crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+            .room_conflicts
+            .into_iter()
+            .map(|conflict| (conflict.room, conflict.school_room))
+            .collect::<Vec<_>>()
+    };
+    let flagged = |own: &str, school: &str| vec![(own.to_owned(), Some(school.to_owned()))];
+    for (own, decision) in [("M-178", "M-178"), ("M-178", "M-103"), ("M-103", "M-103")] {
+        let service = service("rooms-changed");
+        let publish = |release: &Value| {
+            service
+                .store
+                .catalog_upsert_offerings(std::slice::from_ref(release))
+                .unwrap();
+            service.read_back().unwrap()
+        };
+        let id = planned(&service, "2026-4Q", &before);
+        let set_before = save_school_course(&service, &id, set(own, "M-157")).unwrap();
+        assert_eq!(open(&set_before, &id), []);
+
+        publish(&after);
+        // A room chosen on a form that still shows M-157 is kept and flagged.
+        let unseen = save_school_course(&service, &id, set("M-110", "M-157")).unwrap();
+        assert_eq!(open(&unseen, &id), flagged("M-110", "M-103"));
+        save_school_course(&service, &id, set(own, "M-157")).unwrap();
+        // Saving the form for its name decides nothing.
+        let moved = save_school_course(&service, &id, json!({"title":"Thermo"})).unwrap();
+        assert_eq!(shown_rooms(&moved, &id), [own]);
+        let caught_up = own == "M-103";
+        let expected = if caught_up {
+            vec![]
+        } else {
+            flagged(own, "M-103")
+        };
+        assert_eq!(open(&moved, &id), expected);
+
+        let decided = save_school_course(&service, &id, set(decision, "M-103")).unwrap();
+        assert_eq!(shown_rooms(&decided, &id), [decision]);
+        assert_eq!(open(&decided, &id), []);
+        // The school's room chosen follows the school again; one's own stays.
+        let back = publish(&before);
+        if decision == "M-103" {
+            assert_eq!(shown_rooms(&back, &id), ["M-157"]);
+        } else {
+            assert_eq!(shown_rooms(&back, &id), ["M-178"]);
+            assert_eq!(open(&back, &id), flagged("M-178", "M-157"));
+        }
+    }
+}
+
+/// 202630177 publishes one Monday class as 5–8 and 7–8. The timetable and the
+/// course page show it once, also after the person gives it another room, so
+/// the sessions after it keep the index their own edits are stored under.
+#[test]
+fn a_room_set_on_a_class_published_twice_keeps_it_one() {
+    let service = service("rooms-doubled");
+    let offering = crate::subscriptions::tests::science("202630177");
+    let id = planned(&service, "2026-1Q", &offering);
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")
+            .iter()
+            .find(|course| course["id"] == id.as_str())
+            .unwrap()["meetings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = service.read_back().unwrap();
+    let detail = crate::schedule::course_detail(&before.workspace, &before.school, &id);
+    // It runs in 1Q and 2Q, and its page lists both quarters.
+    let quarter = Some(vec!["2026-1Q".to_owned()]);
+    let listed = detail
+        .meetings
+        .iter()
+        .filter(|meeting| meeting.term_ids == quarter);
+    assert_eq!(listed.count(), classes(&before).len());
+    let monday = &detail.meetings[0];
+    assert_eq!(monday.slot.as_deref(), Some("2026-1Q:1:5-8"));
+    let draft = json!({"title":"x","rooms":[
+        {"slot":monday.slot,"room":"M-178","base":monday.room}
+    ]});
+    let after = save_school_course(&service, &id, draft).unwrap();
+    assert_eq!(classes(&after), classes(&before));
+    assert_eq!(shown_rooms(&after, &id)[0], "M-178");
 }

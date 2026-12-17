@@ -1,4 +1,4 @@
-import { editedRow } from "../../lib/workspace-intents";
+import { errorCode } from "../../platform/native-error";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
@@ -110,6 +110,7 @@ export function CourseEditors({
     : undefined;
   const canRemovePlan =
     workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
+  const canEditSchedule = !editorCourse || Boolean(placement?.canEditSchedule);
   const currentTerm = workspaceView.currentTerm;
   // A new event starts as Core lays it out: the cell's day and periods when
   // a timetable cell asked for it, else today's weekday at 5–6限.
@@ -123,6 +124,22 @@ export function CourseEditors({
     },
     Boolean(adding),
   );
+  // The one conflict a course's or event's own save meets: it was deleted
+  // while the form was open.
+  const unlessDeleted = async (write: Promise<unknown>, close: () => void) => {
+    try {
+      await write;
+      close();
+      return true;
+    } catch (error) {
+      if (errorCode(error) !== "conflict") throw error;
+      close();
+      notify.info(t("timetable.deletedElsewhere"));
+      return false;
+    }
+  };
+  const closeCourse = () => courseEditors.editCourse(null);
+  const closeEvent = () => courseEditors.editEvent(null);
   // Without Core's answer the editor still opens, with nothing chosen.
   const freshReady = !adding || !fresh.pending || Boolean(fresh.error);
   return (
@@ -159,38 +176,44 @@ export function CourseEditors({
               ? (placement?.timetable ?? null)
               : { kind: "manual", visible: true }
           }
+          canEditSchedule={canEditSchedule}
           deletingPlan={canRemovePlan && !placement?.canDeleteCourse}
-          onClose={() => courseEditors.editCourse(null)}
+          onClose={closeCourse}
           onSave={async (draft) => {
-            await academicIntentOrThrow({
+            const write = academicIntentOrThrow({
               kind: "saveCourse",
               draft: {
-                title: draft.title.trim(),
-                code: draft.code.trim(),
-                instructor: draft.instructor.trim(),
+                title: draft.title?.trim(),
+                code: draft.code?.trim(),
+                instructor: draft.instructor?.trim(),
                 credits: draft.credits,
                 instructionLanguage: draft.language,
                 color: draft.color,
-                url: draft.url.trim() || undefined,
+                // Emptied, it is cleared.
+                url:
+                  draft.url === undefined
+                    ? undefined
+                    : draft.url.trim() || null,
                 meetings: draft.meetings,
+                rooms: draft.rooms,
                 onTimetable: draft.onTimetable,
               },
               termId: editorCourse?.termId ?? courseEditor.term,
-              editing: editorCourse && editedRow(editorCourse),
+              courseId: editorCourse?.id,
             });
-            courseEditors.editCourse(null);
-            notify.info(
-              courseEditor.course ? t("app.courseSaved") : t("app.courseAdded"),
-            );
+            if (await unlessDeleted(write, closeCourse))
+              notify.info(
+                t(courseEditor.course ? "app.courseSaved" : "app.courseAdded"),
+              );
           }}
           onDelete={
             editorCourse && (placement?.canDeleteCourse || canRemovePlan)
               ? async () => {
-                  await academicIntentOrThrow(
+                  const write = academicIntentOrThrow(
                     placement?.canDeleteCourse
                       ? {
                           kind: "deleteCourseBatch",
-                          courses: [editedRow(editorCourse)],
+                          courseIds: [editorCourse.id],
                         }
                       : {
                           kind: "removeCatalogPlans",
@@ -198,14 +221,14 @@ export function CourseEditors({
                           termId: courseEditor.term,
                         },
                   );
-                  courseEditors.editCourse(null);
-                  notify.info(
-                    t(
-                      placement?.canDeleteCourse
-                        ? "app.courseDeleted"
-                        : "courses.coursePlanRemoved",
-                    ),
-                  );
+                  if (await unlessDeleted(write, closeCourse))
+                    notify.info(
+                      t(
+                        placement?.canDeleteCourse
+                          ? "app.courseDeleted"
+                          : "courses.coursePlanRemoved",
+                      ),
+                    );
                 }
               : undefined
           }
@@ -220,26 +243,26 @@ export function CourseEditors({
           event={eventEditor.event}
           defaults={adding ? fresh.value : undefined}
           term={eventEditor.term}
-          onClose={() => courseEditors.editEvent(null)}
+          onClose={closeEvent}
           onSave={async (draft) => {
-            await academicIntentOrThrow({
+            const write = academicIntentOrThrow({
               kind: "saveEvent",
               draft,
               termId: eventEditor.term,
-              editing: eventEditor.event && editedRow(eventEditor.event),
+              eventId: eventEditor.event?.id,
             });
-            courseEditors.editEvent(null);
-            notify.info(t("app.eventSaved"));
+            if (await unlessDeleted(write, closeEvent))
+              notify.info(t("app.eventSaved"));
           }}
           onDelete={
             eventEditor.event
               ? async () => {
-                  await academicIntentOrThrow({
+                  const write = academicIntentOrThrow({
                     kind: "deleteEvent",
-                    event: editedRow(eventEditor.event!),
+                    eventId: eventEditor.event!.id,
                   });
-                  courseEditors.editEvent(null);
-                  notify.info(t("app.eventDeleted"));
+                  if (await unlessDeleted(write, closeEvent))
+                    notify.info(t("app.eventDeleted"));
                 }
               : undefined
           }

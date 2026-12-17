@@ -665,7 +665,8 @@ impl DataStore {
                                 "instructor": overlay.get("instructor"),
                                 "color": overlay.get("color"),
                                 "lessonLog": overlay.get("lessonLog"),
-                                "extraClasses": overlay.get("extraClasses")
+                                "extraClasses": overlay.get("extraClasses"),
+                                "rooms": overlay.get("rooms")
                             }),
                         );
                     }
@@ -685,11 +686,8 @@ impl DataStore {
                 if let Some(row) = overlay {
                     course["overlayId"] = row["id"].clone();
                 }
-                // The course editor writes a catalog or LMS course's
-                // effective overlay, including its deletion or absence.
+                // A catalog or LMS course changes with its effective overlay.
                 if course.pointer("/source/provider").and_then(Value::as_str) != Some("manual") {
-                    course["editVersion"] =
-                        overlay.map_or_else(|| json!("missing"), |row| row["editVersion"].clone());
                     let rev = overlay.as_ref().and_then(|row| row["rev"].as_u64());
                     course["rev"] = rev.unwrap_or(0).into();
                 }
@@ -718,6 +716,7 @@ impl DataStore {
                 }
             }
             course["color"] = crate::schedule::display_color(course).into();
+            crate::schedule::room_overrides::apply(course);
         }
         let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(
