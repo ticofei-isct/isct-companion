@@ -129,6 +129,17 @@ impl CampusPrinterStatus {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl CampusPrinterStatus {
+    /// Whether `devices`, what `lpstat -v` printed, lists the queue that
+    /// bills this account.
+    pub fn queue_installed(&self, devices: &str) -> bool {
+        self.account
+            .student()
+            .is_some_and(|student| adpt_printer::cups::lists_queue(&student, devices))
+    }
+}
+
 /// One TCP connect to `address` within `within`.
 pub(crate) async fn probe_at(address: SocketAddr, within: Duration) -> PrinterReach {
     match tokio::time::timeout(within, tokio::net::TcpStream::connect(address)).await {
