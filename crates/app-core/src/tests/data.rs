@@ -399,7 +399,8 @@ fn insert_school_assignment(store: &DataStore) {
             "id":"assignment-1", "kind":"assignment", "courseId":"course-1",
             "title":"Work", "details":"", "dueAt":null,
             "sourceKey":"lms:default:assignment:42", "source":{"provider":"lms"},
-            "rev":1, "updatedAt":"2026-10-06T00:00:00Z", "updatedBy":"lms"
+            "rev":1, "updatedAt":"2026-10-06T00:00:00Z", "updatedBy":"lms",
+            "gradedAt":"2026-10-06T00:00:00+00:00"
         }),
         true,
     )
@@ -421,7 +422,7 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
             "id":"assignment-2", "kind":"assignment", "courseId":"course-1",
             "title":"Graded", "details":"", "dueAt":null,
             "sourceKey":"lms:default:assignment:43", "source":{"provider":"lms"},
-            "rev":1, "updatedAt":fresh, "updatedBy":"lms"
+            "rev":1, "updatedAt":fresh, "gradedAt":fresh, "updatedBy":"lms"
         }),
         true,
     )
@@ -437,7 +438,7 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
     let first = mark("assignment-1").unwrap();
     assert_eq!(
         first.workspace["recentSeen"]["grade:assignment-1"],
-        "2026-10-06T00:00:00Z"
+        "2026-10-06T00:00:00+00:00"
     );
     // The first entry is older than the recent window, so it cannot show
     // again and the next mark drops it.
