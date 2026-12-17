@@ -13,15 +13,15 @@ struct TimetableHeader: View {
     let atThisWeek: Bool
     let openPicker: () -> Void
     let toToday: () -> Void
-    /// Opens a new weekly event for today.
-    let addEvent: () -> Void
     @Environment(\.exportCalendar) private var exportCalendar
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
             // One row: the chip takes what the actions leave and shrinks or
             // truncates a label that does not fit, so the export stays at the
-            // trailing edge.
+            // trailing edge. Add no more icons here: with a third action the
+            // chip cut an exam week's name short. A weekly event starts from a
+            // long press on an empty period instead.
             HStack(spacing: Theme.space4) {
                 weekPicker
                 Spacer(minLength: 0)
@@ -38,7 +38,7 @@ struct TimetableHeader: View {
             .buttonStyle(.plain)
             .accessibilityHint(t("timetable.chooseAWeek"))
             // Over the grid so the tip does not take space from the timetable.
-            .popoverTip(TimetableMarkTip(), arrowEdge: .top)
+            .popoverTip(TimetableLongPressTip(), arrowEdge: .top)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Theme.space6)
@@ -82,14 +82,6 @@ struct TimetableHeader: View {
             .disabled(atThisWeek)
             .opacity(atThisWeek ? 0.35 : 1)
             .accessibilityLabel(t("timetable.backToThisWeek"))
-            Button(action: addEvent) {
-                Image(systemName: "plus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel(t("courses.newWeeklyEvent"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.
             Menu {

@@ -67,8 +67,7 @@ struct TimetableScreen: View {
                     exportTerm: shownTerm,
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
-                    addEvent: { newEvent = NewEventRequest(day: AppClock.now) }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
