@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -26,9 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +42,9 @@ import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.DeadlineCourseSearch
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.design.Format
+import app.isctcompanion.design.PickerField
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.TimeField
 import app.isctcompanion.design.Tokyo
 import app.isctcompanion.design.t
 import java.time.Instant
@@ -124,7 +123,6 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, course: DeadlineCourseC
     var url by remember { mutableStateOf(existing?.url.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text(t(if (existing == null) "assignments.newDeadline" else "assignments.editDeadline")) },
@@ -133,9 +131,7 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, course: DeadlineCourseC
                 Text(t("assignments.deadlineCourseHint"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                     PickerField(t("assignments.dueDate"), Format.civil(date), Modifier.weight(1f)) { pickingDate = true }
-                    PickerField(t("assignments.dueTime"), "%02d:%02d".format(time.hour, time.minute), Modifier.weight(1f)) {
-                        pickingTime = true
-                    }
+                    TimeField(t("assignments.dueTime"), time, Modifier.weight(1f)) { time = it }
                 }
                 OutlinedTextField(
                     title, { title = it },
@@ -201,20 +197,6 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, course: DeadlineCourseC
             dismissButton = { TextButton({ pickingDate = false }) { Text(t("common.cancel")) } },
         ) { DatePicker(state) }
     }
-    if (pickingTime) {
-        val state = rememberTimePickerState(time.hour, time.minute, is24Hour = true)
-        AlertDialog(
-            onDismissRequest = { pickingTime = false },
-            text = { TimePicker(state) },
-            confirmButton = {
-                TextButton({
-                    time = LocalTime.of(state.hour, state.minute)
-                    pickingTime = false
-                }) { Text(t("common.done")) }
-            },
-            dismissButton = { TextButton({ pickingTime = false }) { Text(t("common.cancel")) } },
-        )
-    }
 }
 
 /** 其他…: the person's courses of any quarter, then the school catalog's for
@@ -260,23 +242,5 @@ private fun OtherCourseSearch(pick: (DeadlineCourseChoice) -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** A value picked elsewhere (a date, a time, a course), drawn as an outlined
- * field with its label like the typed ones beside it, so it reads as part of
- * the form; a tap anywhere on it calls [pick]. */
-@Composable
-private fun PickerField(label: String, value: String, modifier: Modifier = Modifier, dropdown: Boolean = false, pick: () -> Unit) {
-    Box(modifier) {
-        OutlinedTextField(
-            value, {}, readOnly = true, singleLine = true,
-            label = { Text(label) },
-            trailingIcon = if (dropdown) ({ Icon(Icons.Rounded.ArrowDropDown, null) }) else null,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        // A read-only field still takes the tap for its cursor; this layer
-        // takes it instead.
-        Box(Modifier.matchParentSize().clickable(onClick = pick))
     }
 }
