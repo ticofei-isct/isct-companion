@@ -3,6 +3,7 @@ package app.isctcompanion.core
 import app.isctcompanion.design.t
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,16 +127,35 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         preferences.edit().putString(FIRST_SITE, wireName(site)).apply()
     }
 
-    /** Tapping the bottom Web tab again, or re-selecting the open site,
-     * opens the site's start page. */
+    /** Back to the site's own start page (Core's `schoolStartUrl`), as tapping
+     * the tab again does. */
     fun goHome(site: SchoolSite) {
         tabSite = site
         open(site, tabSurface, SchoolWebEntry.Go(schoolStartUrl(site)))
     }
 
+    /** Picks a site in the switcher: Core shows a page of it, the start page
+     * of the one marked (`SchoolWebEntry::Pick`). */
     fun choose(site: SchoolSite) {
-        if (site == tabSite && browser.webView(site) != null) goHome(site) else showTab(site)
+        tabSite = site
+        open(site, tabSurface, SchoolWebEntry.Pick)
     }
+
+    /** The site the switcher marks: the one whose page Core says the ウェブ
+     * tab shows, which a link in it may have left [tabSite] for; null on a
+     * page of no school site. */
+    val markedSite: SchoolSite?
+        get() {
+            val page = pages[tabSite] ?: return tabSite
+            return page.shownSite
+        }
+
+    /** The ウェブ tab's title: the marked site, or the page's host outside
+     * every school site. */
+    val tabTitle: String
+        get() = markedSite?.let { name(it) }
+            ?: pages[tabSite]?.url?.let { Uri.parse(it).host }
+            ?: name(tabSite)
 
     fun open(site: SchoolSite, surface: String, entry: SchoolWebEntry) {
         val session = session ?: return

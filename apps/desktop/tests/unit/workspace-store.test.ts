@@ -841,6 +841,7 @@ describe("Tauri bridge contract", () => {
       site: "science-lms",
       revision: 7,
       url: "https://lms.s.isct.ac.jp/2025/my/",
+      shownSite: "science-lms",
       popups: 1,
       back: true,
       forward: false,
@@ -871,6 +872,7 @@ describe("Tauri bridge contract", () => {
     expect(seam.names).toEqual(["school-web-page"]);
     seam.deliver({ ...page, revision: 8, back: "maybe" });
     seam.deliver({ ...page, revision: 8, access: { kind: "watching" } });
+    seam.deliver({ ...page, revision: 8, shownSite: undefined });
     seam.deliver({ ...page, revision: 9, notice: null });
     expect(pages).toEqual([{ ...page, revision: 9, notice: null }]);
 

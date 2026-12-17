@@ -60,6 +60,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 site: SchoolSite::ScienceLms,
                 revision: 9,
                 url: Some(url.clone()),
+                shown_site: Some(SchoolSite::SciencePortal),
                 popups: 2,
                 back: true,
                 forward: false,
@@ -83,6 +84,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
             json!({
                 "/site": "science-lms",
                 "/revision": 9,
+                "/shownSite": "science-portal",
                 "/popups": 2,
                 "/back": true,
                 "/forward": false,

@@ -122,6 +122,9 @@ function WebBody({
   const addressInput = useRef<HTMLInputElement>(null);
   const editingAddress = useRef(false);
   const openedRequest = useRef<string | undefined>(undefined);
+  /** The site the person picked in the list, for the open effect to send
+   * as a pick once it shows that site. */
+  const picked = useRef<SchoolSite | undefined>(undefined);
   const requestKey = requestedUrl
     ? JSON.stringify([requestedUrl, request])
     : undefined;
@@ -129,6 +132,9 @@ function WebBody({
     Boolean(desktopBridge?.setSchoolWebBounds) && schoolWebAvailable;
   const modalOpen = useAppModalOpen();
   const page = useSchoolWebPage(embedded ? site : undefined);
+  /** The tab marked: the site whose page Core says is on screen, which a
+   * link in the page may have left `site` for; none outside every site. */
+  const marked = page ? page.shownSite : site;
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
     setFailure({ text: errorText(error) ?? t("web.unavailable"), retry: true });
@@ -185,11 +191,15 @@ function WebBody({
             return undefined;
           }
           if (!target && requested === site) dropRequest();
+          const pick = picked.current === site;
+          picked.current = undefined;
           const entry: SchoolWebEntry = resolved.url
             ? { kind: "go", url: resolved.url }
             : pending !== null
               ? (JSON.parse(pending) as SchoolWebEntry)
-              : { kind: "resume" };
+              : pick
+                ? { kind: "pick" }
+                : { kind: "resume" };
           return desktopBridge!.openSchoolSite(
             resolved.site,
             boundsOf(host.current),
@@ -224,33 +234,32 @@ function WebBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [site, embedded, active, requestKey, modalOpen, attempt]);
 
-  /** Re-selecting the site's tab opens its start page, as on the phones: a
-   * sign-out leaves the LMS view on the portal, which Reload would reopen.
-   * Core closes the popups over the view first. */
-  const goHome = () => {
-    if (!desktopBridge || schoolWebExit.pending) return;
-    const start = SCHOOL_START_URLS[site];
-    setAddress(start);
-    setFailure(undefined);
-    void desktopBridge
-      .openSchoolSite(site, boundsOf(host.current), surface, {
-        kind: "go",
-        url: start,
-      })
-      .catch(failed);
-  };
-
+  /** A tab picked: Core shows a page of that site (`SchoolWebEntry`'s
+   * pick), the start page of the one marked. */
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
-    if (next === site && embedded) {
-      goHome();
+    // The open effect only runs when `site` changes, so a pick of the view
+    // on screen opens it here.
+    if (next === site && embedded && desktopBridge) {
+      setFailure(undefined);
+      void desktopBridge
+        .openSchoolSite(next, boundsOf(host.current), surface, {
+          kind: "pick",
+        })
+        .then((state) => {
+          if (!editingAddress.current) setAddress(state.url);
+        })
+        .catch(failed);
       return;
     }
     dropRequest();
     localStorage.setItem(ACTIVE_SITE, next);
-    const nextUrl = SCHOOL_START_URLS[next];
-    setCurrentUrl(nextUrl);
-    setAddress(nextUrl);
+    if (embedded) picked.current = next;
+    else {
+      const nextUrl = SCHOOL_START_URLS[next];
+      setCurrentUrl(nextUrl);
+      setAddress(nextUrl);
+    }
     setSite(next);
   };
 
@@ -358,8 +367,8 @@ function WebBody({
                 {tier.sites.map((key) => (
                   <UiButton
                     type="button"
-                    className={site === key ? "webTab active" : "webTab"}
-                    aria-current={site === key ? "page" : undefined}
+                    className={marked === key ? "webTab active" : "webTab"}
+                    aria-current={marked === key ? "page" : undefined}
                     data-frequency={tier.frequency}
                     title={t(siteName[key])}
                     onClick={() => choose(key)}
