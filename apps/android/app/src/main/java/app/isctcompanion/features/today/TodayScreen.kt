@@ -33,20 +33,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Print
@@ -56,12 +52,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,8 +87,8 @@ import app.isctcompanion.design.Card
 import app.isctcompanion.design.CourseSquare
 import app.isctcompanion.design.DeadlineChip
 import app.isctcompanion.design.DeadlineLink
+import app.isctcompanion.design.FOLD_PAGE
 import app.isctcompanion.design.RowChevron
-import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.PageSubtitle
@@ -236,9 +230,6 @@ private fun TodayContent(today: TodayView, now: Instant) {
     }
 }
 
-/** Rows of 新着's fold added each time the list reaches its end. */
-private const val RECENT_PAGE = 30
-
 /** Core's first recent items, and the rest in a fold. The open fold adds a
  * page at a time as the list scrolls to its end: hundreds of rows never lay
  * out at once. */
@@ -247,13 +238,13 @@ private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
     RecentCard(first)
     if (more.isEmpty()) return
     InlineDisclosure(t("common.countMore", "count" to more.size)) {
-        var shown by rememberSaveable { mutableIntStateOf(RECENT_PAGE) }
+        var shown by rememberSaveable { mutableIntStateOf(FOLD_PAGE) }
         RecentCard(more.take(shown))
         if (shown < more.size) {
             // Its clipped bounds are empty until the page scrolls to it.
             Box(
                 Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
-                    if (spot.boundsInWindow().height > 0f) shown += RECENT_PAGE
+                    if (spot.boundsInWindow().height > 0f) shown += FOLD_PAGE
                 },
             )
         }
