@@ -55,6 +55,7 @@ app-core = { path = "../app-core", features = ["campus-printer"] }
 [build-dependencies]
 syn = { version = "3", features = ["full", "visit-mut"] }
 quote = "1"
+proc-macro2 = "1"
 
 [[bin]]
 name = "isct-bindgen"

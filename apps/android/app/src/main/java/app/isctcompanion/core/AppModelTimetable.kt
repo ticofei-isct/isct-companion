@@ -46,7 +46,7 @@ internal suspend fun AppModel.saveEvent(termId: String, fields: JSONObject, even
     save(WorkspaceIntent.SaveEvent(fields.toString(), termId, eventId))
 
 internal suspend fun AppModel.deleteEvent(id: String) {
-    commit(WorkspaceIntent.DeleteEvent(id))
+    editWorkspace(WorkspaceIntent.DeleteEvent(id))
 }
 
 /** Sets the room of one weekly class of a school course for its quarter; the
@@ -58,6 +58,5 @@ internal suspend fun AppModel.setCourseRoom(courseId: String, slot: RoomSlot, ro
 private suspend fun AppModel.save(intent: WorkspaceIntent): TimetableSave =
     when (val failure = tryCommit(intent)) {
         null -> TimetableSave.Saved
-        is SdkException.Conflict -> TimetableSave.Gone
-        else -> TimetableSave.Failed(AppModel.describe(failure))
+        else -> if (failure.sdkCode == ErrorCode.CONFLICT) TimetableSave.Gone else TimetableSave.Failed(AppModel.describe(failure))
     }

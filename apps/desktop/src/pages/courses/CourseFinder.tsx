@@ -321,9 +321,7 @@ export function CourseFinder({
             .join(" · "),
         );
       })
-      .catch((reason) =>
-        setError(errorText(reason, { nativeMessage: false }) ?? String(reason)),
-      );
+      .catch((reason) => setError(errorText(reason)));
   };
 
   const pillLabel = (c: Condition) =>

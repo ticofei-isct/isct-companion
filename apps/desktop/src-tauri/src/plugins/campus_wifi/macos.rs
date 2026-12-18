@@ -1,6 +1,7 @@
 //! Wi-Fi on macOS: CoreWLAN, `networksetup` and the routing socket.
-use crate::{shell, CommandError};
+use crate::{failed, CommandError};
 use app_core::campus_wifi::{PASSPHRASE, SSID};
+use app_core::error_code::ErrorCode;
 use objc2_core_wlan::CWWiFiClient;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{io::Read, net::Ipv4Addr, process::Command};
@@ -22,14 +23,16 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
     let output = Command::new("/usr/sbin/networksetup")
         .args(["-setairportnetwork", interface, SSID, PASSPHRASE])
         .output()
-        .map_err(|error| format!("Could not run networksetup: {error}"))?;
+        .map_err(failed(ErrorCode::WifiJoinFailed))?;
     // networksetup reports most failures on stdout with exit status 0.
     let message = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    match (output.status.success(), message.is_empty()) {
-        (true, true) => Ok(()),
-        (_, false) => Err(message.into()),
-        (false, true) => Err(format!("networksetup: {}", output.status).into()),
+    if output.status.success() && message.is_empty() {
+        return Ok(());
     }
+    Err(CommandError::new(
+        ErrorCode::WifiJoinFailed,
+        format!("networksetup {}: {message}", output.status),
+    ))
 }
 
 /// The DNS server the interface's DHCP lease names.
@@ -51,12 +54,14 @@ impl AddressChanges {
             Type::RAW,
             Some(Protocol::from(libc::AF_INET)),
         )
-        .map_err(shell)?;
-        socket.set_nonblocking(true).map_err(shell)?;
+        .map_err(failed(ErrorCode::Internal))?;
+        socket
+            .set_nonblocking(true)
+            .map_err(failed(ErrorCode::Internal))?;
         // SAFETY: the owned socket keeps the same open descriptor until AsyncFd drops it.
         unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }
             .map(Self)
-            .map_err(shell)
+            .map_err(failed(ErrorCode::Internal))
     }
 
     pub(super) async fn next(&mut self) -> Result<(), CommandError> {
@@ -67,7 +72,7 @@ impl AddressChanges {
                 .0
                 .async_io(Interest::READABLE, |mut socket| socket.read(&mut header))
                 .await
-                .map_err(shell)?;
+                .map_err(failed(ErrorCode::Internal))?;
             if read == header.len() && i32::from(header[3]) == libc::RTM_NEWADDR {
                 return Ok(());
             }

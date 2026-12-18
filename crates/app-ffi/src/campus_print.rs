@@ -63,8 +63,11 @@ pub fn campus_print_image_layout(
             quarter_turns,
             flip_paper,
         )
-        .ok_or_else(|| SdkError::InvalidInput {
-            detail: "Invalid image dimensions".into(),
+        .ok_or_else(|| {
+            SdkError::new(
+                crate::types::ErrorCode::InvalidInput,
+                "Invalid image dimensions",
+            )
         })?;
         Ok(CampusPrintImageLayout {
             page_width: layout.page_width,
@@ -260,11 +263,9 @@ impl Session {
     ) -> Result<Arc<Operation>, SdkError> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            let mut current = self.campus_job.lock().map_err(|_| SdkError::Closed)?;
+            let mut current = self.campus_job.lock().map_err(|_| SdkError::closed())?;
             if current.is_some() {
-                return Err(SdkError::Busy {
-                    detail: "Campus print".into(),
-                });
+                return Err(SdkError::new(crate::types::ErrorCode::Busy, "Campus print"));
             }
             let title = job.title.clone();
             let op = self.start(false, move |inner, _| async move {
@@ -297,7 +298,7 @@ impl Session {
     pub fn campus_print_progress(&self) -> Result<CampusPrintProgress, SdkError> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            let current = self.campus_job.lock().map_err(|_| SdkError::Closed)?;
+            let current = self.campus_job.lock().map_err(|_| SdkError::closed())?;
             let Some((title, op)) = current.as_ref() else {
                 return Ok(CampusPrintProgress::Idle);
             };
@@ -325,7 +326,7 @@ impl Session {
     pub fn acknowledge_campus_print(&self, id: u64) -> Result<(), SdkError> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            let mut current = self.campus_job.lock().map_err(|_| SdkError::Closed)?;
+            let mut current = self.campus_job.lock().map_err(|_| SdkError::closed())?;
             if current
                 .as_ref()
                 .is_some_and(|(_, op)| op.id() == id && op.receiver.borrow().is_some())

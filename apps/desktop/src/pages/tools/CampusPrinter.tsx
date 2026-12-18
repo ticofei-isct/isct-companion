@@ -75,7 +75,7 @@ export function CampusPrinter({
         });
       }
     } catch (error) {
-      const message = errorText(error) ?? t("tools.campusPrinter.couldNotAdd");
+      const message = errorText(error);
       setResult({ kind: "error", text: message });
       notify(message);
     } finally {

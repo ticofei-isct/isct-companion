@@ -1,7 +1,8 @@
 //! Wi-Fi on Windows: the WLAN API and the IP helper. Nothing here reads an
 //! SSID or lists networks, which would need the location permission.
-use crate::{shell, CommandError};
+use crate::{failed, CommandError};
 use app_core::campus_wifi::{PASSPHRASE, SSID};
+use app_core::error_code::ErrorCode;
 use std::{
     ffi::c_void,
     net::Ipv4Addr,
@@ -39,7 +40,9 @@ use windows::{
 };
 
 fn check(status: u32) -> Result<(), CommandError> {
-    WIN32_ERROR(status).ok().map_err(shell)
+    WIN32_ERROR(status)
+        .ok()
+        .map_err(failed(ErrorCode::Internal))
 }
 
 /// A WLAN service session.
@@ -98,7 +101,8 @@ enum Report {
 /// Saves the network for this user when the system has none of that name, then
 /// joins it. The service answers at once and reports the result later.
 pub(super) fn join(interface: &str) -> Result<(), CommandError> {
-    let guid = GUID::try_from(interface.trim_matches(['{', '}'])).map_err(shell)?;
+    let guid =
+        GUID::try_from(interface.trim_matches(['{', '}'])).map_err(failed(ErrorCode::Internal))?;
     let (sender, reports) = channel::<Report>();
     // Declared before the session, so it outlives the callbacks using it.
     let sender = Box::new(sender);
@@ -157,8 +161,18 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
             // replaces that attempt, which then ends as cancelled.
             Ok(Report::Scanned | Report::Connection(WLAN_REASON_CODE_USER_CANCELLED)) => {}
             Ok(Report::Connection(WLAN_REASON_CODE_SUCCESS)) => return Ok(()),
-            Ok(Report::Connection(reason)) => return Err(format!("WLAN reason {reason:#x}").into()),
-            Err(_) => return Err("no connection result within 30 s".into()),
+            Ok(Report::Connection(reason)) => {
+                return Err(CommandError::new(
+                    ErrorCode::WifiJoinFailed,
+                    format!("WLAN reason {reason:#x}"),
+                ))
+            }
+            Err(_) => {
+                return Err(CommandError::new(
+                    ErrorCode::WifiJoinFailed,
+                    "no connection result within 30 s",
+                ))
+            }
         }
     }
 }
@@ -272,7 +286,7 @@ impl AddressChanges {
             )
         }
         .ok()
-        .map_err(shell)?;
+        .map_err(failed(ErrorCode::Internal))?;
         Ok(changes)
     }
 

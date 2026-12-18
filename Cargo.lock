@@ -184,6 +184,7 @@ dependencies = [
  "futures-util",
  "jni 0.22.4",
  "log",
+ "proc-macro2",
  "quote",
  "rustls-platform-verifier",
  "serde",

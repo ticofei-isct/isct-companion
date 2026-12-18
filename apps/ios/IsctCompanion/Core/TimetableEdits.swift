@@ -71,7 +71,7 @@ extension AppModel {
         do {
             try await commit(intent)
             return .saved
-        } catch SdkError.Conflict {
+        } catch where error.sdkCode == .conflict {
             return .gone
         } catch {
             return .failed(Self.describe(error))

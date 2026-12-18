@@ -123,8 +123,8 @@ impl Session {
                     return Err(crate::session::unavailable("Campus Wi-Fi"));
                 }
                 static SIGN_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-                let _guard = SIGN_IN.try_lock().map_err(|_| SdkError::Busy {
-                    detail: "busy".into(),
+                let _guard = SIGN_IN.try_lock().map_err(|_| {
+                    SdkError::new(crate::types::ErrorCode::Busy, "a Wi-Fi sign-in is running")
                 })?;
                 let outcome = match campus_wifi::saved_account(inner.core.auth.clone())
                     .await

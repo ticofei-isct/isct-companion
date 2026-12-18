@@ -137,7 +137,7 @@ function WebBody({
   const marked = page ? page.shownSite : site;
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
-    setFailure({ text: errorText(error) ?? t("web.unavailable"), retry: true });
+    setFailure({ text: errorText(error), retry: true });
 
   useEffect(() => {
     if (!desktopBridge || !schoolWebAvailable) return;
@@ -274,7 +274,7 @@ function WebBody({
     } catch (error) {
       setStatus("");
       setFailure({
-        text: errorText(error) ?? t("web.invalidAddress"),
+        text: errorText(error),
         retry: false,
       });
     }

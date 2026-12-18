@@ -1981,7 +1981,6 @@ describe("Campus VPN", () => {
         ...status,
         state: "error",
         error: "tunnel_failed",
-        detail: "the tunnel ended",
       };
       try {
         // What a Windows binary reports: no campus Wi-Fi sign-in.
@@ -1994,7 +1993,6 @@ describe("Campus VPN", () => {
                 ...status,
                 state: "connected",
                 error: null,
-                detail: null,
               };
             return undefined;
           },
@@ -2076,7 +2074,6 @@ describe("Campus VPN", () => {
         ...status,
         state: "error",
         error: "helper_needs_approval",
-        detail: "the campus VPN helper waits to be allowed in System Settings",
       };
       let allowed = false;
       const mounted = await mountSettings(paths.tools(), {
@@ -2089,7 +2086,6 @@ describe("Campus VPN", () => {
                   ...status,
                   state: "disconnected",
                   error: null,
-                  detail: null,
                 }
               : waiting;
           if (command === "plugin:campus-vpn|connect")
@@ -2097,7 +2093,6 @@ describe("Campus VPN", () => {
               ...status,
               state: "connected",
               error: null,
-              detail: null,
             };
           return undefined;
         },
@@ -2136,8 +2131,6 @@ describe("Campus VPN", () => {
         ...status,
         state: "error",
         error: "helper_not_starting",
-        detail:
-          "the campus VPN helper is registered but the system does not start it",
       };
       let repaired = false;
       const mounted = await mountSettings(paths.tools(), {
@@ -2146,7 +2139,7 @@ describe("Campus VPN", () => {
           if (command === "plugin:campus-vpn|status") return notStarting;
           if (command === "plugin:campus-vpn|install")
             return repaired
-              ? { ...status, state: "disconnected", error: null, detail: null }
+              ? { ...status, state: "disconnected", error: null }
               : notStarting;
           return undefined;
         },

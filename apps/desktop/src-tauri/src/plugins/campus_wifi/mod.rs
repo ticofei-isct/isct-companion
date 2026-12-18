@@ -11,7 +11,8 @@
 //! Core signs in over a client bound to the Wi-Fi (`campus_wifi::bound`). The
 //! system half (`system`) finds the interface, joins ScienceTokyo, reports
 //! address changes and reads the lease's DNS server.
-use crate::{coded, shell, CommandError};
+use crate::{failed, CommandError};
+use app_core::error_code::ErrorCode;
 
 use app_core::{
     campus_wifi::{
@@ -65,8 +66,12 @@ async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandErro
     result
 }
 
+fn no_wifi() -> CommandError {
+    CommandError::new(ErrorCode::WifiMissing, "no Wi-Fi interface")
+}
+
 async fn read_status() -> Result<CampusWifiStatus, CommandError> {
-    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
+    let interface = system::interface().ok_or_else(no_wifi)?;
     let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX => return Ok(CampusWifiStatus::ScienceTokyoX),
@@ -75,7 +80,7 @@ async fn read_status() -> Result<CampusWifiStatus, CommandError> {
     Ok(
         if campus_wifi::online(&client(&interface, address)?)
             .await
-            .map_err(coded)?
+            .map_err(CommandError::from)?
         {
             CampusWifiStatus::SignedIn
         } else {
@@ -95,14 +100,14 @@ async fn connect(
     on_step: tauri::ipc::Channel<CampusWifiStep>,
 ) -> Result<CampusWifiOutcome, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state.0.try_lock().map_err(|_| "error.busy")?;
+    let _busy = state.0.try_lock().map_err(failed(ErrorCode::Busy))?;
     let step = |step| {
         let _ = on_step.send(step);
     };
     let runtime = app.state::<crate::core_ports::DesktopRuntime>();
     let result = tokio::select! {
         result = sign_in(&app, leave_science_tokyo_x, step) => result,
-        () = runtime.closed() => Err("error.stopped".into()),
+        () = runtime.closed() => Err(CommandError::new(ErrorCode::Stopped, "the app is closing")),
     };
     log::info!("[campus-wifi] {result:?}");
     result
@@ -114,10 +119,13 @@ async fn sign_in(
     step: impl Fn(CampusWifiStep),
 ) -> Result<CampusWifiOutcome, CommandError> {
     let auth = app.state::<Arc<SchoolAuthService>>().inner().clone();
-    let Some(credentials) = campus_wifi::saved_account(auth).await.map_err(coded)? else {
+    let Some(credentials) = campus_wifi::saved_account(auth)
+        .await
+        .map_err(CommandError::from)?
+    else {
         return Ok(CampusWifiOutcome::NeedsAccount);
     };
-    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
+    let interface = system::interface().ok_or_else(no_wifi)?;
     let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX if !leave_science_tokyo_x => {
@@ -128,17 +136,14 @@ async fn sign_in(
             let name = interface.clone();
             tauri::async_runtime::spawn_blocking(move || system::join(&name))
                 .await
-                .map_err(shell)?
-                .map_err(|error| {
-                    log::warn!("[campus-wifi] join failed: {error}");
-                    "tools.campusWifi.joinFailed"
-                })?;
+                .map_err(CommandError::join)?
+                .map_err(|error| CommandError::new(ErrorCode::WifiJoinFailed, error))?;
             wait_for_address(&interface).await?
         }
     };
     campus_wifi::sign_in(&client(&interface, address)?, &credentials, step)
         .await
-        .map_err(coded)
+        .map_err(CommandError::from)
 }
 
 /// The ScienceTokyo address the interface leases after a join. The default path
@@ -156,9 +161,9 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
     };
     tokio::time::timeout(Duration::from_secs(30), address)
         .await
-        .map_err(|_| coded(WifiError::NoAddress))?
+        .map_err(|_| CommandError::from(WifiError::NoAddress))?
 }
 
 fn client(interface: &str, address: Ipv4Addr) -> Result<reqwest::Client, CommandError> {
-    bound::client(interface, address, system::lease_dns(interface)).map_err(coded)
+    bound::client(interface, address, system::lease_dns(interface)).map_err(CommandError::from)
 }
