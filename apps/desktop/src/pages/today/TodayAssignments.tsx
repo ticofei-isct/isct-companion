@@ -29,9 +29,9 @@ export function TodayAssignments({
 }) {
   const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const assignmentCount = groups
-    ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
-    : 0;
+  // What is still to do: open coursework ahead of its deadline, as Core
+  // counts it.
+  const pendingCount = taskView?.pendingIds.length ?? 0;
   const row = (assignment: Assignment) => {
     const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
@@ -77,7 +77,11 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("common.assignments")}</h2>
-        <span>{assignmentCount || t("today.allClear")}</span>
+        <span>
+          {pendingCount
+            ? t("today.countActive", { count: pendingCount })
+            : t("today.allClear")}
+        </span>
         {openAssignments && (
           <UiButton className="textButton" onClick={openAssignments}>
             {t("common.allAssignments")} ›
