@@ -65,11 +65,25 @@ impl Page {
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
                     // The stack shows where the room is at a glance, so the
-                    // raised floor carries no names or icons: only the floor
-                    // and the picked room's highlight. The card names it.
+                    // raised floor carries no names or icons: only the floor,
+                    // the picked room's highlight and a picked entrance's
+                    // icon. The card names them.
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
+                        labels: if matches!(self.selection, Selection::Entrance { .. }) {
+                            self.marks()
+                                .into_iter()
+                                .filter(|mark| {
+                                    matches!(
+                                        mark.kind,
+                                        CampusMapMarkKind::Entrance { selected: true, .. }
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            Vec::new()
+                        },
                     });
                 }
             } else {

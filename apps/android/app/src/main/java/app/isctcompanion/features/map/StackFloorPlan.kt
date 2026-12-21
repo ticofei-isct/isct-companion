@@ -4,11 +4,13 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
 import app.isctcompanion.core.CampusMapLayer
 import app.isctcompanion.core.CampusMapStackHit
 import app.isctcompanion.core.CampusMapFloorPlan
 import app.isctcompanion.core.CampusMapLayerRole
+import app.isctcompanion.core.CampusMapMarkKind
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapPolygon
 import kotlin.math.cos
@@ -38,12 +40,15 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
     }
     private fun ink(layer: CampusMapLayer) = Ink(path(layer.polygons, layer.lines), layer.role, layer.widthM.toFloat())
 
-    class Selection(val highlightId: String?, val highlight: Ink?)
+    /** The picked room's highlight, and where a picked entrance on this
+     * floor stands: the one icon the stack draws. */
+    class Selection(val highlightId: String?, val highlight: Ink?, val entrances: List<CampusMapPoint>)
 
     fun select(plan: CampusMapFloorPlan, previous: Selection?): Selection {
         val layer = plan.layers.firstOrNull { it.role == CampusMapLayerRole.HIGHLIGHT }
         val highlight = if (layer?.id == previous?.highlightId) previous?.highlight else layer?.let(::ink)
-        return Selection(layer?.id, highlight)
+        val entrances = plan.labels.filter { it.kind is CampusMapMarkKind.Entrance }.map { it.point }
+        return Selection(layer?.id, highlight, entrances)
     }
 
     private fun path(polygons: List<CampusMapPolygon>, lines: List<List<CampusMapPoint>>) = Path().apply {
@@ -120,6 +125,20 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             selection.highlight?.let(::drawGroup)
             canvas.restoreToCount(saved)
             drawBorder()
+
+            // Over the border, at screen size: it does not lie flat with the floor.
+            if (selection.entrances.isEmpty()) return
+            val half = FloorMapIcons.sidePx(null, density) / 2f
+            val at = FloatArray(2)
+            ink.style = Paint.Style.FILL
+            ink.isFilterBitmap = true
+            ink.alpha = 255
+            for (point in selection.entrances) {
+                at[0] = x(point)
+                at[1] = y(point)
+                matrix.mapPoints(at)
+                canvas.drawBitmap(icons.selectedEntrance, null, RectF(at[0] - half, at[1] - half, at[0] + half, at[1] + half), ink)
+            }
         }
     }
 }

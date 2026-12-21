@@ -194,8 +194,8 @@ struct FloorMapView: UIViewRepresentable {
                 if scene?.levelId != coordinator.levelId { coordinator.crossFade(map) }
             }
             coordinator.draw(scene?.layers ?? [], on: map)
-            // Core sends no marks for the stack, which shows the picked room alone.
-            coordinator.draw(scene?.marks ?? [], on: map)
+            // The stack's one icon, a picked entrance, stands on its floor (`raise`).
+            if scene?.stacked != true { coordinator.draw(scene?.marks ?? [], on: map) }
             coordinator.drawnPage = scene?.page
             coordinator.drawnRevision = scene?.revision
         }
@@ -468,6 +468,16 @@ struct FloorMapView: UIViewRepresentable {
                 stackAnchor.coordinate = center
             }
             stackView?.show(scene, on: map)
+            // A picked entrance on the raised floor, the one icon the stack
+            // draws: the room's highlight and the card name the rest.
+            let floor = scene.levels.first { $0.plan != nil }
+            let sight = StackSight(map: map, in: map)
+            let visible = visible(in: map)
+            draw(floor?.plan?.labels ?? [], on: map) { mark in
+                guard let floor, let ground = sight?.ground(mark.point, height: floor.baseM),
+                    visible.contains(map.convert(ground, toPointTo: map)) else { return nil }
+                return ground
+            }
         }
 
         // MARK: Camera and taps
@@ -567,7 +577,7 @@ struct FloorMapView: UIViewRepresentable {
             }
             if (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 {
                 tapRevision = drawnRevision
-                touchedPlan = stacked ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
+                touchedPlan = stacked && mark == nil ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
                 touchedMark = mark
             }
             return true
@@ -592,7 +602,8 @@ struct FloorMapView: UIViewRepresentable {
             guard tapRevision == drawnRevision, recognizer.state == .ended,
                 let map = recognizer.view as? MKMapView else { return }
             if stacked {
-                if let touchedPlan { onTap(touchedPlan) }
+                // The entrance's icon is picked already; a tap on it changes nothing.
+                if touchedMark == nil, let touchedPlan { onTap(touchedPlan) }
                 return
             }
             if let mark = touchedMark, mark.place == nil || marks[mark.id] !== mark { return }

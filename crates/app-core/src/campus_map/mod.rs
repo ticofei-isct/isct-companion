@@ -87,6 +87,9 @@ pub struct CampusMapLevel {
 pub struct CampusMapFloorPlan {
     pub bounds: CampusMapBounds,
     pub layers: Vec<CampusMapLayer>,
+    /// The picked entrance when it is on this floor, else nothing: the
+    /// stack draws no other icon or name.
+    pub labels: Vec<CampusMapMark>,
 }
 
 /// Where the camera settled after the person moved it: the part of the map

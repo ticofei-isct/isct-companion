@@ -134,7 +134,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             assert_eq!(raised.lines, flat.lines);
         }
         // The stack draws no names or icons, only the floor and the highlight.
-        assert!(overview.marks.is_empty());
+        assert!(overview.marks.is_empty() && plan.labels.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview
             .layers
@@ -271,6 +271,40 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .send(changed.page, &changed.data_hash, tap(floor(label.1)))
             .unwrap()
             .is_none());
+        // An entrance picked from the card shows its icon on its floor, the
+        // one icon the stack draws.
+        let w9 = send(
+            service,
+            &changed,
+            CampusMapIntent::Select {
+                place: find(service, changed.page, "W9"),
+            },
+        );
+        assert!(w9.stacked);
+        let entrance = &w9.card.as_ref().unwrap().entrances[0];
+        let entered = send(
+            service,
+            &w9,
+            CampusMapIntent::Select {
+                place: CampusMapPlace::Entrance {
+                    id: entrance.entrance_id.clone(),
+                },
+            },
+        );
+        assert!(entered.stacked);
+        let labels: Vec<_> = entered
+            .levels
+            .iter()
+            .filter_map(|level| level.plan.as_ref())
+            .flat_map(|plan| &plan.labels)
+            .collect();
+        assert!(matches!(
+            labels.as_slice(),
+            [CampusMapMark {
+                kind: CampusMapMarkKind::Entrance { entrance_id, selected: true, .. },
+                ..
+            }] if *entrance_id == entrance.entrance_id
+        ));
 
         // One room is meant, and the string does not say which: the person
         // chooses, and may look at the map first. A list means all its rooms.
