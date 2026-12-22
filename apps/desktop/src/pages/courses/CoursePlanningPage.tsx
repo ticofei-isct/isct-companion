@@ -301,6 +301,10 @@ export function CoursePlanningPage({
               readOnly={readOnly}
               close={() => setPanelCourseId(null)}
               timetable={panelPlacement?.timetable}
+              term={courseTerm}
+              borrowedYear={
+                workspaceView.placements[panelCourse.id]?.borrowedYear
+              }
               removePlan={planRemoval(panelCourse.id)}
               showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
               edit={() =>
@@ -315,7 +319,7 @@ export function CoursePlanningPage({
                 openPastExams && (() => openPastExams(panelCourse.id))
               }
               openLecture={() =>
-                openLecture(panelCourse.id, { term: panelCourse.termId })
+                openLecture(panelCourse.id, { term: courseTerm })
               }
               conflicts={(cachedTimetable?.planning?.conflicts ?? []).filter(
                 (conflict) => conflict.courseId === panelCourse.id,

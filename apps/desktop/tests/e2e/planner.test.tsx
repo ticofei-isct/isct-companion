@@ -63,7 +63,7 @@ type FinderOptions = {
   /** Where an add puts a course not taught in the quarter on screen. */
   elsewhere?: Record<string, string[]>;
   /** The catalog's year, when it is not the asked one's. */
-  catalogYear?: number;
+  catalogYears?: FinderPage["catalogYears"];
 };
 
 function factorFor(key: string): Factor {
@@ -137,7 +137,9 @@ function finderPage(
     total: courses.length,
     offset,
     rows: courses.slice(offset, offset + limit).map(row),
-    catalogYear: options.catalogYear ?? Number(request.year),
+    catalogYears:
+      options.catalogYears ??
+      (Array(4).fill(Number(request.year)) as FinderPage["catalogYears"]),
     stored: options.courses.length + (options.widened?.length ?? 0),
     ineligible: Object.values(eligibility).filter(
       (verdict) => verdict.status === "ineligible",
@@ -516,12 +518,12 @@ describe("the course planner", () => {
 
   it("says the year's catalog is downloading while nothing is stored and shows each department as Core commits it", async () => {
     let stored: FinderCourse[] = [];
-    let catalogYear: number | undefined;
+    let catalogYears: FinderPage["catalogYears"] | undefined;
     app = await mountPlanner({
       handle: (command, args, core) =>
         command === "finder_query"
           ? finderPage(
-              { courses: stored, catalogYear },
+              { courses: stored, catalogYears },
               args.request as Record<string, unknown>,
               core,
             )
@@ -593,14 +595,15 @@ describe("the course planner", () => {
       expect(finder.querySelectorAll(".finderRow")).toHaveLength(1);
       expect(finder.textContent).not.toContain("not published yet");
     });
-    // Served from another year's catalog, it says so and follows that one.
-    catalogYear = year - 1;
+    // Quarters served from the year before are named, and that year's
+    // commits are followed too.
+    catalogYears = [year, year, year - 1, year - 1];
     await act(async () =>
       app!.core.emit("catalog-changed", { year, version: 3 }),
     );
     await settled(() =>
       expect(app!.host.querySelector(".finderStatus")!.textContent).toContain(
-        `These are the ${year - 1} courses`,
+        `The ${year} 3Q 4Q syllabus is not published yet. These are the ${year - 1} courses`,
       ),
     );
     const borrowed = queries();

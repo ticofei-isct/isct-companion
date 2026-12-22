@@ -1664,7 +1664,12 @@ export type CoursePlacementActions = { canRemovePlan: boolean,
  * The person made this course: every field is theirs to edit, and it can
  * be deleted. The school sets the rest of any other course.
  */
-owned: boolean, timetable: CourseTimetableControl | null, };
+owned: boolean, timetable: CourseTimetableControl | null, 
+/**
+ * The year of the syllabus this draft is planned from, when the term's
+ * own year had none: its times and rooms are that year's.
+ */
+borrowedYear: number | null, };
 
 export type WorkspaceOverview = { term: string, currentTerm: string, selectedTerm: string, todayTerm: string, coursesTerm: string, range: QuarterRange | null, courses: unknown[], 
 /**
@@ -1857,9 +1862,10 @@ export type FinderPage = { context: FinderContext, factors: Array<Factor>, dupli
  */
 total: number, offset: number, rows: Array<FinderRowView>, 
 /**
- * The academic year whose catalog the rows come from (`syllabus_year`).
+ * The academic year whose syllabus each quarter's rows come from, 1Q
+ * first (`catalog_years`).
  */
-catalogYear: number, 
+catalogYears: [number, number, number, number], 
 /**
  * Stored rows of that catalog.
  */

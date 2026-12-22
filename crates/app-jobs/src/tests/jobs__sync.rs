@@ -543,7 +543,8 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
     let read_next = find(&previewed, &next_year).unwrap();
     assert_eq!(read_next.priority, Priority::Interactive);
     assert!(find(&plan(&inputs, &facts(), &[], &[]), &next_year).is_none());
-    // 2027 is planned from the 2026 catalog, in a run its own finder shows.
+    // Quarters 2027 has not published are planned from 2026, in the run its
+    // own finder shows.
     let borrowed = plan(&inputs, &facts(), &[View::Finder { year: 2027 }], &[]);
     let read_borrowed = find(&borrowed, &courses).unwrap();
     assert_eq!(read_borrowed.priority, Priority::Interactive);

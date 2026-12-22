@@ -236,10 +236,11 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
 }
 
-/// 2027 is planned from the 2026 catalog (`syllabus_year`): an empty 2027
-/// quarter finds the 2026 courses, takes one, and leaves 2026 as it was.
+/// A year with nothing published is planned from the one before: an empty 2027
+/// quarter finds the 2026 courses, takes one, and leaves 2026 as it was. Once
+/// 2027 publishes a quarter, that quarter alone changes over.
 #[test]
-fn an_empty_2027_quarter_is_planned_from_the_2026_catalog() {
+fn a_quarter_not_published_yet_is_planned_from_the_year_before() {
     use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
     use app_rules::schedule::occurrence::scheduled_courses;
     let store = app_local::test_support::data("finder-next-year");
@@ -256,7 +257,7 @@ fn an_empty_2027_quarter_is_planned_from_the_2026_catalog() {
     };
     let empty = search();
     assert_eq!(
-        (empty.catalog_year, empty.stored, empty.total),
+        (empty.catalog_years[2], empty.stored, empty.total),
         (2026, 2, 2)
     );
     assert!(empty.placed_offering_ids.is_empty());
@@ -281,6 +282,46 @@ fn an_empty_2027_quarter_is_planned_from_the_2026_catalog() {
         .find(|row| row.course["id"] == "202602444")
         .unwrap();
     assert_eq!(other.clashes.len(), 1);
+
+    let published = |id: &str, quarters: &[&str], timed: bool| {
+        let mut row = science("202602427");
+        row["id"] = id.into();
+        row["year"] = 2027.into();
+        row["quarters"] = json!(quarters);
+        if !timed {
+            row["schedule"] = json!([{"kind":"tba"}]);
+        }
+        row
+    };
+    let listed = || {
+        let request = json!({"year":2027,"term":"2027-3Q","keys":[]});
+        let page = cache
+            .query(&store, serde_json::from_value(request).unwrap())
+            .unwrap();
+        let mut ids: Vec<_> = page
+            .rows
+            .iter()
+            .map(|row| row.course["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids.sort();
+        (page.catalog_years, ids)
+    };
+    // 1Q is out, and 3Q is listed without its class times.
+    let early = [
+        published("202700001", &["1Q"], true),
+        published("202700003", &["3Q"], false),
+    ];
+    store.catalog_upsert_offerings(&early).unwrap();
+    let (years, ids) = listed();
+    assert_eq!((years[0], years[2]), (2027, 2026));
+    assert_eq!(ids, ["202602427", "202602444", "202700001"]);
+    // Half of last year's 3Q courses have times: 3Q is 2027's own.
+    store
+        .catalog_upsert_offerings(&[published("202700003", &["3Q"], true)])
+        .unwrap();
+    let (years, ids) = listed();
+    assert_eq!((years[0], years[2]), (2027, 2027));
+    assert_eq!(ids, ["202700001", "202700003"]);
 }
 
 #[test]

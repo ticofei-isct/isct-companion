@@ -240,10 +240,9 @@ export function useFinder({
   useEffect(
     () =>
       desktopBridge?.onCatalogChanged?.((changed) => {
-        // Until its first page, the finder does not know which catalog
-        // serves the year.
-        const shown = state.current.page?.catalogYear;
-        if (shown === undefined || changed.year === shown) refresh.current();
+        // A quarter not published yet is planned from an earlier year's
+        // catalog, which Core picks from what is stored.
+        if (changed.year <= live.current.year) refresh.current();
       }),
     [],
   );

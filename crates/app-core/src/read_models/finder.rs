@@ -7,8 +7,8 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, syllabus_year, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
-        FINDER_READS,
+        page, serves, validate, CatalogYears, FinderCatalog, FinderPage, FinderPersonal,
+        FinderRequest, FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -154,8 +154,10 @@ impl FinderCache {
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
             return Ok((version, catalog.clone()));
         }
-        let offerings = offerings(store, year)?;
+        let years = store.catalog_years(year)?;
+        let offerings = offerings(store, &years)?;
         let catalog = Arc::new(FinderCatalog::new(
+            years,
             offerings,
             store.subject_index()?,
             &Rooms::new(store.room_table()?, key.2),
@@ -184,18 +186,18 @@ impl FinderCache {
     }
 }
 
-/// Stored offerings of the catalog that serves one year: Isct-Data's course
-/// catalog (`d/8j3ytx`). A search never reads the network.
-fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
-    let year = syllabus_year(year);
-    Ok(store
-        .catalog_year(year)?
-        .into_iter()
-        .filter(|row| {
-            row.get("year").and_then(Value::as_u64) == Some(u64::from(year))
-                && row.get("deletedAt").is_none_or(Value::is_null)
-        })
-        .collect())
+/// Stored offerings each quarter is planned from: Isct-Data's course catalog
+/// (`d/8j3ytx`). A search never reads the network.
+fn offerings(store: &DataStore, years: &CatalogYears) -> Result<Vec<Value>, DataError> {
+    let mut found = Vec::new();
+    for year in std::collections::BTreeSet::from(*years) {
+        found.extend(
+            store.catalog_year(year)?.into_iter().filter(|row| {
+                serves(years, row) && row.get("deletedAt").is_none_or(Value::is_null)
+            }),
+        );
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -220,6 +222,7 @@ pub(crate) fn finder_page(
 ) -> Result<FinderPage, FinderError> {
     validate(&request)?;
     let catalog = FinderCatalog::new(
+        [request.year; 4],
         offerings,
         subjects,
         &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),

@@ -5,7 +5,7 @@ import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
-import type { ClassGroupChoice, Course } from "../../lib/model";
+import type { ClassGroupChoice, Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
 import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
@@ -116,6 +116,8 @@ export function CoursePanel({
   course,
   readOnly,
   close,
+  term,
+  borrowedYear,
   timetable,
   removePlan,
   showOnTimetable,
@@ -132,6 +134,10 @@ export function CoursePanel({
   course: Course;
   readOnly: boolean;
   close: () => void;
+  /** The quarter on screen. */
+  term: TermId;
+  /** The earlier year this draft's times and rooms come from. */
+  borrowedYear?: number | null;
   timetable?: CourseTimetableControl | null;
   removePlan?: () => void;
   showOnTimetable: (on: boolean) => void;
@@ -211,7 +217,7 @@ export function CoursePanel({
   return (
     <PlanningPanel
       title={course.title}
-      subtitle={`${course.code} · ${course.termId.replace("-", " ")}`}
+      subtitle={`${course.code} · ${term.replace("-", " ")}`}
       color={course.color}
       close={close}
       notice={notice}
@@ -259,6 +265,11 @@ export function CoursePanel({
       <dl>
         <dt>{t("common.schedule")}</dt>
         <dd>
+          {borrowedYear && (
+            <small>
+              {t("courses.plannedFromSyllabus", { year: borrowedYear })}
+            </small>
+          )}
           {detail &&
             (detail.meetings.length
               ? detail.meetings.map((meeting, index) => (

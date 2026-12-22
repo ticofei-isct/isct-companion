@@ -140,11 +140,15 @@ fn chosen_group(workspace: &Value, semester: &str) -> Option<ClassGroup> {
         .and_then(|value| serde_json::from_value(value.clone()).ok())
 }
 
-/// The Isct-Data schedule published for a course's syllabus offering.
-fn published_schedule<'a>(workspace: &'a Value, course: &Value) -> Option<&'a Value> {
+/// The Isct-Data schedule published for a course's syllabus offering in the
+/// year of `period`, a quarter or a semester: a course planned from an earlier year's syllabus does not
+/// meet on that year's dates.
+fn published_schedule<'a>(workspace: &'a Value, course: &Value, period: &str) -> Option<&'a Value> {
     let offering = text(course, "offeringId")?;
+    let year: i64 = period.get(..4)?.parse().ok()?;
     array(workspace, "classSchedules").iter().find(|row| {
         visible(row)
+            && row["academicYear"].as_i64() == Some(year)
             && row
                 .get("offeringIds")
                 .and_then(Value::as_array)
@@ -193,7 +197,7 @@ pub(crate) fn resolve(
         return Resolution::Weekly(None);
     };
     let group = chosen_group(workspace, &semester);
-    let Some(schedule) = published_schedule(workspace, course) else {
+    let Some(schedule) = published_schedule(workspace, course, term) else {
         return Resolution::Weekly(Some(Alternation {
             turn: None,
             scheduled: false,
@@ -237,7 +241,7 @@ pub(crate) fn template(workspace: &Value, course: &Value, term: &str) -> Option<
     let semester = semester_of(term)?;
     Some(Alternation {
         turn: None,
-        scheduled: published_schedule(workspace, course).is_some(),
+        scheduled: published_schedule(workspace, course, term).is_some(),
         group: chosen_group(workspace, &semester),
         session: None,
         number: None,
@@ -398,25 +402,25 @@ pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGr
             .and_then(Value::as_str)
             .or_else(|| text(course, "title"))
             .unwrap_or_default();
-        let schedule = published_schedule(workspace, course);
-        let next = schedule.and_then(|schedule| {
-            sessions(schedule)
-                .filter(|row| text(row, "date").is_some_and(|date| date >= today))
-                .find_map(|row| {
-                    Some(ClassGroupSession {
-                        turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
-                        date: text(row, "date")?.into(),
-                        course_title: title.into(),
-                        session: text(row, "kind")?.into(),
-                    })
-                })
-        });
         let mut semesters: Vec<String> = course_terms(workspace, course)
             .iter()
             .filter_map(|term| semester_of(term))
             .collect();
         semesters.dedup();
         for semester in semesters {
+            let schedule = published_schedule(workspace, course, &semester);
+            let next = schedule.and_then(|schedule| {
+                sessions(schedule)
+                    .filter(|row| text(row, "date").is_some_and(|date| date >= today))
+                    .find_map(|row| {
+                        Some(ClassGroupSession {
+                            turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
+                            date: text(row, "date")?.into(),
+                            course_title: title.into(),
+                            session: text(row, "kind")?.into(),
+                        })
+                    })
+            });
             let index = match choices.iter().position(|row| row.semester == semester) {
                 Some(index) => index,
                 None => {

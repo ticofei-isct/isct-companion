@@ -532,6 +532,12 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
     assert_eq!(again["courseId"], ids[0]);
     assert_eq!(again["planItemId"], removed_id);
     assert_eq!(quarter_plan("2026-4Q"), other_quarter);
+    // A year not published yet is planned from this one, as the finder does.
+    let next = json!({"offeringId":"202612346","term":"2027-3Q"});
+    let next = service.call("plan_add", next).unwrap();
+    assert_eq!(next["terms"], json!(["2027-3Q", "2027-4Q"]));
+    let past = json!({"offeringId":"202612346","term":"2025-3Q"});
+    assert!(service.call("plan_add", past).is_err());
     let courses = service
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
         .unwrap();

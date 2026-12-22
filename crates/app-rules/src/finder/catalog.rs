@@ -1,6 +1,7 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
 use crate::finder::matching::IndexedCourse;
+use crate::finder::source::CatalogYears;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
@@ -48,16 +49,22 @@ impl FinderDepartment {
     }
 }
 
-/// One year's stored catalog prepared for the finder: the rows it can list,
+/// The stored catalog one year is planned from, prepared for the finder: the rows it can list,
 /// with syllabus links and search text, and the subject registry the study
 /// guide's rows are matched through.
 pub struct FinderCatalog {
+    pub(crate) years: CatalogYears,
     pub(crate) courses: Vec<IndexedCourse>,
     pub(crate) subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
 impl FinderCatalog {
-    pub fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
+    pub fn new(
+        years: CatalogYears,
+        offerings: Vec<Value>,
+        subjects: SubjectIndex,
+        rooms: &Rooms,
+    ) -> Self {
         let language = rooms.language();
         let courses = offerings
             .into_iter()
@@ -74,6 +81,7 @@ impl FinderCatalog {
             })
             .collect();
         Self {
+            years,
             courses,
             subjects,
             language,

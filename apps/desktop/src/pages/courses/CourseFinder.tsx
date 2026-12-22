@@ -612,14 +612,23 @@ export function CourseFinder({
       </div>
 
       <div className="finderStatus">
-        {view && view.catalogYear !== year && (
-          <span>
-            {t("courses.finder.borrowedCatalog", {
-              year,
-              catalogYear: view.catalogYear,
-            })}
-          </span>
-        )}
+        {/* Quarters the school has not published yet, by the year that
+            stands in for them. */}
+        {[...new Set(view?.catalogYears)]
+          .filter((catalogYear) => catalogYear !== year)
+          .map((catalogYear) => (
+            <span key={catalogYear}>
+              {t("courses.finder.borrowedCatalog", {
+                year,
+                catalogYear,
+                quarters: view!.catalogYears
+                  .flatMap((source, index) =>
+                    source === catalogYear ? [`${index + 1}Q`] : [],
+                  )
+                  .join(" "),
+              })}
+            </span>
+          ))}
         {/* No count until Core has searched: "0 courses" would read as an
             empty catalog. */}
         {view && (
@@ -699,6 +708,8 @@ export function CourseFinder({
                   <small>
                     <code>{course.code}</code> · {schedule(course)} ·{" "}
                     {course.quarters.join(" ")}
+                    {course.year !== year &&
+                      ` · ${t("courses.syllabusOfYear", { year: course.year })}`}
                     {` · ${creditText(course.credits, t)}`}
                     {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
                   </small>

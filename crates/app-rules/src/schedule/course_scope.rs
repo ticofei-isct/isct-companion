@@ -1,6 +1,7 @@
 //! Which quarters a course belongs to: its placements, its LMS quarters and
 //! the term it was saved in.
 use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
+use crate::school::syllabus::valid_offering;
 use crate::workspace::records::{array, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -77,10 +78,24 @@ pub(crate) fn placement_actions(
                     can_remove_plan: planned.contains(id),
                     owned,
                     timetable,
+                    borrowed_year: planned
+                        .contains(id)
+                        .then(|| offering_year(course))
+                        .flatten()
+                        .filter(|year| !term.starts_with(&format!("{year}-"))),
                 },
             ))
         })
         .collect()
+}
+
+/// The academic year a school offering number starts with.
+fn offering_year(course: &Value) -> Option<u16> {
+    text(course, "offeringId")
+        .filter(|id| valid_offering(id))?
+        .get(..4)?
+        .parse()
+        .ok()
 }
 
 fn saved_term(course: &Value) -> Option<&str> {
@@ -230,4 +245,7 @@ pub struct CoursePlacementActions {
     /// be deleted. The school sets the rest of any other course.
     pub owned: bool,
     pub timetable: Option<CourseTimetableControl>,
+    /// The year of the syllabus this draft is planned from, when the term's
+    /// own year had none: its times and rooms are that year's.
+    pub borrowed_year: Option<u16>,
 }

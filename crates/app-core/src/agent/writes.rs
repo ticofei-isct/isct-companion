@@ -33,7 +33,7 @@ pub(super) struct PlanAdded {
 
 impl Tool for PlanAdd {
     const NAME: &'static str = "plan_add";
-    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan. term is YYYY-nQ and must be one of the offering's quarters; an offering running over several quarters (e.g. 3Q–4Q) is planned into all of them.";
+    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan. term is YYYY-nQ and must be one of the offering's quarters; an offering running over several quarters (e.g. 3Q–4Q) is planned into all of them. A quarter whose syllabus is not published yet is planned from the newest earlier year's offerings.";
     const EFFECT: Effect = Effect::LocalWrite;
     const IDEMPOTENT: bool = true;
     type Args = PlanArgs;
@@ -49,9 +49,14 @@ impl Tool for PlanAdd {
                 let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
                     DataError::InvalidInput("offering was not found in the local catalog".into())
                 })?;
-                if offering.get("year").and_then(Value::as_i64) != Some(i64::from(parsed.year)) {
+                let year = u16::try_from(parsed.year)
+                    .map_err(|_| DataError::InvalidInput("academic year is invalid".into()))?;
+                if offering["year"].as_u64() != Some(u64::from(year))
+                    && !app_rules::finder::serves(&write.catalog_years(year)?, &offering)
+                {
                     return Err(DataError::InvalidInput(
-                        "offering does not belong to the requested academic year".into(),
+                        "offering is not in the catalog the requested academic year is planned from"
+                            .into(),
                     ));
                 }
                 let quarters = offering

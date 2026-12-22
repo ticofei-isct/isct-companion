@@ -147,7 +147,7 @@ pub(super) fn delete_course_batch(
 }
 
 /// The action is available from a quarter with a live draft. It removes
-/// every quarter of that course's draft, after checking the acted-on quarter.
+/// every quarter of that course's draft in that year, after checking the acted-on quarter.
 pub(super) fn remove_course_plans_from_term(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -161,7 +161,19 @@ pub(super) fn remove_course_plans_from_term(
             "This course has no draft in the displayed quarter.",
         ));
     }
-    remove_course_plans(write, current, course_ids)
+    // The same offering planned into another year is another plan.
+    let year = &term_id[..5];
+    let ids: HashSet<_> = course_ids.iter().map(String::as_str).collect();
+    remove_catalog_plans(
+        write,
+        rows(current, "planItems")?.filter(|row| {
+            row["courseId"].as_str().is_some_and(|id| ids.contains(id))
+                && row["termId"]
+                    .as_str()
+                    .is_some_and(|term| term.starts_with(year))
+        }),
+    )
+    .map(|_| ())
 }
 
 fn remove_course_plans(

@@ -1,5 +1,5 @@
 //! Revision-checked user records and settings within a single workspace transaction.
-use super::catalog_store::catalog_offering_in;
+use super::catalog_store::{catalog_offering_in, catalog_years_in};
 use super::*;
 use app_rules::workspace::{course_ids, dates::Term};
 
@@ -237,6 +237,11 @@ impl WorkspaceWrite<'_, '_> {
             self.save_setting(key, &dismissed)?;
         }
         Ok(())
+    }
+
+    /// `DataStore::catalog_years`, inside this write.
+    pub fn catalog_years(&self, year: u16) -> Result<app_rules::finder::CatalogYears, DataError> {
+        catalog_years_in(self.transaction, year)
     }
 
     pub fn catalog_row(&self, id: &str) -> Result<Option<Value>, DataError> {

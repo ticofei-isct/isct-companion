@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::finder::{catalog_years, CatalogCounts, CatalogYears};
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
 use app_rules::workspace::contracts::Offering;
@@ -249,6 +250,11 @@ impl DataStore {
         rows
     }
 
+    /// The year whose stored syllabus each quarter of `year` is planned from.
+    pub fn catalog_years(&self, year: u16) -> Result<CatalogYears, DataError> {
+        catalog_years_in(&*self.open()?, year)
+    }
+
     #[cfg(test)]
     pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
         let connection = self.open()?;
@@ -275,6 +281,37 @@ fn catalog_list(connection: &Connection) -> Result<Vec<Value>, DataError> {
         })
         .collect();
     rows
+}
+
+/// How far back a quarter may borrow: the year before, or the one before that
+/// while a year two ahead is planned.
+const BORROWED_YEARS: u16 = 2;
+
+pub(super) fn catalog_years_in(
+    connection: &Connection,
+    year: u16,
+) -> Result<CatalogYears, DataError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT o.year, q.value, COUNT(*)
+         FROM offerings o, json_each(o.value,'$.quarters') q
+         WHERE o.year BETWEEN ?1 AND ?2 AND o.deleted_at IS NULL AND o.missing_since IS NULL
+           AND EXISTS (SELECT 1 FROM json_each(o.value,'$.schedule') s
+                       WHERE json_extract(s.value,'$.kind')<>'tba')
+         GROUP BY o.year, q.value",
+    )?;
+    let rows = statement
+        .query_map([year.saturating_sub(BORROWED_YEARS), year], |row| {
+            Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
+        })?
+        .collect::<Result<Vec<(u16, _, u16)>, _>>()?;
+    let mut counts = CatalogCounts::new();
+    for (own, quarter, timed) in rows {
+        let index = ["1Q", "2Q", "3Q", "4Q"].iter().position(|q| *q == quarter);
+        if let Some(index) = index {
+            counts.entry(own).or_default()[index] = timed;
+        }
+    }
+    Ok(catalog_years(year, &counts))
 }
 
 pub(super) fn catalog_offering_in(
