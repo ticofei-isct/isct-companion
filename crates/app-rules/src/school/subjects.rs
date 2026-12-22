@@ -1,6 +1,14 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
 use std::collections::HashMap;
 
+/// A code without the class it names: `LAS.P106` of `LAS.P106-01`.
+pub fn without_class(code: &str) -> &str {
+    match code.rsplit_once('-') {
+        Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
+        _ => code,
+    }
+}
+
 /// The subject codes an offering's printed code names: one, or two for a
 /// code the syllabus prints as `ENT.A635(LAC.A635)`.
 pub fn printed_codes(code: &str) -> Vec<&str> {

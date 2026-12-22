@@ -20,18 +20,22 @@ use ts_rs::TS;
 
 mod catalog;
 pub mod clash;
+mod clash_groups;
 mod conditions;
 mod contracts;
 mod matching;
 mod personal;
+mod required;
 mod source;
 
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
+pub use clash_groups::{clash_groups, ClashGroups, ClashGroupsRequest};
 pub(crate) use conditions::{condition, factors_of, live_text, Factor};
 pub use contracts::*;
 pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
+pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -358,6 +362,15 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderRequest::decl(cfg),
         FinderAction::decl(cfg),
         FinderPage::decl(cfg),
+        RequiredCoursesRequest::decl(cfg),
+        RequiredCourses::decl(cfg),
+        required::RequiredCourse::decl(cfg),
+        required::RequiredStatus::decl(cfg),
+        ClashGroupsRequest::decl(cfg),
+        ClashGroups::decl(cfg),
+        clash_groups::ClashGroup::decl(cfg),
+        clash_groups::ClashSlot::decl(cfg),
+        clash_groups::ClashMember::decl(cfg),
     ]
 }
 

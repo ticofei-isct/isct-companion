@@ -5,7 +5,10 @@ pub use crate::read_models::{schedule::ScheduleQuerySnapshot, ReadModelError};
 pub use crate::widgets::WidgetRoute;
 pub use app_rules::{
     error::RuleError,
-    finder::{FinderPage, FinderRequest},
+    finder::{
+        ClashGroups, ClashGroupsRequest, FinderPage, FinderRequest, RequiredCourses,
+        RequiredCoursesRequest,
+    },
     views::{
         lms_html::lms_blocks,
         query::WorkspaceQuery,

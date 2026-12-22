@@ -450,6 +450,8 @@ pub fn run() {
             commands::cloud::delete_credential_backup,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::required_courses,
+            commands::read_models::clash_groups,
             commands::read_models::prepare_finder,
             commands::workspace::commit,
             commands::workspace::run_scheduled_task,

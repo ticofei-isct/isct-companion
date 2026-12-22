@@ -14,6 +14,8 @@ pub(crate) struct CatalogAddReceipt {
     offering_ids: Vec<String>,
     /// The plan rows it added or brought back.
     added: Vec<Value>,
+    /// The plan rows it took off, as they were left.
+    removed: Vec<Value>,
     #[cfg(feature = "agent")]
     pub(crate) placements: Vec<CatalogPlacement>,
 }
@@ -42,6 +44,21 @@ pub(super) fn add_catalog_courses(
         })
         .collect::<Result<Vec<_>, _>>()?;
     plan_catalog_courses(write, current, term_id, offerings)
+}
+
+/// Takes the draft of `course_id` out of the year of `term_id` and plans
+/// `offering_id` in that of `to_term_id`, both or neither.
+pub(super) fn replace_catalog_plan(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    (course_id, term_id): (&str, &str),
+    (offering_id, to_term_id): (&str, &str),
+) -> Result<CatalogAddReceipt, DataError> {
+    let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
+    let offerings = vec![serde_json::json!({ "id": offering_id })];
+    let mut receipt = add_catalog_courses(write, current, to_term_id, offerings)?;
+    receipt.removed = removed;
+    Ok(receipt)
 }
 
 /// Plans the offerings beside whatever is on the timetable: an add takes
@@ -153,6 +170,7 @@ pub(crate) fn plan_catalog_courses(
         term_id: term_id.into(),
         offering_ids,
         added,
+        removed: Vec::new(),
         #[cfg(feature = "agent")]
         placements,
     })
@@ -160,15 +178,15 @@ pub(crate) fn plan_catalog_courses(
 
 /// Delete every observed draft named by this action, including copies from
 /// another device. Their own IDs and revisions are retained for sync.
+/// Answers the rows as deleted.
 pub(crate) fn remove_catalog_plans<'a>(
     write: &WorkspaceWrite<'_, '_>,
     plans: impl IntoIterator<Item = &'a Value>,
-) -> Result<usize, DataError> {
-    let mut removed = 0;
+) -> Result<Vec<Value>, DataError> {
+    let mut removed = Vec::new();
     for plan in plans {
         if is_live(plan) {
-            tombstone_plan(write, plan)?;
-            removed += 1;
+            removed.push(tombstone_plan(write, plan)?);
         }
     }
     Ok(removed)
@@ -195,8 +213,14 @@ pub(super) fn undo_catalog_courses(
         .filter(|receipt| receipt.term_id == term_id && receipt.offering_ids == offering_ids)
         .ok_or_else(|| "this add can no longer be undone".to_string())?;
     let plans = write.rows("plan_items")?;
-    if !receipt.added.iter().all(|row| plans.contains(row)) {
+    let unchanged = |row: &Value| plans.contains(row);
+    if !receipt.added.iter().chain(&receipt.removed).all(unchanged) {
         return Err("this add can no longer be undone".into());
     }
-    remove_catalog_plans(write, &receipt.added).map(|_| ())
+    remove_catalog_plans(write, &receipt.added)?;
+    for row in receipt.removed {
+        let expected = revision(&row);
+        write.put("plan_items", row, expected)?;
+    }
+    Ok(())
 }

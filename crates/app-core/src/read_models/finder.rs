@@ -7,8 +7,9 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, serves, validate, CatalogYears, FinderCatalog, FinderPage, FinderPersonal,
-        FinderRequest, FINDER_READS,
+        clash_groups, page, required_courses, serves, validate, CatalogYears, ClashGroups,
+        ClashGroupsRequest, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
+        RequiredCourses, RequiredCoursesRequest, FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -16,6 +17,7 @@ use app_rules::{
     workspace::{changes::loaded_fields, dates::Term},
 };
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, thiserror::Error)]
@@ -73,11 +75,53 @@ impl FinderCache {
         let seq = store.commit_seq();
         // Only what a page reads besides the catalog; cached, so each
         // keystroke reads the same view.
-        let fields = loaded_fields(FINDER_READS.iter().copied());
+        let fields = finder_fields();
         let (workspace, _, content_revision) = store.view(&fields)?;
         let mut page = self.page(store, &workspace, &content_revision, request)?;
         page.seq = seq;
         Ok(page)
+    }
+
+    /// A department's required courses against the plan of the year on screen.
+    pub(crate) fn required(
+        &self,
+        store: &DataStore,
+        request: RequiredCoursesRequest,
+    ) -> Result<RequiredCourses, ReadModelError> {
+        self.year(store, &request.term, |workspace, catalog, personal, seq| {
+            let mut found = required_courses(workspace, catalog, personal, &request)?;
+            found.seq = seq;
+            Ok(found)
+        })
+    }
+
+    /// The clashes of the year on screen, with the ways out of each.
+    pub(crate) fn clash_groups(
+        &self,
+        store: &DataStore,
+        request: ClashGroupsRequest,
+    ) -> Result<ClashGroups, ReadModelError> {
+        self.year(store, &request.term, |workspace, catalog, personal, seq| {
+            let mut found = clash_groups(workspace, catalog, personal, &request)?;
+            found.seq = seq;
+            Ok(found)
+        })
+    }
+
+    /// Answers `read` from the catalog and the person's context the search
+    /// for the quarter `term` uses.
+    fn year<T>(
+        &self,
+        store: &DataStore,
+        term: &str,
+        read: impl FnOnce(&Value, &FinderCatalog, &FinderPersonal, u64) -> Result<T, RuleError>,
+    ) -> Result<T, ReadModelError> {
+        let seq = store.commit_seq();
+        let fields = finder_fields();
+        let (workspace, _, content_revision) = store.view(&fields)?;
+        let (_, catalog) = self.catalog(store, catalog_year(term)?, &workspace)?;
+        let personal = self.personal(&catalog, &workspace, &content_revision, term)?;
+        Ok(read(&workspace, &catalog, &personal, seq)?)
     }
 
     /// Builds the course finder for the quarter the planner opens on (the
@@ -98,9 +142,7 @@ impl FinderCache {
             return Ok(());
         };
         let term = overview.courses_term;
-        let year = u16::try_from(Term::parse(&term)?.year).map_err(|_| {
-            ReadModelError::InvalidInput("The planner's quarter has no year.".into())
-        })?;
+        let year = catalog_year(&term)?;
         self.query(
             store,
             FinderRequest {
@@ -126,7 +168,7 @@ impl FinderCache {
     ) -> Result<FinderPage, FinderError> {
         validate(&request)?;
         let (catalog_version, catalog) = self.catalog(store, request.year, workspace)?;
-        let personal = self.personal(&catalog, workspace, content_revision, &request)?;
+        let personal = self.personal(&catalog, workspace, content_revision, &request.term)?;
         Ok(page(
             &catalog,
             &personal,
@@ -170,9 +212,9 @@ impl FinderCache {
         catalog: &Arc<FinderCatalog>,
         workspace: &Value,
         content_revision: &str,
-        request: &FinderRequest,
+        term: &str,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
-        let key = (content_revision.to_string(), request.term.clone());
+        let key = (content_revision.to_string(), term.to_owned());
         let mut entry = self.personal.guard();
         if let Some((_, _, personal)) = entry
             .as_ref()
@@ -180,10 +222,23 @@ impl FinderCache {
         {
             return Ok(personal.clone());
         }
-        let personal = Arc::new(FinderPersonal::new(workspace, catalog, &request.term)?);
+        let personal = Arc::new(FinderPersonal::new(workspace, catalog, term)?);
         *entry = Some((catalog.clone(), key, personal.clone()));
         Ok(personal)
     }
+}
+
+/// The workspace fields a finder answer is computed from: what its reads feed,
+/// and the study guide's courses, which only the finder computes from.
+fn finder_fields() -> BTreeSet<&'static str> {
+    let mut fields = loaded_fields(FINDER_READS.iter().copied());
+    fields.insert("recommendedCourses");
+    fields
+}
+
+fn catalog_year(term: &str) -> Result<u16, FinderError> {
+    u16::try_from(Term::parse(term)?.year)
+        .map_err(|_| FinderError::InvalidInput("The planner's quarter has no year.".into()))
 }
 
 /// Stored offerings each quarter is planned from: Isct-Data's course catalog

@@ -17,6 +17,8 @@ import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
+import { ClashPanel, type ClashChoice } from "./ClashPanel";
+import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
@@ -87,6 +89,11 @@ export function CoursePlanningPage({
   });
   // A course opened from the Courses timetable, shown over the syllabus panel.
   const [panelCourseId, setPanelCourseId] = useState<string | null>(null);
+  // The year's clashes, over the syllabus panel and under a course opened
+  // from them.
+  const [clashesOpen, setClashesOpen] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [addingRequired, setAddingRequired] = useState(false);
   // A search result opened from the syllabus panel, shown over the timetable.
   const [offeringPanel, setOfferingPanel] = useState<FinderRowView | null>(
     null,
@@ -126,6 +133,7 @@ export function CoursePlanningPage({
   ) => {
     // With a course open on the right, an empty cell just closes it.
     if (panelCourseId) return setPanelCourseId(null);
+    if (clashesOpen) return setClashesOpen(false);
     const name = FINDER_DAYS[day - 1];
     if (name)
       pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
@@ -144,6 +152,74 @@ export function CoursePlanningPage({
     ? workspaceView.placements[panelCourse.id]
     : undefined;
   const termCredits = workspaceView.termCredits;
+  const undoAdd = (termId: string, offeringIds: string[]) =>
+    academicIntentOrThrow({ kind: "undoCatalogCourses", termId, offeringIds });
+  const offerUndo = (message: string, termId: string, offeringIds: string[]) =>
+    notify.undoable(
+      message,
+      () => void undoAdd(termId, offeringIds).catch(notify.error),
+    );
+  const addRequiredCourses = async (rows: FinderRowView[]) => {
+    await academicIntentOrThrow({
+      kind: "addCatalogCourses",
+      termId: courseTerm,
+      offerings: rows.map((row) => row.course),
+    });
+    offerUndo(
+      t("courses.required.added", { count: rows.length }),
+      courseTerm,
+      rows.map((row) => row.course.id),
+    );
+    // They land in every quarter; the clashes among them show in one list.
+    setPanelCourseId(null);
+    setClashesOpen(true);
+  };
+  const resolveClash = async (choice: ClashChoice) => {
+    const { courseId, draftTerm, nextTerm, title } = choice.member;
+    if (!courseId || !draftTerm) return;
+    const replace = async (
+      offeringId: string,
+      toTermId: string,
+      message: string,
+    ) => {
+      await academicIntentOrThrow({
+        kind: "replaceCatalogPlan",
+        courseId,
+        termId: draftTerm,
+        offeringId,
+        toTermId,
+      });
+      offerUndo(message, toTermId, [offeringId]);
+    };
+    setResolving(true);
+    try {
+      if (choice.kind === "remove")
+        await academicIntentOrThrow({
+          kind: "removeCatalogPlans",
+          courseIds: [courseId],
+          termId: draftTerm,
+        });
+      else if (choice.kind === "class")
+        await replace(
+          choice.offeringId,
+          draftTerm,
+          t("courses.clashGroups.classChanged", { title, to: choice.to }),
+        );
+      else if (choice.member.offeringId && nextTerm)
+        await replace(
+          choice.member.offeringId,
+          nextTerm,
+          t("courses.clashGroups.moved", {
+            title,
+            term: nextTerm.replace("-", " "),
+          }),
+        );
+    } catch (error) {
+      notify.error(error);
+    } finally {
+      setResolving(false);
+    }
+  };
   const addFinderCourses = async (rows: FinderRowView[]) => {
     await academicIntentOrThrow({
       kind: "addCatalogCourses",
@@ -265,11 +341,10 @@ export function CoursePlanningPage({
             readOnly={readOnly}
             add={addFinderCourses}
             undo={(rows) =>
-              academicIntentOrThrow({
-                kind: "undoCatalogCourses",
-                termId: courseTerm,
-                offeringIds: rows.map((row) => row.id),
-              })
+              undoAdd(
+                courseTerm,
+                rows.map((row) => row.id),
+              )
             }
             manual={
               readOnly
@@ -294,7 +369,7 @@ export function CoursePlanningPage({
           )
         }
         panel={
-          panelCourse && (
+          panelCourse ? (
             <CoursePanel
               key={panelCourse.id}
               course={panelCourse}
@@ -331,10 +406,22 @@ export function CoursePlanningPage({
                 const key =
                   panelCourse.code.replace(/-\d+$/, "") || panelCourse.title;
                 setPanelCourseId(null);
+                setClashesOpen(false);
                 finder.replace([key]);
                 activateFinder();
               }}
             />
+          ) : (
+            clashesOpen && (
+              <ClashPanel
+                term={courseTerm}
+                readOnly={readOnly}
+                busy={resolving}
+                close={() => setClashesOpen(false)}
+                openCourse={(courseId) => setPanelCourseId(courseId)}
+                choose={(choice) => void resolveClash(choice)}
+              />
+            )
           )
         }
         currentTerm={currentTerm}
@@ -378,6 +465,11 @@ export function CoursePlanningPage({
         onIntensive={(append) => pickFinderTime("集中", append)}
         intensiveActive={finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
+        addRequired={() => setAddingRequired(true)}
+        openClashes={() => {
+          setPanelCourseId(null);
+          setClashesOpen(true);
+        }}
         refreshSchedule={
           canSync ? () => refresh({ kind: "timetable" }) : undefined
         }
@@ -398,6 +490,13 @@ export function CoursePlanningPage({
           />
         }
       />
+      {addingRequired && (
+        <RequiredCoursesDialog
+          term={courseTerm}
+          close={() => setAddingRequired(false)}
+          add={addRequiredCourses}
+        />
+      )}
     </div>
   );
   return timetablePage;

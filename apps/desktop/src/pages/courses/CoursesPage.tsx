@@ -53,6 +53,8 @@ function CoursesBody({
   open,
   openEvent,
   addTerm,
+  addRequired,
+  openClashes,
   side,
   panel,
   leftPanel,
@@ -84,6 +86,10 @@ function CoursesBody({
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
   copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
+  /** Opens the department's required courses to add. */
+  addRequired: () => void;
+  /** Shows the year's clashes over the search panel. */
+  openClashes: () => void;
   /** The syllabus search panel. */
   side?: ReactNode;
   /** Course details covering the search panel while open. */
@@ -204,6 +210,11 @@ function CoursesBody({
                 : t("courses.refreshTimetable")}
             </Button>
           )}
+          {canEdit && (
+            <UiButton className="button" onClick={addRequired}>
+              {t("courses.required.open")}
+            </UiButton>
+          )}
           {register && canEdit && (
             <UiButton
               className="button"
@@ -227,11 +238,8 @@ function CoursesBody({
               component="button"
               tone="danger"
               className="conflictBadge"
-              title={t("courses.showTheFirstConflict")}
-              onClick={() => {
-                const first = planning?.conflicts?.[0];
-                if (first) open(first.courseId);
-              }}
+              title={t("courses.clashGroups.open")}
+              onClick={openClashes}
             >
               {t("courses.conflictsCount", { count: conflictCount })}
             </Tag>

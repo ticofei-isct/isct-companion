@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { UiButton } from "../../components/ui";
 import {
-  DAYS,
   LOCAL_TYPES,
   clashText,
+  scheduleText,
   clashesWithCourse,
   type Condition,
   type FinderCourse,
@@ -52,31 +52,6 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   kind: "courses.type",
   credits: "courses.credits",
 };
-
-/** How a schedule that is not a weekly slot reads in the result row. */
-const SCHEDULE_KIND: Record<string, MessageKey> = {
-  intensive: "courses.finder.scheduleIntensive",
-  seminar: "courses.finder.scheduleSeminar",
-  internship: "courses.finder.scheduleInternship",
-  tba: "courses.finder.scheduleTba",
-  "on-demand": "courses.finder.scheduleOnDemand",
-};
-
-// `DAYS` is the syllabus's own day notation (月火水…), a data format the
-// finder query also parses, so weekly slots keep it in every language.
-function schedule(course: FinderCourse) {
-  return (
-    course.schedule
-      .map((s) =>
-        s.kind === "weekly" && s.day && s.periods
-          ? `${DAYS[s.day - 1] ?? s.day}${s.periods[0]}-${s.periods[1]}`
-          : SCHEDULE_KIND[s.kind]
-            ? t(SCHEDULE_KIND[s.kind])
-            : s.kind,
-      )
-      .join(" ") || "—"
-  );
-}
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
@@ -560,7 +535,7 @@ export function CourseFinder({
                           <Highlight text={s.row.course.title} query={query} />
                           <em>
                             <Highlight text={s.row.course.code} query={query} />{" "}
-                            · {schedule(s.row.course)} ·{" "}
+                            · {scheduleText(s.row.course)} ·{" "}
                             {s.row.course.quarters.join(" ")}
                           </em>
                         </span>
@@ -706,7 +681,7 @@ export function CourseFinder({
                     <Highlight text={course.title} query={live} />
                   </b>
                   <small>
-                    <code>{course.code}</code> · {schedule(course)} ·{" "}
+                    <code>{course.code}</code> · {scheduleText(course)} ·{" "}
                     {course.quarters.join(" ")}
                     {course.year !== year &&
                       ` · ${t("courses.syllabusOfYear", { year: course.year })}`}

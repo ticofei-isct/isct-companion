@@ -19,7 +19,7 @@ use app_local::{
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
-    finder::FinderRequest,
+    finder::{ClashGroupsRequest, FinderRequest, RequiredCoursesRequest},
     views::query::WorkspaceQuery,
 };
 use app_school::session::{
@@ -231,6 +231,24 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, arguments| {
             async move { answer(&core.finder_query(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<RequiredCoursesRequest>(
+        "courses",
+        "required",
+        "A department's required courses against a year's plan",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.required_courses(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<ClashGroupsRequest>(
+        "courses",
+        "clashes",
+        "A year's clashing courses with the ways out of each clash",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.clash_groups(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
     list.push(single::<NoArguments>(

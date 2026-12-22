@@ -611,3 +611,164 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
         );
     }
 }
+
+/// A stored offering as another class: its id, code, quarter and slot.
+fn class(id: &str, code: &str, quarter: &str, slot: Option<(u8, [u8; 2])>) -> Value {
+    let mut row = science("202602427");
+    row["id"] = id.into();
+    row["code"] = code.into();
+    row["quarters"] = json!([quarter]);
+    row["schedule"] = match slot {
+        Some((day, periods)) => json!([{"kind":"weekly","day":day,"periods":periods}]),
+        None => json!([{"kind":"tba"}]),
+    };
+    row
+}
+
+/// A store holding `offerings`, with the drafts of `planned` in 2026.
+fn planned_year(name: &str, offerings: &[Value], planned: &[&str]) -> (DataStore, FinderCache) {
+    use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
+    let store = app_local::test_support::data(name);
+    store.catalog_upsert_offerings(offerings).unwrap();
+    let chosen = offerings
+        .iter()
+        .filter(|row| planned.contains(&text(row, "id")));
+    mutate(
+        &WorkspaceService::new(store.clone()),
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: "2026-1Q".into(),
+            offerings: chosen.cloned().collect(),
+        },
+    );
+    (store, FinderCache::default())
+}
+
+#[test]
+fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
+    let offerings = [
+        class("202600001", "TSE.A201-01", "1Q", Some((1, [1, 2]))),
+        class("202600002", "TSE.A201-02", "1Q", Some((2, [1, 2]))),
+        class("202600003", "TSE.A202", "1Q", Some((1, [1, 2]))),
+        class("202600004", "TSE.A203", "1Q", Some((4, [1, 2]))),
+        class("202600005", "TSE.A204", "3Q", Some((4, [1, 2]))),
+        class("202600006", "TSE.A205", "1Q", None),
+        class("202600007", "TSE.A301", "1Q", Some((5, [1, 2]))),
+    ];
+    let guide = |code: &str, level: u16, mark: &str| {
+        json!({"departmentId":"transdisciplinary","admissionYear":2025,"code":code,
+               "level":level,"mark":mark,"title":{"en":code}})
+    };
+    let workspace = json!({
+        "currentTerm":"2026-1Q",
+        "academicProfile":{"admissionYear":2025},
+        "settings":{"departmentId":"transdisciplinary"},
+        "courses":[{"id":"planned","code":"TSE.A204","termId":"2026-3Q","offeringId":"202600005"}],
+        "memberships":[],
+        "planItems":[{"id":"p","termId":"2026-3Q","courseId":"planned","offeringId":"202600005"}],
+        "grades":[{"id":"g","code":"TSE.A203","result":"72"},{"id":"f","code":"TSE.A202","result":"40"}],
+        "recommendedCourses":[
+            guide("TSE.A201", 200, "required"), guide("TSE.A202", 200, "required"),
+            guide("TSE.A203", 200, "required"), guide("TSE.A204", 200, "required"),
+            guide("TSE.A205", 200, "required"), guide("TSE.A206", 200, "required"),
+            guide("TSE.A207", 200, "recommended"), guide("TSE.A301", 300, "required"),
+        ],
+    });
+    let catalog = FinderCatalog::new(
+        [2026; 4],
+        offerings.to_vec(),
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
+    );
+    let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
+    let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
+    let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
+    // The second year of someone admitted in 2025.
+    assert_eq!((found.level, found.levels), (Some(200), vec![200, 300]));
+    let read = serde_json::to_value(&found.courses).unwrap();
+    let rows: Vec<_> = read
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let field = |name| row[name].as_str().unwrap_or("-");
+            format!(
+                "{} {} {} {}",
+                field("code"),
+                field("status"),
+                field("picked"),
+                row["suggested"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "TSE.A201 open 202600002 true",
+            // Failed before, so it is to take again.
+            "TSE.A202 open 202600003 true",
+            "TSE.A203 passed - false",
+            "TSE.A204 planned - false",
+            // Without a weekly time it waits for the person's tick.
+            "TSE.A205 open 202600006 false",
+            "TSE.A206 notOffered - false",
+        ]
+    );
+}
+
+#[test]
+fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
+    let offerings = [
+        class("202600001", "TSE.A201-01", "1Q", Some((1, [1, 2]))),
+        class("202600002", "TSE.A201-02", "1Q", Some((2, [1, 2]))),
+        class("202600003", "TSE.A202", "1Q", Some((1, [1, 2]))),
+        class("202600004", "TSE.A203", "2Q", Some((3, [1, 2]))),
+        class("202600005", "TSE.A204", "2Q", Some((3, [1, 2]))),
+    ];
+    let planned = ["202600001", "202600003", "202600004", "202600005"];
+    let (store, cache) = planned_year("clash-groups", &offerings, &planned);
+    let request = serde_json::from_value(json!({"term":"2026-2Q"})).unwrap();
+    let found = cache.clash_groups(&store, request).unwrap();
+    let groups = serde_json::to_value(&found.groups).unwrap();
+    // The quarter on screen comes first.
+    let term = |index: usize| groups[index]["slots"][0]["termId"].as_str().unwrap();
+    assert_eq!(
+        (found.groups.len(), term(0), term(1)),
+        (2, "2026-2Q", "2026-1Q")
+    );
+    assert_eq!(groups[0]["inseparable"].as_array().unwrap().len(), 1);
+    assert_eq!(groups[1]["inseparable"], json!([]));
+    let member = groups[1]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|member| member["offeringId"] == "202600001")
+        .unwrap();
+    assert_eq!(member["draftTerm"], "2026-1Q");
+    assert_eq!(member["nextTerm"], "2027-1Q");
+    let classes = member["classes"].as_array().unwrap();
+    assert_eq!(classes.len(), 1);
+    assert_eq!(classes[0]["course"]["id"], "202600002");
+    assert_eq!(classes[0]["clashes"], json!([]));
+}
+
+// The view a search reads carries only what its changes feed; without the
+// study guide in it the finder has no marks and no required courses.
+#[test]
+fn the_stored_study_guide_reaches_the_finder() {
+    let (store, cache) = planned_year("stored-guide", &[], &[]);
+    let departments = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2025/departments.json"
+    ))
+    .unwrap();
+    store
+        .write(None, |tx| {
+            subscriptions::apply_reference(tx, None, Some(&departments))
+        })
+        .unwrap();
+    let request = json!({"term":"2026-1Q","department":"cs","level":300});
+    let found = cache
+        .required(&store, serde_json::from_value(request).unwrap())
+        .unwrap();
+    let codes: Vec<_> = found.courses.iter().map(|row| row.code.as_str()).collect();
+    assert_eq!(codes, ["CSC.Z380", "CSC.Z381", "CSC.Z388", "CSC.Z399"]);
+}

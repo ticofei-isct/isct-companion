@@ -111,8 +111,8 @@ impl WorkspaceChange {
                 &["registrations"],
                 &["registrations", "registrationStates"],
             ),
-            // No read model computes from the department and recommended
-            // lists; a `Records` query that names them loads them itself.
+            // Only the finder computes from these, and it loads the recommended
+            // courses itself, like a `Records` query that names them.
             Finder => Some(Fields {
                 projected: true,
                 workspace: &[],

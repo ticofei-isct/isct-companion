@@ -75,18 +75,10 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         if quarters.is_empty() {
             continue;
         }
-        let result = text(row, "result").unwrap_or("").trim();
-        let numeric = result.parse::<f64>().ok().filter(|v| v.is_finite());
-        let passed = numeric.is_some_and(|v| v >= 60.0)
-            || matches!(
-                result,
-                "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S"
-            );
         // Pending/unknown results do not establish an earned-credit ledger.
-        if !passed && numeric.is_none() && !matches!(result, "不合格" | "不可" | "F" | "Fail")
-        {
+        let Some(passed) = passed(row) else {
             continue;
-        }
+        };
         let credits = row["effectiveCredits"].as_f64().or_else(|| {
             let raw = text(row, "credits")?;
             raw.trim()
@@ -112,6 +104,19 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         *total = (*total * 100.0).round() / 100.0;
     }
     totals
+}
+
+/// Whether a grade is a pass; None while it is pending or unknown.
+pub(crate) fn passed(grade: &Value) -> Option<bool> {
+    let result = text(grade, "result").unwrap_or("").trim();
+    if let Some(points) = result.parse::<f64>().ok().filter(|v| v.is_finite()) {
+        return Some(points >= 60.0);
+    }
+    match result {
+        "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S" => Some(true),
+        "不合格" | "不可" | "F" | "Fail" => Some(false),
+        _ => None,
+    }
 }
 
 pub(crate) fn total_credits(course: &Value) -> f64 {

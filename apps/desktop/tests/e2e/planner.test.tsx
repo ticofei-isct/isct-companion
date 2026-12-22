@@ -994,8 +994,46 @@ describe("a clashing course", () => {
       withCourseId,
       withTitle,
     }));
+    const alternative = { ...clashing, id: "202600010", code: "CSC.T999-03" };
+    const member = (course: typeof sectioned, draftTerm: string | null) => ({
+      courseId: course.id,
+      offeringId: course.offeringId,
+      title: course.title,
+      code: course.code,
+      recommended: null,
+      draftTerm,
+      nextTerm: draftTerm && "2027-3Q",
+      classes: draftTerm
+        ? [{ course: alternative, clashes: [], credits: 2 }]
+        : [],
+    });
     app = await mountPlanner({
       workspace,
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
+        command === "clash_groups"
+          ? {
+              groups: [
+                {
+                  slots: [
+                    {
+                      termId: FALLBACK,
+                      day: 2,
+                      startTime: "10:45",
+                      endTime: "12:25",
+                    },
+                  ],
+                  members: [
+                    member(eligibleCourse, null),
+                    member(sectioned, FALLBACK),
+                  ],
+                  inseparable: [[eligibleCourse.id, sectioned.id]],
+                },
+              ],
+              reads: FINDER_READS,
+              seq: core.seq,
+            }
+          : undefined,
+      ),
       queries: {
         // Only the other course is a draft the person can take off here.
         ...plannerQueries([FALLBACK], {
@@ -1024,6 +1062,23 @@ describe("a clashing course", () => {
         "the conflict count",
       ),
     );
+    // Every way out of the clash, and that no class avoids it.
+    const list = await required(
+      () => panel()?.querySelector<HTMLElement>(".clashGroup"),
+      "the clash",
+    );
+    expect(list.textContent).toContain("Take them in different years.");
+    expect(list.textContent).toContain("Already registered.");
+    await click(buttonByText(list, "Move to 2027 3Q")!);
+    await settled(() =>
+      expect(recordedIntent(core, "replaceCatalogPlan")).toMatchObject({
+        courseId: sectioned.id,
+        termId: FALLBACK,
+        offeringId: sectioned.offeringId,
+        toTermId: "2027-3Q",
+      }),
+    );
+    await click(buttonByText(list, eligibleCourse.title)!);
     await settled(() =>
       expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
         "Graph Algorithms",
@@ -1056,6 +1111,85 @@ describe("a clashing course", () => {
       expect(core.commands("finder_query").at(-1)?.args.request).toMatchObject({
         keys: ["CSC.T999"],
       }),
+    );
+  }, 60_000);
+});
+
+describe("required courses", () => {
+  it("adds the classes chosen and leaves out what is settled or unticked", async () => {
+    const row = (course: typeof eligible) => ({
+      course,
+      matched: [],
+      placed: false,
+      elsewhere: [],
+      clashes: [],
+      credits: 2,
+    });
+    const second = { ...clashing, id: "202600010", code: "CSC.T999-02" };
+    const course = (code: string, title: string, rest: object) => ({
+      code,
+      title,
+      status: "open",
+      terms: [],
+      classes: [],
+      picked: null,
+      suggested: false,
+      ...rest,
+    });
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
+        command === "required_courses"
+          ? {
+              departments: [{ id: "cs", name: "Computer Science", codes: [] }],
+              department: "cs",
+              levels: [200, 300],
+              level: 200,
+              courses: [
+                course("CSC.T999", clashing.title, {
+                  classes: [row(clashing), row(second)],
+                  picked: clashing.id,
+                  suggested: true,
+                }),
+                course("CSC.T252", eligible.title, {
+                  classes: [row(eligible)],
+                  picked: eligible.id,
+                }),
+                course("CSC.T001", "Done Already", { status: "passed" }),
+              ],
+              reads: FINDER_READS,
+              seq: core.seq,
+            }
+          : command === "clash_groups"
+            ? { groups: [], reads: FINDER_READS, seq: core.seq }
+            : undefined,
+      ),
+    });
+    const { host, core } = app;
+    await enablePlanning(app, false);
+    await click(buttonByText(host, "Required courses")!);
+    const dialog = await required(
+      () =>
+        document
+          .querySelector<HTMLElement>(".requiredCourses li")
+          ?.closest<HTMLElement>(".requiredCourses"),
+      "the required courses",
+    );
+    expect(dialog.textContent).toContain("Passed");
+    await chooseOption(
+      dialog.querySelector<HTMLElement>(
+        `[aria-label="Class of ${clashing.title}"]`,
+      )!,
+      second.id,
+    );
+    await click(buttonByText(dialog, "Add 1 courses")!);
+    await settled(() =>
+      expect(recordedIntent(core, "addCatalogCourses").offerings).toMatchObject(
+        [{ id: second.id }],
+      ),
+    );
+    // The year's clashes come up next, here none.
+    await settled(() =>
+      expect(host.textContent).toContain("Nothing clashes this year."),
     );
   }, 60_000);
 });

@@ -26,7 +26,7 @@ import { SyllabusFrame } from "../../components/courses/syllabus-frame";
  * the same frame: the facts that decide a timetable, the syllabus, and the
  * action that changes the timetable. Studying the course lives in Lectures.
  */
-function PlanningPanel({
+export function PlanningPanel({
   title,
   subtitle,
   color,

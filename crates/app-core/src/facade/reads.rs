@@ -8,7 +8,10 @@ use crate::{
     widgets::{self, WidgetPort, WidgetRoute},
 };
 use app_rules::{
-    finder::{FinderPage, FinderRequest},
+    finder::{
+        ClashGroups, ClashGroupsRequest, FinderPage, FinderRequest, RequiredCourses,
+        RequiredCoursesRequest,
+    },
     views::{query::WorkspaceQuery, widgets::WidgetDestination},
 };
 use std::sync::Arc;
@@ -24,6 +27,19 @@ impl Core {
 
     pub fn finder_query(&self, request: FinderRequest) -> Result<FinderPage, ReadModelError> {
         self.finder.query(&self.store, request)
+    }
+
+    /// A department's required courses against the plan of the year on screen.
+    pub fn required_courses(
+        &self,
+        request: RequiredCoursesRequest,
+    ) -> Result<RequiredCourses, ReadModelError> {
+        self.finder.required(&self.store, request)
+    }
+
+    /// The clashes of the year on screen, with the ways out of each.
+    pub fn clash_groups(&self, request: ClashGroupsRequest) -> Result<ClashGroups, ReadModelError> {
+        self.finder.clash_groups(&self.store, request)
     }
 
     /// Builds the course finder for the quarter the planner opens on, which

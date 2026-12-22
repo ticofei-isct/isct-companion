@@ -1642,6 +1642,58 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
+    let service = service("catalog-replace");
+    let both = offering("202630020", "BBB.B200-01", &["3Q", "4Q"]);
+    let other = offering("202630021", "BBB.B200-02", &["3Q", "4Q"]);
+    service
+        .store
+        .catalog_upsert_offerings(std::slice::from_ref(&other))
+        .unwrap();
+    let added = run(&service, add_courses("2026-3Q", vec![both])).unwrap();
+    let course_id = rows(&added, "planItems").unwrap().next().unwrap()["courseId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let replace = |offering: &str, to: &str| WorkspaceIntent::ReplaceCatalogPlan {
+        course_id: course_id.clone(),
+        term_id: "2026-4Q".into(),
+        offering_id: offering.into(),
+        to_term_id: to.into(),
+    };
+    let planned = |workspace: &Value| -> Vec<String> {
+        let mut plans: Vec<_> = rows(workspace, "planItems")
+            .unwrap()
+            .filter(|plan| plan["deletedAt"].is_null())
+            .map(|plan| {
+                let field = |name: &str| plan[name].as_str().unwrap().to_owned();
+                format!("{} {}", field("termId"), field("offeringId"))
+            })
+            .collect();
+        plans.sort();
+        plans
+    };
+    let before = ["2026-3Q 202630020", "2026-4Q 202630020"];
+
+    let moved = run(&service, replace("202630020", "2027-4Q")).unwrap();
+    assert_eq!(planned(&moved), ["2027-3Q 202630020", "2027-4Q 202630020"]);
+    let undone = run(&service, undo_courses("2027-4Q", &["202630020"])).unwrap();
+    assert_eq!(planned(&undone), before);
+
+    let changed = run(&service, replace("202630021", "2026-4Q")).unwrap();
+    assert_eq!(
+        planned(&changed),
+        ["2026-3Q 202630021", "2026-4Q 202630021"]
+    );
+    let undone = run(&service, undo_courses("2026-4Q", &["202630021"])).unwrap();
+    assert_eq!(planned(&undone), before);
+
+    // A class the catalog does not hold takes nothing off.
+    assert!(service.apply(replace("202699999", "2026-4Q")).is_err());
+    assert_eq!(planned(&service.read_back().unwrap().workspace), before);
+}
+
+#[test]
 fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let service = service("catalog-quarters");
     let add =

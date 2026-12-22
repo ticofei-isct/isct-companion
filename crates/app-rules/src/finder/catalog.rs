@@ -4,11 +4,10 @@ use crate::finder::matching::IndexedCourse;
 use crate::finder::source::CatalogYears;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
-use crate::school::subjects::SubjectIndex;
+use crate::school::subjects::{printed_codes, without_class, SubjectIndex};
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-#[cfg(not(feature = "demo"))]
 use crate::workspace::records::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -86,5 +85,27 @@ impl FinderCatalog {
             subjects,
             language,
         }
+    }
+
+    /// The subjects a printed code names, whatever class it is of; a code
+    /// the registry does not list stands for itself.
+    pub(crate) fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
+        printed_codes(without_class(code))
+            .into_iter()
+            .map(|code| self.subjects.subject(code).unwrap_or(code))
+            .collect()
+    }
+
+    /// Every class of the subject `code` names.
+    pub(crate) fn classes(&self, code: &str) -> Vec<&IndexedCourse> {
+        let wanted = self.subjects_of(code);
+        self.courses
+            .iter()
+            .filter(|class| {
+                self.subjects_of(text(&class.course, "code"))
+                    .iter()
+                    .any(|subject| wanted.contains(subject))
+            })
+            .collect()
     }
 }

@@ -153,7 +153,7 @@ pub(super) fn remove_course_plans_from_term(
     current: &Value,
     course_ids: &[String],
     term_id: &str,
-) -> Result<(), DataError> {
+) -> Result<Vec<Value>, DataError> {
     validate_term(term_id)?;
     let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
     if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
@@ -173,7 +173,6 @@ pub(super) fn remove_course_plans_from_term(
                     .is_some_and(|term| term.starts_with(year))
         }),
     )
-    .map(|_| ())
 }
 
 fn remove_course_plans(

@@ -125,12 +125,12 @@ impl Tool for PlanRemove {
                     .iter()
                     .filter(|row| row["offeringId"] == offering_id && row["termId"] == term),
             )?;
-            if removed == 0 {
+            if removed.is_empty() {
                 return Err(DataError::InvalidInput(format!(
                     "offering {offering_id} is not planned for {term}"
                 )));
             }
-            Ok(removed)
+            Ok(removed.len())
         })?;
         Ok(PlanRemoved { removed })
     }

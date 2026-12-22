@@ -10,7 +10,11 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
+  ClashGroups,
+  ClashGroupsRequest,
   FinderPage,
+  RequiredCourses,
+  RequiredCoursesRequest,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
@@ -276,6 +280,10 @@ export interface DesktopBridge
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** A department's required courses against the plan of a year. */
+  requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
+  /** The clashes of a year with the ways out of each. */
+  clashGroups(request: ClashGroupsRequest): Promise<ClashGroups>;
   /** Builds the finder's catalog ahead of the first search. */
   prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
@@ -385,6 +393,8 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
+    requiredCourses: (request) => result("required_courses", { request }),
+    clashGroups: (request) => result("clash_groups", { request }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),

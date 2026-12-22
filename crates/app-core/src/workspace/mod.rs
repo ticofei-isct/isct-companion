@@ -135,7 +135,16 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
         offerings: Vec<Value>,
     },
-    /// Takes back the courses the last `AddCatalogCourses` planned.
+    /// Swaps a planned course for a catalog course: another class of it, or
+    /// the same one in another year (`to_term_id`).
+    ReplaceCatalogPlan {
+        course_id: String,
+        term_id: String,
+        offering_id: String,
+        to_term_id: String,
+    },
+    /// Takes back the courses the last `AddCatalogCourses` planned, or the
+    /// last `ReplaceCatalogPlan`.
     #[cfg_attr(feature = "operations", schemars(skip))]
     UndoCatalogCourses {
         term_id: String,
@@ -372,7 +381,9 @@ impl WorkspaceIntent {
             | Self::DeleteCourseBatch { .. }
             | Self::RemoveCatalogPlans { .. } => &[Courses, Plans],
             Self::SaveIntensiveSchedule { .. } => &[Courses, Calendar],
-            Self::AddCatalogCourses { .. } => reads::CATALOG_PLANS,
+            Self::AddCatalogCourses { .. } | Self::ReplaceCatalogPlan { .. } => {
+                reads::CATALOG_PLANS
+            }
             Self::SaveEvent { .. } | Self::DeleteEvent { .. } | Self::CopyEvents { .. } => {
                 reads::EVENTS
             }
@@ -415,7 +426,8 @@ pub struct WorkspaceService {
 
 #[derive(Clone, Default)]
 struct UndoReceipts {
-    /// What the last `AddCatalogCourses` placed and replaced.
+    /// What the last `AddCatalogCourses` or `ReplaceCatalogPlan` placed and
+    /// replaced.
     catalog: Option<CatalogAddReceipt>,
     /// The session the last `MarkSession` changed and its record before.
     session: Option<SessionMarkReceipt>,
@@ -643,13 +655,27 @@ fn apply_intent(
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids,
             term_id,
-        } => remove_course_plans_from_term(write, current, &course_ids, &term_id),
+        } => remove_course_plans_from_term(write, current, &course_ids, &term_id).map(|_| ()),
         WorkspaceIntent::SetCourseOnTimetable {
             course_id,
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
         WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
             undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
+            Ok(())
+        }
+        WorkspaceIntent::ReplaceCatalogPlan {
+            course_id,
+            term_id,
+            offering_id,
+            to_term_id,
+        } => {
+            undo.catalog = Some(replace_catalog_plan(
+                write,
+                current,
+                (&course_id, &term_id),
+                (&offering_id, &to_term_id),
+            )?);
             Ok(())
         }
         WorkspaceIntent::UndoCatalogCourses {

@@ -1765,7 +1765,7 @@ changes: Array<WorkspaceChange>,
  */
 seq: number, };
 
-export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
+export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "replaceCatalogPlan", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**
  * Only when the values differ from what the exam shows: an unchanged
  * form saved for another reason must not settle a published-timetable
@@ -1887,6 +1887,84 @@ reads: Array<WorkspaceChange>,
  * `DataStore::commit_seq` read before the page's data.
  */
 seq: number, };
+
+export type RequiredCoursesRequest = { 
+/**
+ * The quarter on screen; its academic year is planned.
+ */
+term: string, 
+/**
+ * The department, the person's own when absent.
+ */
+department: string | null, 
+/**
+ * 200 for second-year courses, 300 for third-year ones; the year of
+ * study the planned year is when absent.
+ */
+level: number | null, };
+
+export type RequiredCourses = { 
+/**
+ * The departments the person's admission year has a study guide for.
+ */
+departments: Array<FinderDepartment>, department: string | null, levels: Array<number>, level: number | null, courses: Array<RequiredCourse>, reads: Array<WorkspaceChange>, seq: number, };
+
+export type RequiredCourse = { code: string, title: string, status: RequiredStatus, 
+/**
+ * The quarters it is planned or taken in already.
+ */
+terms: Array<string>, 
+/**
+ * Its classes in the catalog the year is planned from.
+ */
+classes: Array<FinderRowView>, 
+/**
+ * The class that clashes least.
+ */
+picked: string | null, 
+/**
+ * Added unless the person says otherwise. A thesis or seminar without a
+ * weekly time is theirs to choose.
+ */
+suggested: boolean, };
+
+export type RequiredStatus = "open" | "passed" | "planned" | "ineligible" | "notOffered";
+
+export type ClashGroupsRequest = { 
+/**
+ * The quarter on screen; every quarter of its year is read, this one
+ * first.
+ */
+term: string, };
+
+export type ClashGroups = { groups: Array<ClashGroup>, reads: Array<WorkspaceChange>, seq: number, };
+
+export type ClashGroup = { slots: Array<ClashSlot>, members: Array<ClashMember>, 
+/**
+ * Pairs of courses no choice of classes keeps apart in this year.
+ */
+inseparable: Array<[string, string]>, };
+
+export type ClashSlot = { termId: string, day: number, startTime: string, endTime: string, };
+
+export type ClashMember = { 
+/**
+ * None for a weekly event of the person's own.
+ */
+courseId: string | null, offeringId: string | null, title: string, code: string, recommended: Recommendation | null, 
+/**
+ * The quarter its draft can be taken out of or moved from; None for a
+ * course the school placed.
+ */
+draftTerm: string | null, 
+/**
+ * The same quarter a year later.
+ */
+nextTerm: string | null, 
+/**
+ * Its other classes, and what each would still clash with.
+ */
+classes: Array<FinderRowView>, };
 
 export type FileKind = "pdf" | "markdown" | "text" | "image" | "video" | "audio" | "doc" | "slides" | "sheet" | "zip" | "archive" | "notebook" | "web";
 

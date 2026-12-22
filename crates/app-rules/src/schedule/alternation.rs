@@ -267,6 +267,11 @@ fn exercise_first(a: &Occurrence, b: &Occurrence) -> Option<bool> {
     }
 }
 
+/// Whether `code` is a 演習 or 実験 that meets in turns with the other.
+pub(crate) fn is_half(code: &str) -> bool {
+    half(code).is_some()
+}
+
 /// Whether the course `code` is the other half of this block's class, so it
 /// would meet in turns with it.
 pub(crate) fn takes_turns(block: &Occurrence, code: &str) -> bool {

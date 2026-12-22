@@ -43,17 +43,7 @@ pub(crate) fn study_guide_marks(
     else {
         return marks;
     };
-    let admission = workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64);
-    for row in array(workspace, "recommendedCourses") {
-        if row.get("deletedAt").is_some_and(|at| !at.is_null())
-            || row.get("missingSince").is_some_and(|at| !at.is_null())
-            || !chosen_department(text(row, "departmentId"), department)
-            || admission.is_some_and(|year| row["admissionYear"].as_i64() != Some(year))
-        {
-            continue;
-        }
+    for row in study_guide_rows(workspace, Some(department)) {
         let code = text(row, "code");
         if code.is_empty() || !eligible(code) {
             continue;
@@ -78,6 +68,26 @@ pub(crate) fn study_guide_marks(
         }
     }
     marks
+}
+
+/// The study guide's rows for the person's admission year, of one department
+/// or of all.
+pub(crate) fn study_guide_rows<'a>(
+    workspace: &'a Value,
+    department: Option<&'a str>,
+) -> impl Iterator<Item = &'a Value> {
+    let admission = workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64);
+    array(workspace, "recommendedCourses")
+        .iter()
+        .filter(move |row| {
+            row.get("deletedAt").is_none_or(Value::is_null)
+                && row.get("missingSince").is_none_or(Value::is_null)
+                && department
+                    .is_none_or(|chosen| chosen_department(text(row, "departmentId"), chosen))
+                && admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year))
+        })
 }
 
 /// Whether a study-guide row of `department` is the chosen department's;
