@@ -76,6 +76,14 @@ pub fn extra_class_dates(course: &Value) -> impl Iterator<Item = &str> {
         .filter_map(Value::as_str)
 }
 
+/// The person's note on a course (`overrides.note`).
+pub(super) fn course_note(course: &Value) -> Option<String> {
+    course
+        .pointer("/overrides/note")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
 /// The block of `course` meeting on `date` as `meeting` says. None when the
 /// meeting's times cannot be read; `schedule_problems` reports that record.
 pub(super) fn meeting_occurrence(
@@ -118,6 +126,7 @@ pub(super) fn course_occurrence(
         room: room.raw,
         room_label: room.label,
         room_place: room.place,
+        note: None,
         start_time: start,
         end_time: end,
         end_date: None,

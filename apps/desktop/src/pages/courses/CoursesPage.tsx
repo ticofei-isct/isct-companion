@@ -19,6 +19,7 @@ import {
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
 import type { EventSlot } from "../../store/course-editors";
 
+import { useCourseNote } from "../../components/timetable/CourseNoteEditor";
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
 import { UiButton } from "../../components/ui";
@@ -134,6 +135,7 @@ function CoursesBody({
     if (first) commitTerm.flush();
   };
   const canEdit = !readOnly;
+  const { noteActions, noteEditor } = useCourseNote();
   const terms = overview?.allTerms ?? [currentTerm];
   const planningQuery = useScheduleQueries<[PlanningWeek]>(
     [{ kind: "planningWeek", term }],
@@ -367,6 +369,7 @@ function CoursesBody({
                     : undefined
                 }
                 activeSlots={activeSlots}
+                actionsFor={canEdit ? noteActions : undefined}
               />
             </Paper>
             {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}
@@ -379,6 +382,7 @@ function CoursesBody({
           </div>
         </ResizableWorkspace>
       </div>
+      {noteEditor}
     </div>
   );
 }

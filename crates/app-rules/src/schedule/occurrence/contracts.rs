@@ -51,6 +51,10 @@ pub struct Occurrence {
     /// of this one block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_place: Option<String>,
+    /// The person's note on the course (`SetTimetableNote`), shown under the
+    /// room; both courses' on a shared 演習・実験 block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub start_time: String,
     pub end_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -976,6 +976,77 @@ describe("course eligibility", () => {
  * ------------------------------------------------------------------ */
 
 describe("a clashing course", () => {
+  it("writes a course's note from its right-click menu and shows it under the room", async () => {
+    const course = {
+      ...eligibleCourse,
+      meetings: eligibleCourse.meetings.map((meeting) => ({
+        ...meeting,
+        room: "W9-324",
+      })),
+    };
+    app = await mountPlanner({
+      workspace: workspaceFixture({
+        courses: [course],
+        planItems: [planItemFor(course)],
+      }),
+      handle: finderHandler({ courses: [eligible] }),
+      queries: {
+        ...plannerQueries([FALLBACK]),
+        planningWeek: (_query: unknown, core: FakeCore) =>
+          planningWeekFor(core.workspace),
+      },
+      apply: (intent, core) => {
+        if (intent.kind === "setTimetableNote")
+          core.publish({
+            ...core.workspace,
+            courses: core.workspace.courses.map((row) => ({
+              ...row,
+              overrides: { ...row.overrides, note: intent.note as string },
+            })),
+          });
+      },
+    });
+    const { host, core } = app;
+    const block = await required(
+      () => host.querySelector<HTMLElement>(".ttBlock.course"),
+      "the course on the timetable",
+    );
+    await act(async () => {
+      block.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    });
+    await click(
+      await required(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+            (item) => item.textContent?.includes("Add note"),
+          ),
+        "the menu's note entry",
+      ),
+    );
+    const dialog = await required(
+      () => document.querySelector<HTMLElement>('[role="dialog"]'),
+      "the note form",
+    );
+    // The closing menu holds focus while the form opens; typing goes to the
+    // field all the same.
+    await settled(() =>
+      expect(document.activeElement).toBe(dialog.querySelector("input")),
+    );
+    await typeInto(dialog.querySelector("input")!, "Bring the laptop");
+    await click(buttonByText(dialog, "Save")!);
+    await settled(() =>
+      expect(
+        host.querySelector(".ttBlock .ttRoom")?.nextElementSibling?.textContent,
+      ).toBe("Bring the laptop"),
+    );
+    expect(recordedIntent(core, "setTimetableNote")).toMatchObject({
+      courseId: course.id,
+      note: "Bring the laptop",
+    });
+  }, 60_000);
+
   it("explains a placed clash where the course is clicked and offers every way out", async () => {
     const sectioned = { ...clashingCourse, code: "CSC.T999-02" };
     const workspace = workspaceFixture({

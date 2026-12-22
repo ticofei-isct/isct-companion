@@ -934,6 +934,11 @@ extension AppModel {
     func setClassRoom(_ key: String, room: String, scope: RoomScope) async -> Bool {
         await editWorkspace(.setClassRoom(key: key, room: room, scope: scope))
     }
+
+    /// The person's note on a course (`Occurrence.note`); empty removes it.
+    func setTimetableNote(_ courseId: String, _ note: String) async -> Bool {
+        await editWorkspace(.setTimetableNote(courseId: courseId, note: note))
+    }
 }
 
 // MARK: - Timetable session marks and upcoming exams

@@ -310,6 +310,9 @@ pub(super) struct Occurrence {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     pub room: String,
+    /// The person's note on the course.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) note: Option<String>,
     /// HH:MM, Japan time.
     pub(crate) start_time: String,
     pub(crate) end_time: String,
@@ -363,6 +366,7 @@ impl From<occurrence::Occurrence> for Occurrence {
             room: _,
             room_label,
             room_place: _,
+            note,
             start_time,
             end_time,
             end_date,
@@ -395,6 +399,7 @@ impl From<occurrence::Occurrence> for Occurrence {
             start_time,
             end_time,
             end_date,
+            note,
             cancelled: cancelled == Some(true),
             quiz: quiz == Some(true),
             overridden: overridden == Some(true),
@@ -464,6 +469,9 @@ pub(super) struct PairedCourse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     pub room: String,
+    /// The person's note on this course.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) note: Option<String>,
     /// This course's own meeting, which may be shorter than the block.
     pub(crate) start_time: String,
     pub(crate) end_time: String,
@@ -476,6 +484,7 @@ impl From<alternation::PairedCourse> for PairedCourse {
             title,
             code,
             room_label,
+            note,
             color: _,
             start_time,
             end_time,
@@ -485,6 +494,7 @@ impl From<alternation::PairedCourse> for PairedCourse {
             title,
             code,
             room: room_label,
+            note,
             start_time,
             end_time,
         }

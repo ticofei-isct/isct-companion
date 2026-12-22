@@ -127,7 +127,16 @@ function DialogSurface({
               if (!closeOnClickOutside) event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              if (!opened) event.preventDefault();
+              // Opened from a menu, whose focus trap is still closing, the
+              // form's autoFocus was taken back; its field is named here.
+              const field =
+                opened &&
+                event.currentTarget instanceof HTMLElement &&
+                event.currentTarget.querySelector<HTMLElement>(
+                  "[data-autofocus]",
+                );
+              if (field) field.focus();
+              if (!opened || field) event.preventDefault();
             }}
             onCloseAutoFocus={(event) => {
               // These controlled dialogs have no Radix Trigger to restore focus to.

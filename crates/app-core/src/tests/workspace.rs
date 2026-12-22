@@ -2231,6 +2231,64 @@ fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
         .collect()
 }
 
+/// The note is the course's: every block of it shows it, in the quarter's plan
+/// and on its dates, beside the person's other edits.
+#[test]
+fn a_course_note_shows_on_every_class_until_it_is_emptied() {
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+    let offering = test_support::science("202602375");
+    let (service, ids) = planning("course-note", "2026-3Q", &[offering]);
+    let id = ids[0].as_str();
+    let write = |note: &str| {
+        service.apply(WorkspaceIntent::SetTimetableNote {
+            course_id: id.into(),
+            note: note.into(),
+        })
+    };
+    let notes = |snapshot: &ReadBack| {
+        let ask = |query| {
+            crate::read_models::schedule::query(&snapshot.workspace, &snapshot.school, query)
+                .unwrap()
+        };
+        let WorkspaceQueryResult::PlanningWeek(plan) = ask(WorkspaceQuery::PlanningWeek {
+            term: "2026-3Q".into(),
+        }) else {
+            panic!("planning week expected")
+        };
+        let WorkspaceQueryResult::TimetableWeeks(weeks) = ask(WorkspaceQuery::TimetableWeeks {
+            monday: "2026-10-19".into(),
+            reach: 0,
+        }) else {
+            panic!("timetable week expected")
+        };
+        let planned = plan.days.into_iter().flat_map(|day| day.blocks);
+        let dated = weeks.into_iter().flat_map(|week| week.agendas);
+        planned
+            .chain(dated.flat_map(|day| day.occurrences))
+            .map(|block| block.note)
+            .collect::<Vec<_>>()
+    };
+
+    set_room(
+        &service,
+        &format!("{id}-weekly-0-2026-10-19"),
+        "M-178",
+        RoomScope::Slot,
+    )
+    .unwrap();
+    let noted = write("  bring the laptop ").unwrap();
+    // Monday and Thursday, planned and dated.
+    assert_eq!(notes(&noted), vec![Some("bring the laptop".to_owned()); 4]);
+    assert_eq!(rooms_of(&noted, id), ["M-178", "W8E-307"]);
+
+    assert!(matches!(
+        write(&"長".repeat(201)),
+        Err(DataError::InvalidInput(_))
+    ));
+    assert_eq!(notes(&service.read_back().unwrap()), notes(&noted));
+    assert_eq!(notes(&write(" ").unwrap()), vec![None; 4]);
+}
+
 /// 202602375 meets on Monday 5–6限 and Thursday 3–4限 in W8E-307.
 #[test]
 fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LocationOn
@@ -81,6 +82,7 @@ internal fun Block(
     var menu by remember { mutableStateOf(false) }
     var showsExam by remember(block.key) { mutableStateOf(false) }
     var changesRoom by remember(block.key) { mutableStateOf(false) }
+    var editsNote by remember(block.key) { mutableStateOf(false) }
     // Core's grid: a block timed inside periods fills the periods it
     // touches, and overlapping blocks sit side by side.
     val grid = block.grid
@@ -104,6 +106,9 @@ internal fun Block(
     // Core's current mark, checked in the long-press menu; none when the
     // block takes no mark.
     val state = block.mark
+    // The course a note on this block goes to; none on an event, or on a
+    // shared 演習・実験 block, whose note is both courses'.
+    val notedCourse = id.takeIf { block.alternation?.pair == null }
     val ink = when {
         cancelled -> Theme.colors.muted
         else -> courseMix(tint, Theme.tintInk, Theme.colors.ink)
@@ -147,7 +152,7 @@ internal fun Block(
                         else id?.let { navigator.openCourse(it, block.key) }
                     },
                     onLongClick = when {
-                        state != null -> ({
+                        state != null || notedCourse != null -> ({
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             menu = true
                         })
@@ -213,21 +218,27 @@ internal fun Block(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                block.note?.let {
+                    Text(it, style = style, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text(
-                t("timetable.thisLesson"), style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted,
-                modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
-            )
-            HorizontalDivider()
+            if (state != null) {
+                Text(
+                    t("timetable.thisLesson"), style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted,
+                    modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
+                )
+                HorizontalDivider()
+            }
             // Choosing the checked mark again sends `class`; Core decides
             // whether that clears the mark.
-            for ((mark, value, label) in listOf(
+            val marks = if (state == null) emptyList() else listOf(
                 Triple(SessionMark.EXAM, "exam", t("common.markAsExam")),
                 Triple(SessionMark.QUIZ, "quiz", t("common.markAsQuiz")),
                 Triple(SessionMark.CANCELLED, "cancelled", t("common.markAsCancelled")),
-            )) {
+            )
+            for ((mark, value, label) in marks) {
                 DropdownMenuItem(
                     text = { Text(label) },
                     trailingIcon = { if (mark == state) Icon(Icons.Rounded.Check, null, tint = Theme.colors.accent) },
@@ -252,9 +263,23 @@ internal fun Block(
                     },
                 )
             }
+            if (notedCourse != null) {
+                if (state != null && block.roomEditable != true) HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(t(if (block.note == null) "timetable.addNote" else "timetable.editNote")) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) },
+                    onClick = {
+                        menu = false
+                        editsNote = true
+                    },
+                )
+            }
         }
     }
     if (changesRoom) ClassRoomDialog(block) { changesRoom = false }
+    if (editsNote && notedCourse != null) {
+        CourseNoteDialog(notedCourse, block.note.orEmpty()) { editsNote = false }
+    }
     if (showsExam && details != null) {
         TimetableExamDialog(
             details,

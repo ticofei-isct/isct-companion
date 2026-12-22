@@ -38,7 +38,11 @@ slot: string, room: string,
  */
 base: string, };
 
-export type CourseOverrides = { title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, 
+export type CourseOverrides = { title?: string, instructor?: string, color?: string, 
+/**
+ * What the person wrote on the course for its timetable blocks (`SetTimetableNote`).
+ */
+note?: string, lessonLog?: Array<LessonMark>, 
 /**
  * Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
  */
@@ -209,7 +213,7 @@ export type AssignmentMark = { sourceKey: string, hidden: boolean, pinned?: bool
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
+export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, note?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -839,7 +843,11 @@ export type PairedCourse = { courseId: string, title: string, code?: string,
 /**
  * As shown (`Occurrence::room_label`).
  */
-roomLabel: string, color: string, 
+roomLabel: string, 
+/**
+ * The person's note on this course (`Occurrence::note`).
+ */
+note?: string, color: string, 
 /**
  * This course's own meeting, which may be shorter than the shared block.
  */
@@ -888,7 +896,12 @@ roomLabel: string,
  * The building, the room's name and the school's own text, for a view
  * of this one block.
  */
-roomPlace?: string | null, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
+roomPlace?: string | null, 
+/**
+ * The person's note on the course (`SetTimetableNote`), shown under the
+ * room; both courses' on a shared 演習・実験 block.
+ */
+note?: string | null, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
 /**
  * The teaching periods a published exam spans, when the exam timetable
  * lists them. Shells word them with `format.periodsRange`.
@@ -1765,7 +1778,7 @@ changes: Array<WorkspaceChange>,
  */
 seq: number, };
 
-export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "replaceCatalogPlan", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
+export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "setTimetableNote", courseId: string, note: string, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "replaceCatalogPlan", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**
  * Only when the values differ from what the exam shows: an unchanged
  * form saved for another reason must not settle a published-timetable

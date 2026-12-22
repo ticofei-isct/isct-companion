@@ -13,10 +13,10 @@ enum BlockText {
     static let titleFont = Font.block
     static let roomFont = Font.block
 
-    /// Title lines left between the header tag and footer, at least one.
-    static func titleLines(height: CGFloat, tagged: Bool, footer: Bool) -> Int {
+    /// Title lines left between the header tag and the footer lines, at least one.
+    static func titleLines(height: CGFloat, tagged: Bool, footers: Int) -> Int {
         let line = UIFont.preferredFont(forTextStyle: .caption2).lineHeight
-        let taken = CGFloat((tagged ? 1 : 0) + (footer ? 1 : 0))
+        let taken = CGFloat((tagged ? 1 : 0) + footers)
         return max(1, Int(((height - taken * (line + spacing) - 2 * padding) / line).rounded(.down)))
     }
 }
@@ -33,7 +33,7 @@ struct ExamTag: View {
     }
 }
 
-/// Long press on a class or exam: change its room, or mark this one session as
+/// Long press on a class or exam: change its room, write a note on its course, or mark this one session as
 /// an exam, a quiz or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
 /// choosing it again sends `class`, and Core decides whether that clears the
 /// mark.
@@ -41,6 +41,8 @@ private struct SessionMarks: ViewModifier {
     let block: Occurrence
     @Environment(AppModel.self) private var model
     @State private var changesRoom = false
+    @State private var editsNote = false
+    @State private var note = ""
 
     private var marks: [(SessionMark, String, String)] {
         [(.exam, "exam", t("common.markAsExam")), (.quiz, "quiz", t("common.markAsQuiz")),
@@ -49,33 +51,57 @@ private struct SessionMarks: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            Section(t("timetable.thisLesson")) {
-                ForEach(marks, id: \.1) { mark, value, label in
-                    Toggle(label, isOn: Binding(
-                        get: { block.mark == mark },
-                        set: { _ in
-                            let next = block.mark == mark ? "class" : value
-                            Task { await model.markSession(block.key, next) }
-                        }
-                    ))
+            // Core leaves `mark` empty on a block that takes none.
+            if block.mark != nil {
+                Section(t("timetable.thisLesson")) {
+                    ForEach(marks, id: \.1) { mark, value, label in
+                        Toggle(label, isOn: Binding(
+                            get: { block.mark == mark },
+                            set: { _ in
+                                let next = block.mark == mark ? "class" : value
+                                Task { await model.markSession(block.key, next) }
+                            }
+                        ))
+                    }
                 }
             }
-            // Apart from the marks: it opens a form of its own.
-            if block.roomEditable == true {
-                Section {
+            // Apart from the marks: each opens a form of its own.
+            Section {
+                if block.roomEditable == true {
                     Button(t("timetable.changeRoom"), systemImage: "mappin") { changesRoom = true }
+                }
+                if block.notedCourse != nil {
+                    Button(t(block.note == nil ? "timetable.addNote" : "timetable.editNote"), systemImage: "note.text") {
+                        note = block.note ?? ""
+                        editsNote = true
+                    }
                 }
             }
         }
         .sheet(isPresented: $changesRoom) { ClassRoomSheet(block: block) }
+        .alert(t("timetable.note"), isPresented: $editsNote) {
+            TextField(t("timetable.note"), text: $note)
+            Button(t("common.cancel"), role: .cancel) {}
+            Button(t("common.save")) {
+                guard let course = block.notedCourse else { return }
+                Task { await model.setTimetableNote(course, note) }
+            }
+        } message: {
+            Text(t("timetable.noteHint"))
+        }
     }
+}
+
+private extension Occurrence {
+    /// The course a note on this block goes to; none on an event, or on a
+    /// shared 演習・実験 block, whose note is both courses'.
+    var notedCourse: String? { alternation?.pair == nil ? courseId : nil }
 }
 
 extension View {
     @ViewBuilder
-    /// Core leaves `mark` empty on a block that takes none.
     func sessionMarks(_ block: Occurrence) -> some View {
-        if block.mark != nil { modifier(SessionMarks(block: block)) } else { self }
+        if block.mark != nil || block.notedCourse != nil { modifier(SessionMarks(block: block)) } else { self }
     }
 }
 
@@ -145,7 +171,7 @@ extension WeekGrid {
                 Text(block.title)
                     .strikethrough(cancelled)
                     .font(BlockText.titleFont)
-                    .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footer: !narrow))
+                    .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footers: narrow ? 0 : block.note == nil ? 1 : 2))
             }
             if !narrow {
                 Spacer(minLength: 0)
@@ -154,6 +180,11 @@ extension WeekGrid {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .layoutPriority(compactNotice ? 1 : 0)
+                if let note = block.note {
+                    Text(note)
+                        .font(BlockText.roomFont)
+                        .lineLimit(1)
+                }
             }
         }
         .foregroundStyle(cancelled ? Theme.muted : Theme.courseInk(tint))

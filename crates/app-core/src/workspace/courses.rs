@@ -239,6 +239,27 @@ pub(super) fn put_course_override<const N: usize>(
         .map(|_| ())
 }
 
+/// The longest note on a course: a timetable block shows a line or two of it.
+const NOTE_CHARS: usize = 200;
+
+pub(super) fn set_timetable_note(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    note: &str,
+) -> Result<(), DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    let note = note.trim();
+    if note.chars().count() > NOTE_CHARS {
+        return Err(DataError::InvalidInput(format!(
+            "a course note holds up to {NOTE_CHARS} characters"
+        )));
+    }
+    let note = (!note.is_empty()).then_some(note);
+    put_course_override(write, course, [("note", json!(note))])
+}
+
 /// Stores a room for every week of the class session `key` names.
 pub(super) fn save_weekly_room(
     write: &WorkspaceWrite<'_, '_>,

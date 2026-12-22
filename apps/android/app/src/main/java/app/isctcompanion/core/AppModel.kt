@@ -800,6 +800,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
         editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope))
 
+    /** The person's note on a course (`Occurrence.note`); empty removes it. */
+    suspend fun setTimetableNote(courseId: String, note: String): Boolean =
+        editWorkspace(WorkspaceIntent.SetTimetableNote(courseId, note))
+
     private fun sessionMarkedText(mark: String) = when (mark) {
         "exam" -> "app.markedExam"
         "quiz" -> "app.markedQuiz"

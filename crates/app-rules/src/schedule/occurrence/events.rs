@@ -39,6 +39,7 @@ pub(super) fn personal_occurrence(
         subtitle: None,
         room: text_or_empty(event, "room").into(),
         room_label: text_or_empty(event, "room").into(),
+        note: None,
         room_place: None,
         start_time,
         end_time,

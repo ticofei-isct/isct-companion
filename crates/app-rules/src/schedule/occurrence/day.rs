@@ -1,6 +1,7 @@
 //! A day's agenda: the classes that take place, the published exams among
 //! them and the person's weekly events.
 use super::contracts::{Occurrence, OccurrenceKind};
+use super::courses::course_note;
 use super::events::personal_occurrences;
 use super::sessions::{weekly_session, CourseSessions};
 use crate::error::RuleError;
@@ -48,6 +49,7 @@ impl CourseSessions<'_> {
         for block in &mut blocks {
             block.term_id = Some(self.term.into());
             block.planned = self.only_planned(block).then_some(true);
+            block.note = self.note_of(block);
         }
         for exam in &mut blocks[classes..] {
             exam.usual_room = self.usual_room_if_elsewhere(exam);
@@ -61,6 +63,14 @@ impl CourseSessions<'_> {
     fn only_planned(&self, block: &Occurrence) -> bool {
         let course_id = block.course_id.as_deref();
         course_id.is_some_and(|id| !self.enrolled.contains(id))
+    }
+
+    fn note_of(&self, block: &Occurrence) -> Option<String> {
+        let id = block.course_id.as_deref()?;
+        self.courses
+            .iter()
+            .find(|course| text(course, "id") == Some(id))
+            .and_then(course_note)
     }
 
     /// The course's usual rooms when a linked exam that takes place meets
@@ -171,6 +181,7 @@ fn published_block(exam: &ExamView, include_cancelled: bool) -> Option<Occurrenc
         room: exam.room.clone(),
         room_label: exam.room_label.clone(),
         room_place: exam.room_place.clone(),
+        note: None,
         periods: exam.periods,
         start_time: start.clone(),
         end_time: end.clone(),

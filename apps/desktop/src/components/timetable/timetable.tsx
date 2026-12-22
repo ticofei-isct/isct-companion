@@ -44,12 +44,16 @@ const SLOT_DAYS = 6;
 export type Block = {
   key: string;
   id: string;
+  /** The course a class or exam belongs to; an event has none. */
+  courseId?: string | null;
   kind: "course" | "event" | "exam";
   date?: string;
   termId?: string;
   title: string;
   subtitle?: string;
   roomLabel: string;
+  /** The person's note on the course, under the room. */
+  note?: string | null;
   startTime: string;
   endTime: string;
   color: string;
@@ -102,9 +106,11 @@ function blockHalves(
       ...block,
       key: `${block.key}:${course.courseId}`,
       id: course.courseId,
+      courseId: course.courseId,
       title: course.title,
       subtitle: course.code,
       roomLabel: course.roomLabel,
+      note: course.note,
       color: course.color,
       startTime: course.startTime,
       endTime: course.endTime,
@@ -156,6 +162,7 @@ export function WeekTimetable({
           ({ block }) =>
             CLOCK.test(block.startTime) &&
             CLOCK.test(block.endTime) &&
+            block.mark &&
             actionsFor(block).length > 0,
         )?.block.key
     : undefined;
@@ -324,6 +331,7 @@ export function WeekTimetable({
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
                 roomNotice,
+                block.note,
                 block.sourceChanged &&
                   t("exam.thePublishedTimetableChangedAfter"),
               ]
@@ -418,6 +426,7 @@ export function WeekTimetable({
                       {block.roomLabel}
                     </Tag>
                   )}
+                  {block.note && <small className="ttNote">{block.note}</small>}
                   {block.alternation && (
                     <small className="ttAlternation">
                       {alternationLabel(block.alternation)}

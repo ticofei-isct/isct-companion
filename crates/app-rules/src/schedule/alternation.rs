@@ -106,6 +106,10 @@ pub struct PairedCourse {
     pub code: Option<String>,
     /// As shown (`Occurrence::room_label`).
     pub room_label: String,
+    /// The person's note on this course (`Occurrence::note`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub note: Option<String>,
     pub color: String,
     /// This course's own meeting, which may be shorter than the shared block.
     pub start_time: String,
@@ -289,6 +293,7 @@ fn paired_course(block: &Occurrence) -> PairedCourse {
         title: block.title.clone(),
         code: block.subtitle.clone(),
         room_label: block.room_label.clone(),
+        note: block.note.clone(),
         color: block.color.clone(),
         start_time: block.start_time.clone(),
         end_time: block.end_time.clone(),
@@ -335,6 +340,11 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
                 room: join(&exercise.room, &lab.room),
                 room_label: join(&exercise.room_label, &lab.room_label),
                 room_place: None,
+                note: Some(join(
+                    exercise.note.as_deref().unwrap_or_default(),
+                    lab.note.as_deref().unwrap_or_default(),
+                ))
+                .filter(|note| !note.is_empty()),
                 start_time: exercise.start_time.clone().min(lab.start_time.clone()),
                 end_time: exercise.end_time.clone().max(lab.end_time.clone()),
                 alternation: Some(Alternation {

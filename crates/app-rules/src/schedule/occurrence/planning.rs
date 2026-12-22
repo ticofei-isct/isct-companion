@@ -1,7 +1,7 @@
 //! A term's timetable as a template: its week, and what clashes in it.
 use super::conflicts::{mark_conflicts, overlap};
 use super::contracts::{Occurrence, OccurrenceKind};
-use super::courses::{meeting_occurrence, scheduled_courses};
+use super::courses::{course_note, meeting_occurrence, scheduled_courses};
 use super::events::personal_occurrence;
 use super::times::meets_on;
 use crate::error::RuleError;
@@ -127,6 +127,7 @@ pub(crate) fn planning_week(
                     meeting_occurrence(course, meeting, key, &date, rooms, &teaching_periods);
                 blocks.extend(block.map(|block| Occurrence {
                     alternation: alternation::template(workspace, course, term),
+                    note: course_note(course),
                     ..block
                 }));
             }

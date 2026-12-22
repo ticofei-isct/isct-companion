@@ -691,7 +691,7 @@ fn fields(table: &str, row: &Value) -> Fields {
             "color" => (Some(field("color")), color(value)),
             "state" if value == "planned" => (None, Some(label("timetable.planned"))),
             "state" => (None, Some(label("restorePreview.candidate"))),
-            "title" | "instructor" | "room" | "label" => {
+            "title" | "instructor" | "room" | "label" | "note" => {
                 (Some(field(key)), value.as_str().map(text))
             }
             // The person's rooms for a school course's classes, each named

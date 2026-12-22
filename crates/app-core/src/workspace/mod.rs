@@ -129,6 +129,9 @@ pub enum WorkspaceIntent {
         course_id: String,
         on_timetable: bool,
     },
+    /// The person's note on a course, which every class of it shows under its
+    /// room on the timetable. Empty removes it.
+    SetTimetableNote { course_id: String, note: String },
     /// Plans catalog courses in a term, and in their other quarters.
     AddCatalogCourses {
         term_id: String,
@@ -374,6 +377,7 @@ impl WorkspaceIntent {
                 &[Calendar]
             }
             Self::SetCourseOnTimetable { .. }
+            | Self::SetTimetableNote { .. }
             | Self::RecordLesson { .. }
             | Self::RemoveLessonMark { .. }
             | Self::SetLessonMarks { .. } => &[Courses],
@@ -660,6 +664,9 @@ fn apply_intent(
             course_id,
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
+        WorkspaceIntent::SetTimetableNote { course_id, note } => {
+            set_timetable_note(write, current, &course_id, &note)
+        }
         WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
             undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
             Ok(())
