@@ -170,6 +170,7 @@
   "courses.findAnotherClassTime": "Find another class time",
   "courses.findCourses": "Find courses",
   "courses.findIntensiveCourses": "Find intensive courses",
+  "courses.finder.borrowedCatalog": "The {{year}} syllabus is not published yet. These are the {{catalogYear}} courses; times, instructors and quarters may change.",
   "courses.finder.conflicts": "conflicts",
   "courses.finder.contains": "contains",
   "courses.finder.countCourses": "Courses: {{count}}",

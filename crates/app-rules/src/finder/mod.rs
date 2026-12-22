@@ -115,7 +115,9 @@ pub struct FinderPage {
     pub total: usize,
     pub offset: usize,
     pub rows: Vec<FinderRowView>,
-    /// Stored rows of the year's catalog.
+    /// The academic year whose catalog the rows come from (`syllabus_year`).
+    pub catalog_year: u16,
+    /// Stored rows of that catalog.
     pub stored: usize,
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
@@ -150,6 +152,16 @@ pub const FINDER_READS: &[WorkspaceChange] = &[
     WorkspaceChange::Events,
     WorkspaceChange::Settings,
 ];
+
+/// The academic year whose catalog a search for `year` reads. Local trial:
+/// 2027's syllabus is not published yet, so its quarters are planned from the
+/// 2026 catalog. Remove the arm once Isct-Data carries 2027's courses.
+pub fn syllabus_year(year: u16) -> u16 {
+    match year {
+        2027 => 2026,
+        _ => year,
+    }
+}
 
 pub fn validate(request: &FinderRequest) -> Result<(), RuleError> {
     Term::parse(&request.term)?;
@@ -318,6 +330,7 @@ pub fn page(
         total,
         offset,
         rows,
+        catalog_year: syllabus_year(request.year),
         stored: catalog.courses.len(),
         ineligible: personal.ineligible,
         active_slots,

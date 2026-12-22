@@ -612,6 +612,14 @@ export function CourseFinder({
       </div>
 
       <div className="finderStatus">
+        {view && view.catalogYear !== year && (
+          <span>
+            {t("courses.finder.borrowedCatalog", {
+              year,
+              catalogYear: view.catalogYear,
+            })}
+          </span>
+        )}
         {/* No count until Core has searched: "0 courses" would read as an
             empty catalog. */}
         {view && (

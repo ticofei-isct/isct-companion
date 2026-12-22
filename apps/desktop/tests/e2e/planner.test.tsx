@@ -60,6 +60,8 @@ type FinderOptions = {
   eligibility?: Record<string, { status: string; reason: string }>;
   recommended?: Record<string, { group: string; mark?: string }>;
   suggestions?: FinderPage["suggestions"];
+  /** The catalog's year, when it is not the asked one's. */
+  catalogYear?: number;
 };
 
 function factorFor(key: string): Factor {
@@ -132,6 +134,7 @@ function finderPage(
     total: courses.length,
     offset,
     rows: courses.slice(offset, offset + limit).map(row),
+    catalogYear: options.catalogYear ?? Number(request.year),
     stored: options.courses.length + (options.widened?.length ?? 0),
     ineligible: Object.values(eligibility).filter(
       (verdict) => verdict.status === "ineligible",
@@ -510,11 +513,12 @@ describe("the course planner", () => {
 
   it("says the year's catalog is downloading while nothing is stored and shows each department as Core commits it", async () => {
     let stored: FinderCourse[] = [];
+    let catalogYear: number | undefined;
     app = await mountPlanner({
       handle: (command, args, core) =>
         command === "finder_query"
           ? finderPage(
-              { courses: stored },
+              { courses: stored, catalogYear },
               args.request as Record<string, unknown>,
               core,
             )
@@ -584,7 +588,23 @@ describe("the course planner", () => {
       const finder = app!.host.querySelector(".courseFinder")!;
       expect(finder.textContent).not.toContain("Downloading");
       expect(finder.querySelectorAll(".finderRow")).toHaveLength(1);
+      expect(finder.textContent).not.toContain("not published yet");
     });
+    // Served from another year's catalog, it says so and follows that one.
+    catalogYear = year - 1;
+    await act(async () =>
+      app!.core.emit("catalog-changed", { year, version: 3 }),
+    );
+    await settled(() =>
+      expect(app!.host.querySelector(".finderStatus")!.textContent).toContain(
+        `These are the ${year - 1} courses`,
+      ),
+    );
+    const borrowed = queries();
+    await act(async () =>
+      app!.core.emit("catalog-changed", { year: year - 1, version: 4 }),
+    );
+    await settled(() => expect(queries()).toBeGreaterThan(borrowed));
   });
 
   it("shows course search results on the right and places an eligible course when its row Add is clicked", async () => {

@@ -215,6 +215,53 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
 }
 
+/// 2027 is planned from the 2026 catalog (`syllabus_year`): an empty 2027
+/// quarter finds the 2026 courses, takes one, and leaves 2026 as it was.
+#[test]
+fn an_empty_2027_quarter_is_planned_from_the_2026_catalog() {
+    use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
+    use app_rules::schedule::occurrence::scheduled_courses;
+    let store = app_local::test_support::data("finder-next-year");
+    store
+        .catalog_upsert_offerings(&["202602427", "202602444"].map(science))
+        .unwrap();
+    let service = WorkspaceService::new(store.clone());
+    let cache = FinderCache::default();
+    let search = || {
+        let request = json!({"year":2027,"term":"2027-3Q","keys":["3Q"]});
+        cache
+            .query(&store, serde_json::from_value(request).unwrap())
+            .unwrap()
+    };
+    let empty = search();
+    assert_eq!(
+        (empty.catalog_year, empty.stored, empty.total),
+        (2026, 2, 2)
+    );
+    assert!(empty.placed_offering_ids.is_empty());
+
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: "2027-3Q".into(),
+            offerings: vec![science("202602427")],
+        },
+    );
+    let planned = scheduled_courses(&added.workspace, "2027-3Q");
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0]["offeringId"], "202602427");
+    assert!(scheduled_courses(&added.workspace, "2026-3Q").is_empty());
+
+    let after = search();
+    assert_eq!(after.placed_offering_ids, ["202602427"]);
+    let other = after
+        .rows
+        .iter()
+        .find(|row| row.course["id"] == "202602444")
+        .unwrap();
+    assert_eq!(other.clashes.len(), 1);
+}
+
 #[test]
 fn clashes_follow_the_clock_the_timetable_draws() {
     let mut workspace = drafts("2026-3Q", &[("202602427", "2026-3Q")]);

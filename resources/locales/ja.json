@@ -170,6 +170,7 @@
   "courses.findAnotherClassTime": "別の時間を探す",
   "courses.findCourses": "科目を検索",
   "courses.findIntensiveCourses": "集中講義を検索",
+  "courses.finder.borrowedCatalog": "{{year}}年度のシラバスは未公開のため、{{catalogYear}}年度の科目を表示しています。時限・教員・開講クォーターは変わる場合があります。",
   "courses.finder.conflicts": "重複",
   "courses.finder.contains": "含む",
   "courses.finder.countCourses": "{{count}} 科目",

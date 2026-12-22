@@ -170,6 +170,7 @@
   "courses.findAnotherClassTime": "找其他上课时间",
   "courses.findCourses": "搜索课程",
   "courses.findIntensiveCourses": "搜索集中授课课程",
+  "courses.finder.borrowedCatalog": "{{year}} 年度课程大纲尚未公布，这里显示的是 {{catalogYear}} 年度课程；时间、教员和学期可能会变。",
   "courses.finder.conflicts": "冲突",
   "courses.finder.contains": "包含",
   "courses.finder.countCourses": "{{count}} 门课程",

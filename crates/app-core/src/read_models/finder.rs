@@ -7,7 +7,8 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest, FINDER_READS,
+        page, syllabus_year, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
+        FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -183,9 +184,10 @@ impl FinderCache {
     }
 }
 
-/// Stored offerings for one year: Isct-Data's course catalog (`d/8j3ytx`). A
-/// search never reads the network.
+/// Stored offerings of the catalog that serves one year: Isct-Data's course
+/// catalog (`d/8j3ytx`). A search never reads the network.
 fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
+    let year = syllabus_year(year);
     Ok(store
         .catalog_year(year)?
         .into_iter()

@@ -111,11 +111,15 @@ pub(crate) fn read_beside(key: &Key) -> Option<Key> {
 
 /// A year's whole catalog: Isct-Data's course files of that year and the
 /// subject registry their marks are matched through, shown as one run of
-/// that year.
+/// that year. A year planned from another's catalog (`syllabus_year`) reads
+/// that one's files, still as its own run.
 pub(super) fn catalog_keys(year: u16) -> Vec<(Key, Option<String>)> {
     use app_rules::freshness::reference::{reference_key, FileScope, COURSES_KIND, SUBJECTS_KIND};
     [
-        reference_key(COURSES_KIND, FileScope::AcademicYear(i32::from(year))),
+        reference_key(
+            COURSES_KIND,
+            FileScope::AcademicYear(i32::from(app_rules::finder::syllabus_year(year))),
+        ),
         reference_key(SUBJECTS_KIND, FileScope::Subjects),
     ]
     .into_iter()

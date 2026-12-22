@@ -1852,7 +1852,11 @@ export type FinderPage = { context: FinderContext, factors: Array<Factor>, dupli
  */
 total: number, offset: number, rows: Array<FinderRowView>, 
 /**
- * Stored rows of the year's catalog.
+ * The academic year whose catalog the rows come from (`syllabus_year`).
+ */
+catalogYear: number, 
+/**
+ * Stored rows of that catalog.
  */
 stored: number, 
 /**

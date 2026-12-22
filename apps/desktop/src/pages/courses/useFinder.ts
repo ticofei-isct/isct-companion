@@ -240,7 +240,10 @@ export function useFinder({
   useEffect(
     () =>
       desktopBridge?.onCatalogChanged?.((changed) => {
-        if (changed.year === live.current.year) refresh.current();
+        // Until its first page, the finder does not know which catalog
+        // serves the year.
+        const shown = state.current.page?.catalogYear;
+        if (shown === undefined || changed.year === shown) refresh.current();
       }),
     [],
   );
