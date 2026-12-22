@@ -17,7 +17,7 @@ import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
+import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
