@@ -144,12 +144,23 @@ export function CoursePlanningPage({
     ? workspaceView.placements[panelCourse.id]
     : undefined;
   const termCredits = workspaceView.termCredits;
-  const addFinderCourses = async (rows: FinderCourse[]) => {
+  const addFinderCourses = async (rows: FinderRowView[]) => {
     await academicIntentOrThrow({
       kind: "addCatalogCourses",
       termId: courseTerm,
-      offerings: rows,
+      offerings: rows.map((row) => row.course),
     });
+    // These do not show on the timetable on screen.
+    const elsewhere = new Set(rows.flatMap((row) => row.elsewhere));
+    if (elsewhere.size)
+      notify.info(
+        t("courses.addedToTaughtQuarters", {
+          terms: [...elsewhere]
+            .sort()
+            .map((term) => term.replace("-", " "))
+            .join(" / "),
+        }),
+      );
   };
   const removePlan = async (courseId: string) => {
     try {
@@ -277,9 +288,7 @@ export function CoursePlanningPage({
               readOnly={readOnly}
               close={() => setOfferingPanel(null)}
               add={() => {
-                void addFinderCourses([shownOffering.course]).catch(
-                  notify.error,
-                );
+                void addFinderCourses([shownOffering]).catch(notify.error);
               }}
             />
           )

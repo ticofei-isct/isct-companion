@@ -1656,9 +1656,19 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
             .unwrap()
             .to_string()
     };
-    // A 3Q–4Q offering added outside its quarters stays in the quarter on screen.
+    // Added from a quarter it is not taught in, a 3Q–4Q offering goes into its
+    // own quarters of that year, not into the one on screen.
     let outside = add("2026-2Q", offering("202630030", "CCC.C300", &["3Q", "4Q"]));
-    assert_eq!(placed_terms(&outside, &id("202630030")), vec!["2026-2Q"]);
+    assert_eq!(
+        placed_terms(&outside, &id("202630030")),
+        ["2026-3Q", "2026-4Q"]
+    );
+    assert_eq!(
+        course(&service.read_back().unwrap(), &id("202630030"))["termId"],
+        "2026-3Q"
+    );
+
+    run(&service, remove_plan("2026-3Q", &id("202630030"))).unwrap();
 
     add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
     add("2026-4Q", offering("202630020", "BBB.B200", &["4Q"]));

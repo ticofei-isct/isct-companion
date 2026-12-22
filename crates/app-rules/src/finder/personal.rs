@@ -122,6 +122,8 @@ pub struct FinderPersonal {
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
     pub(crate) placed_offerings: BTreeSet<String>,
+    /// Only the rows not taught in the quarter on screen.
+    elsewhere: BTreeMap<String, Vec<String>>,
 }
 impl FinderPersonal {
     pub fn new(workspace: &Value, catalog: &FinderCatalog, term: &str) -> Result<Self, RuleError> {
@@ -151,6 +153,10 @@ impl FinderPersonal {
             .filter(|course| timetable.has(course))
             .map(|course| text(course, "id").to_owned())
             .collect();
+        let elsewhere = courses()
+            .map(|course| (text(course, "id").to_owned(), timetable.elsewhere(course)))
+            .filter(|(_, terms)| !terms.is_empty())
+            .collect();
         let with_a_course = clashes
             .iter()
             .filter(|(_, clashes)| clashes.iter().any(|clash| clash.course_id.is_some()))
@@ -170,6 +176,7 @@ impl FinderPersonal {
             eligible,
             clashes,
             placed_offerings,
+            elsewhere,
         })
     }
     pub(crate) fn ineligible(&self, id: &str) -> bool {
@@ -185,6 +192,7 @@ impl FinderPersonal {
             course: c.course.clone(),
             matched,
             placed: self.placed_offerings.contains(id),
+            elsewhere: self.elsewhere.get(id).cloned().unwrap_or_default(),
             clashes: self.clashes.get(id).cloned().unwrap_or_default(),
             credits: total_credits(&c.course),
             eligibility: self

@@ -53,12 +53,35 @@ impl<'a> Timetable<'a> {
         })
     }
 
-    /// Whether the quarter on screen has this offering.
+    /// The quarters an add plans this offering into when the one on screen is
+    /// not among them; empty when it is.
+    pub(crate) fn elsewhere(&self, offering: &Value) -> Vec<String> {
+        let planned = catalog_plan_terms(offering, self.term);
+        if planned.iter().any(|term| term == self.term) {
+            Vec::new()
+        } else {
+            planned
+        }
+    }
+
+    /// Whether this offering is on the timetable an add would put it on: the
+    /// quarter on screen, or every quarter it is taught in when that is not
+    /// one of them.
     pub(crate) fn has(&self, offering: &Value) -> bool {
-        self.on_screen
-            .courses
-            .iter()
-            .any(|course| same_offering(course, offering))
+        let holds = |week: &PlanningWeek| {
+            week.courses
+                .iter()
+                .any(|course| same_offering(course, offering))
+        };
+        let elsewhere = self.elsewhere(offering);
+        if elsewhere.is_empty() {
+            return holds(&self.on_screen);
+        }
+        elsewhere.iter().all(|planned| {
+            self.others
+                .iter()
+                .any(|(term, week)| term == planned && holds(week))
+        })
     }
 
     /// What it would clash with in every quarter it would be planned into,
@@ -85,7 +108,11 @@ impl<'a> Timetable<'a> {
             .iter()
             .filter(|(term, _)| planned.contains(term))
             .map(|(term, week)| (Some(term), week));
-        for (term, week) in std::iter::once((None, &self.on_screen)).chain(others) {
+        let on_screen = planned
+            .iter()
+            .any(|term| term == self.term)
+            .then_some((None, &self.on_screen));
+        for (term, week) in on_screen.into_iter().chain(others) {
             for (day, (start, end)) in &classes {
                 let blocks = week.days.iter().filter(|row| u64::from(row.day) == *day);
                 for block in blocks.flat_map(|row| &row.blocks) {

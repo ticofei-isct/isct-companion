@@ -122,7 +122,7 @@ pub struct FinderPage {
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
     pub active_slots: Vec<String>,
-    /// Catalog offering IDs on the term's timetable.
+    /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,
     pub commit_key: Option<String>,
     pub paste_handled: bool,

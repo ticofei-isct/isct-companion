@@ -201,6 +201,27 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     assert_eq!(rows["202602404"], ["202602421", "2026-4Q 202602433"]);
     assert!(rows["202602427"].is_empty());
 
+    // Seen from 1Q, a 3Q course counts against 3Q, where an add puts it, and
+    // is on the timetable once 3Q has it.
+    let from_first = drafts(
+        "2026-1Q",
+        &[("202602444", "2026-3Q"), ("202602421", "2026-3Q")],
+    );
+    let page = finder_page(
+        &from_first,
+        vec![science("202602427"), science("202602421")],
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":"2026-1Q"})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(page.placed_offering_ids, ["202602421"]);
+    let row = |id: &str| page.rows.iter().find(|row| row.course["id"] == id).unwrap();
+    assert_eq!(row("202602427").elsewhere, ["2026-3Q"]);
+    assert_eq!(
+        row("202602427").clashes[0].term_id.as_deref(),
+        Some("2026-3Q")
+    );
+
     // Added in 3Q, it holds its slot in 4Q too, and a search for free slots
     // leaves out both it and what clashes with it.
     let placed = drafts(

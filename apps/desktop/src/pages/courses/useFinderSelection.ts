@@ -13,7 +13,7 @@ type Mark = { placed: boolean; saving: boolean; after: number };
 
 export function useFinderSelection(
   finder: Finder,
-  add: (courses: FinderCourse[]) => Promise<unknown>,
+  add: (rows: FinderRowView[]) => Promise<unknown>,
   undo: (courses: FinderCourse[]) => Promise<unknown>,
 ) {
   const [error, setError] = useState("");
@@ -61,13 +61,14 @@ export function useFinderSelection(
       return marked;
     });
   // The rows say "Added" at once; a failed write puts them back.
-  const addCourses = async (courses: FinderCourse[]) => {
+  const addCourses = async (rows: FinderRowView[]) => {
     if (mutating) return;
+    const courses = rows.map((row) => row.course);
     setMutating(true);
     setError("");
     mark(courses, { placed: true, saving: true, after: Infinity });
     try {
-      await add(courses);
+      await add(rows);
       mark(courses, { placed: true, saving: false, after: finder.issued() });
       setLastAdded(courses);
       setSelected((current) => {
@@ -84,7 +85,7 @@ export function useFinderSelection(
   };
   const addSelected = () => {
     if (!chosen.length) return;
-    void addCourses(chosen.map((row) => row.course));
+    void addCourses(chosen);
   };
   const undoLast = async () => {
     if (!lastAdded || mutating) return;

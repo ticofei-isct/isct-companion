@@ -139,7 +139,7 @@ export function CourseFinder({
   enabled: boolean;
   activate: () => void;
   finder: Finder;
-  add: (courses: FinderCourse[]) => Promise<unknown>;
+  add: (rows: FinderRowView[]) => Promise<unknown>;
   undo: (courses: FinderCourse[]) => Promise<unknown>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
@@ -743,7 +743,7 @@ export function CourseFinder({
                     className="finderAdd"
                     disabled={readOnly || mutating || blocked}
                     title={blocked ? unavailableLabel(row) : undefined}
-                    onClick={() => void addCourses([course])}
+                    onClick={() => void addCourses([row])}
                   >
                     {t("common.add")}
                   </UiButton>

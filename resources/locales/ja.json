@@ -126,6 +126,7 @@
   "courses.addTerm": "{{term}}を追加",
   "courses.added": "追加済み",
   "courses.addedCount": "{{count}}件追加しました",
+  "courses.addedToTaughtQuarters": "開講クォーターの {{terms}} に追加しました。",
   "courses.addedSaving": "追加済み・保存中",
   "courses.all": "全体",
   "courses.andMeetEveryOtherWeek": "物理学演習と物理学実験は、赤組と白組が隔週で交互に受講します。時間割には自分の組の日だけを表示します。",

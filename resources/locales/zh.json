@@ -126,6 +126,7 @@
   "courses.addTerm": "添加 {{term}}",
   "courses.added": "已添加",
   "courses.addedCount": "已添加 {{count}} 项",
+  "courses.addedToTaughtQuarters": "已加到开课学期 {{terms}}。",
   "courses.addedSaving": "已添加·保存中",
   "courses.all": "全部",
   "courses.andMeetEveryOtherWeek": "物理学演習和物理学実験由红组、白组隔周交替上课。时间表只显示你所在组上课的日子。",

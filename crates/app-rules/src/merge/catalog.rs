@@ -9,15 +9,20 @@ use crate::workspace::records::{array, string};
 use serde_json::{json, Value};
 
 /// The quarters an offering is planned into when it is added in `term_id`:
-/// one running over several (3Q–4Q) goes into each of them when `term_id` is
-/// among them, otherwise it stays in `term_id`.
+/// every quarter it is taught in (3Q–4Q goes into both) of that term's year,
+/// whichever quarter is on screen. One that names no quarter goes into
+/// `term_id`.
 pub fn catalog_plan_terms(offering: &Value, term_id: &str) -> Vec<String> {
-    let quarters = || array(offering, "quarters").iter().filter_map(Value::as_str);
-    match term_id.split_once('-') {
-        Some((year, quarter)) if quarters().any(|taught| taught == quarter) => quarters()
-            .map(|taught| format!("{year}-{taught}"))
-            .collect(),
-        _ => vec![term_id.to_owned()],
+    let year = term_id.split('-').next().unwrap_or_default();
+    let terms: Vec<_> = array(offering, "quarters")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|taught| format!("{year}-{taught}"))
+        .collect();
+    if terms.is_empty() {
+        vec![term_id.to_owned()]
+    } else {
+        terms
     }
 }
 

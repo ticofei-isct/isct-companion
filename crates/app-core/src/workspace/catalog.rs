@@ -87,6 +87,14 @@ pub(crate) fn plan_catalog_courses(
             i32::try_from(year).map_err(|_| "academic year is invalid")?,
             offering_id,
         )?;
+        let plan_terms = catalog_plan_terms(&offering, term_id);
+        // The quarter the course opens in: the one on screen when it is
+        // taught there.
+        let home = plan_terms
+            .iter()
+            .find(|term| *term == term_id)
+            .or(plan_terms.first())
+            .map_or(term_id, String::as_str);
         let descriptor = app_rules::merge::drafts::description(&descriptions, offering_id);
         let draft = match descriptor {
             Some(previous) => {
@@ -101,13 +109,13 @@ pub(crate) fn plan_catalog_courses(
             None => {
                 let id = format!("catalog-description:{year}:{offering_id}");
                 let row =
-                    planned_catalog_course(&offering, &id, term_id, language, &teaching_periods)?;
+                    planned_catalog_course(&offering, &id, home, language, &teaching_periods)?;
                 write.put("manual_courses", row, Some(0))?
             }
         };
         descriptions.retain(|row| row["id"] != draft["id"]);
         descriptions.push(draft);
-        for plan_term in catalog_plan_terms(&offering, term_id) {
+        for plan_term in plan_terms {
             let existing = plans.iter().find(|row| {
                 is_live(row) && row["termId"] == plan_term && row["offeringId"] == offering_id
             });

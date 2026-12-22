@@ -126,6 +126,7 @@
   "courses.addTerm": "Add {{term}}",
   "courses.added": "Added",
   "courses.addedCount": "Added {{count}}",
+  "courses.addedToTaughtQuarters": "Added to {{terms}}, when it is taught.",
   "courses.addedSaving": "Added · saving",
   "courses.all": "All",
   "courses.andMeetEveryOtherWeek": "物理学演習 and 物理学実験 meet every other week, in turns of a red and a white group. The timetable shows only your group's days.",

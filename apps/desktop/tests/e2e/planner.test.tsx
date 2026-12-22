@@ -60,6 +60,8 @@ type FinderOptions = {
   eligibility?: Record<string, { status: string; reason: string }>;
   recommended?: Record<string, { group: string; mark?: string }>;
   suggestions?: FinderPage["suggestions"];
+  /** Where an add puts a course not taught in the quarter on screen. */
+  elsewhere?: Record<string, string[]>;
   /** The catalog's year, when it is not the asked one's. */
   catalogYear?: number;
 };
@@ -107,6 +109,7 @@ function finderPage(
       course,
       matched: [],
       placed: placedOfferingIds.includes(course.id),
+      elsewhere: options.elsewhere?.[course.id] ?? [],
       clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
@@ -612,6 +615,7 @@ describe("the course planner", () => {
       handle: finderHandler({
         courses: [eligible],
         recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
+        elsewhere: { [eligible.id]: ["2026-4Q"] },
       }),
       apply: (intent, core) => {
         if (intent.kind === "addCatalogCourses") {
@@ -663,6 +667,10 @@ describe("the course planner", () => {
     ]);
     await settled(() =>
       expect(host.querySelector(".finderRow")?.textContent).toContain("Added"),
+    );
+    // Core puts it in its own quarter, which is not the one on screen.
+    await settled(() =>
+      expect(document.body.textContent).toContain("Added to 2026 4Q"),
     );
   }, 60_000);
 

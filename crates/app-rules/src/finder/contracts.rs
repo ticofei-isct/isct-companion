@@ -71,8 +71,11 @@ pub struct FinderRowView {
     pub course: Arc<Value>,
     /// The labels of the either-or conditions this row met.
     pub matched: Vec<String>,
-    /// Its code is on the term's timetable.
+    /// It is on the timetable an add would put it on.
     pub placed: bool,
+    /// The quarters an add plans it into when it is not taught in the one
+    /// on screen; empty when it is.
+    pub elsewhere: Vec<String>,
     /// What adding it would put it beside.
     pub clashes: Vec<FinderClash>,
     pub credits: f64,

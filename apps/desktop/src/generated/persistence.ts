@@ -1788,9 +1788,14 @@ export type FinderRowView = { course: FinderCourse,
  */
 matched: Array<string>, 
 /**
- * Its code is on the term's timetable.
+ * It is on the timetable an add would put it on.
  */
 placed: boolean, 
+/**
+ * The quarters an add plans it into when it is not taught in the one
+ * on screen; empty when it is.
+ */
+elsewhere: Array<string>, 
 /**
  * What adding it would put it beside.
  */
@@ -1864,7 +1869,7 @@ stored: number,
  */
 ineligible: number, activeSlots: Array<string>, 
 /**
- * Catalog offering IDs on the term's timetable.
+ * Catalog offering IDs on the timetable an add would put them on.
  */
 placedOfferingIds: Array<string>, commitKey: string | null, pasteHandled: boolean, pasted: Array<FinderRowView>, missingCodes: Array<string>, ineligibleCodes: Array<string>, catalogVersion: number, contentRevision: string, 
 /**
