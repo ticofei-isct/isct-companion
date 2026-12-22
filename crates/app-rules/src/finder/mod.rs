@@ -123,7 +123,7 @@ pub struct FinderPage {
     pub rows: Vec<FinderRowView>,
     /// The academic year whose syllabus each quarter's rows come from, 1Q
     /// first (`catalog_years`).
-    pub catalog_years: CatalogYears,
+    pub catalog_years: [u16; 4],
     /// Stored rows of that catalog.
     pub stored: usize,
     /// Stored rows this study profile cannot newly plan.
