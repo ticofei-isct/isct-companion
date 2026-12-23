@@ -17,7 +17,7 @@ import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { ClashPanel, type ClashChoice } from "./ClashPanel";
+import { ClashPanel, useYearClashes, type ClashChoice } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
@@ -25,7 +25,11 @@ import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
-import type { SyncSnapshot, SyncView } from "../../generated/persistence";
+import type {
+  PlanMove,
+  SyncSnapshot,
+  SyncView,
+} from "../../generated/persistence";
 
 const KYOMU_REGISTRATION =
   "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx";
@@ -152,6 +156,16 @@ export function CoursePlanningPage({
     ? workspaceView.placements[panelCourse.id]
     : undefined;
   const termCredits = workspaceView.termCredits;
+  // Only a draft moves a year on, and only from the quarter it is planned in.
+  const canMove = Boolean(
+    panelCourse &&
+    !readOnly &&
+    workspaceView.term === courseTerm &&
+    panelPlacement?.canRemovePlan,
+  );
+  const panelMove = useYearClashes(courseTerm, canMove).value?.moves[
+    panelCourse?.id ?? ""
+  ];
   const undoAdd = (termId: string, offeringIds: string[]) =>
     academicIntentOrThrow({ kind: "undoCatalogCourses", termId, offeringIds });
   const offerUndo = (message: string, termId: string, offeringIds: string[]) =>
@@ -174,23 +188,34 @@ export function CoursePlanningPage({
     setPanelCourseId(null);
     setClashesOpen(true);
   };
+  /** One undoable write: the draft leaves its year and comes back in the
+   * class `offeringId` of `toTermId`. */
+  const replaceDraft = async (
+    { courseId, termId }: { courseId: string; termId: string },
+    { offeringId, toTermId }: { offeringId: string; toTermId: string },
+    message: string,
+  ) => {
+    await academicIntentOrThrow({
+      kind: "replaceCatalogPlan",
+      courseId,
+      termId,
+      offeringId,
+      toTermId,
+    });
+    offerUndo(message, toTermId, [offeringId]);
+  };
+  const moveDraft = (courseId: string, title: string, move: PlanMove) =>
+    replaceDraft(
+      { courseId, termId: move.draftTerm },
+      { offeringId: move.offeringId, toTermId: move.nextTerm },
+      t("courses.clashGroups.moved", {
+        title,
+        term: move.nextTerm.replace("-", " "),
+      }),
+    );
   const resolveClash = async (choice: ClashChoice) => {
-    const { courseId, draftTerm, nextTerm, title } = choice.member;
+    const { courseId, draftTerm, title } = choice.member;
     if (!courseId || !draftTerm) return;
-    const replace = async (
-      offeringId: string,
-      toTermId: string,
-      message: string,
-    ) => {
-      await academicIntentOrThrow({
-        kind: "replaceCatalogPlan",
-        courseId,
-        termId: draftTerm,
-        offeringId,
-        toTermId,
-      });
-      offerUndo(message, toTermId, [offeringId]);
-    };
     setResolving(true);
     try {
       if (choice.kind === "remove")
@@ -200,20 +225,12 @@ export function CoursePlanningPage({
           termId: draftTerm,
         });
       else if (choice.kind === "class")
-        await replace(
-          choice.offeringId,
-          draftTerm,
+        await replaceDraft(
+          { courseId, termId: draftTerm },
+          { offeringId: choice.offeringId, toTermId: draftTerm },
           t("courses.clashGroups.classChanged", { title, to: choice.to }),
         );
-      else if (choice.member.offeringId && nextTerm)
-        await replace(
-          choice.member.offeringId,
-          nextTerm,
-          t("courses.clashGroups.moved", {
-            title,
-            term: nextTerm.replace("-", " "),
-          }),
-        );
+      else await moveDraft(courseId, title, choice.move);
     } catch (error) {
       notify.error(error);
     } finally {
@@ -400,6 +417,24 @@ export function CoursePlanningPage({
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
               conflictRemoval={planRemoval}
+              moveToNextYear={
+                canMove && panelMove
+                  ? {
+                      move: panelMove,
+                      busy: resolving,
+                      run: () => {
+                        setResolving(true);
+                        void moveDraft(
+                          panelCourse.id,
+                          panelCourse.title,
+                          panelMove,
+                        )
+                          .then(() => setPanelCourseId(null), notify.error)
+                          .finally(() => setResolving(false));
+                      },
+                    }
+                  : undefined
+              }
               openCourse={(courseId) => setPanelCourseId(courseId)}
               findOtherTimes={() => {
                 // Class groups share the code without the "-NN" class suffix.

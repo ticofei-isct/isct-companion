@@ -371,6 +371,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         clash_groups::ClashGroup::decl(cfg),
         clash_groups::ClashSlot::decl(cfg),
         clash_groups::ClashMember::decl(cfg),
+        clash_groups::PlanMove::decl(cfg),
     ]
 }
 

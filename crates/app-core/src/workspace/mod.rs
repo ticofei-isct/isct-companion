@@ -659,7 +659,10 @@ fn apply_intent(
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids,
             term_id,
-        } => remove_course_plans_from_term(write, current, &course_ids, &term_id).map(|_| ()),
+        } => {
+            let removed = remove_course_plans_from_term(write, current, &course_ids, &term_id)?;
+            forget_unplaced_notes(write, current, &course_ids, &removed)
+        }
         WorkspaceIntent::SetCourseOnTimetable {
             course_id,
             on_timetable,

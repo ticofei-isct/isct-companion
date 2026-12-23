@@ -175,6 +175,34 @@ pub(super) fn remove_course_plans_from_term(
     )
 }
 
+/// A course taken out of the plan forgets its note once nothing places it any
+/// more, so planning it again starts without the old note. A plan in another
+/// year, or a registration, keeps it.
+pub(super) fn forget_unplaced_notes(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_ids: &[String],
+    removed: &[Value],
+) -> Result<(), DataError> {
+    let removed: HashSet<_> = removed.iter().filter_map(|row| row["id"].as_str()).collect();
+    for course_id in course_ids {
+        let placed = rows(current, "planItems")?
+            .chain(rows(current, "memberships")?)
+            .any(|row| {
+                is_live(row)
+                    && row["courseId"] == course_id.as_str()
+                    && row["id"].as_str().is_none_or(|id| !removed.contains(id))
+            });
+        let Some(course) = visible_row(current, "courses", course_id) else {
+            continue;
+        };
+        if !placed && course["overrides"]["note"].is_string() {
+            put_course_override(write, course, [("note", Value::Null)])?;
+        }
+    }
+    Ok(())
+}
+
 fn remove_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

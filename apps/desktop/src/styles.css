@@ -2510,6 +2510,22 @@ fieldset.sheetCol {
 .coursePanel dd .roomConflict {
   color: var(--warn);
 }
+.moveToNextYear {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.coursePanelFoot .moveToNextYear {
+  margin-right: auto;
+}
+.moveToNextYear small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.moveToNextYear small.moveClashes {
+  color: var(--warn);
+}
 .coursePanelNote {
   margin-right: auto;
   align-self: center;

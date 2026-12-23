@@ -2287,6 +2287,24 @@ fn a_course_note_shows_on_every_class_until_it_is_emptied() {
     ));
     assert_eq!(notes(&service.read_back().unwrap()), notes(&noted));
     assert_eq!(notes(&write(" ").unwrap()), vec![None; 4]);
+
+    // Leaving the plan takes the note along: planned again, the course starts
+    // without it. Removing it from one year while another year still plans
+    // it keeps the note.
+    let offering = test_support::science("202602375");
+    write("bring the laptop").unwrap();
+    mutate(&service, add_courses("2027-3Q", vec![offering.clone()]));
+    mutate(&service, remove_plan("2026-3Q", id));
+    let note_of = |snapshot: &ReadBack| {
+        visible_row(&snapshot.workspace, "courses", id).map(|course| course["overrides"]["note"].clone())
+    };
+    assert_eq!(
+        note_of(&service.read_back().unwrap()),
+        Some(json!("bring the laptop"))
+    );
+    mutate(&service, remove_plan("2027-3Q", id));
+    mutate(&service, add_courses("2026-3Q", vec![offering]));
+    assert_eq!(notes(&service.read_back().unwrap()), vec![None; 4]);
 }
 
 /// 202602375 meets on Monday 5–6限 and Thursday 3–4限 in W8E-307.

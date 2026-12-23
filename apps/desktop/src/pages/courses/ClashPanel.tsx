@@ -4,27 +4,43 @@ import type {
   ClashGroup,
   ClashGroups,
   ClashMember,
+  PlanMove,
 } from "../../generated/persistence";
 import { classLabel, clashText, DAYS } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { clashGroups } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
-import { PlanningPanel } from "./CoursePanel";
+import { MoveToNextYear, PlanningPanel } from "./CoursePanel";
 
 /** What the panel asks for: another class or another year, or no plan. */
 export type ClashChoice =
   | { kind: "class"; member: ClashMember; offeringId: string; to: string }
-  | { kind: "move"; member: ClashMember }
+  | { kind: "move"; member: ClashMember; move: PlanMove }
   | { kind: "remove"; member: ClashMember };
+
+/** The year's clashes and where each draft of it moves, one read for the
+ * clash list and the course panel. */
+export function useYearClashes(term: TermId, enabled = true) {
+  return useViewQuery<ClashGroups>(
+    ["clashGroups", term],
+    async () => {
+      const value = await clashGroups({ term });
+      return { value, reads: value.reads, seq: value.seq };
+    },
+    enabled,
+  );
+}
 
 function Member({
   member,
+  move,
   busy,
   readOnly,
   open,
   choose,
 }: {
   member: ClashMember;
+  move?: PlanMove;
   busy: boolean;
   readOnly: boolean;
   open?: () => void;
@@ -79,17 +95,12 @@ function Member({
               </Menu.Dropdown>
             </Menu>
           )}
-          {member.offeringId && member.nextTerm && (
-            <Button
-              size="xs"
-              variant="light"
-              disabled={busy}
-              onClick={() => choose({ kind: "move", member })}
-            >
-              {t("courses.clashGroups.move", {
-                term: member.nextTerm.replace("-", " "),
-              })}
-            </Button>
+          {move && (
+            <MoveToNextYear
+              move={move}
+              busy={busy}
+              run={() => choose({ kind: "move", member, move })}
+            />
           )}
           <Button
             size="xs"
@@ -126,11 +137,9 @@ export function ClashPanel({
   openCourse: (courseId: string) => void;
   choose: (choice: ClashChoice) => void;
 }) {
-  const query = useViewQuery<ClashGroups>(["clashGroups", term], async () => {
-    const value = await clashGroups({ term });
-    return { value, reads: value.reads, seq: value.seq };
-  });
+  const query = useYearClashes(term);
   const groups = query.value?.groups;
+  const moves = query.value?.moves;
   return (
     <PlanningPanel
       title={t("courses.clashGroups.title", { year: term.slice(0, 4) })}
@@ -174,6 +183,7 @@ export function ClashPanel({
                 <Member
                   key={member.courseId ?? member.title}
                   member={member}
+                  move={member.courseId ? moves?.[member.courseId] : undefined}
                   busy={busy}
                   readOnly={readOnly}
                   open={

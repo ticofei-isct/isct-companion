@@ -139,6 +139,7 @@
   "courses.clashGroups.inseparable": "「{{first}}」和「{{second}}」所有班都撞课，只能分两年修。",
   "courses.clashGroups.move": "移到 {{term}}",
   "courses.clashGroups.moved": "「{{title}}」已移到 {{term}}。",
+  "courses.clashGroups.moveTimesUnknown": "那一年的上课时间未知",
   "courses.clashGroups.noClash": "不冲突",
   "courses.clashGroups.none": "这一年没有时间冲突。",
   "courses.clashGroups.open": "处理这一年的冲突",

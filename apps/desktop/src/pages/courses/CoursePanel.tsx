@@ -13,6 +13,7 @@ import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
+  PlanMove,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
@@ -108,6 +109,34 @@ function OfficialLink({
   );
 }
 
+/** Moves a draft to the same quarter a year later, with what it would meet
+ * there beside the button. The course panel and the year's clashes share it. */
+export function MoveToNextYear({
+  move,
+  busy = false,
+  run,
+}: {
+  move: PlanMove;
+  busy?: boolean;
+  run: () => void;
+}) {
+  const clashes = move.clashes;
+  return (
+    <span className="moveToNextYear">
+      <Button size="xs" variant="light" disabled={busy} onClick={run}>
+        {t("courses.clashGroups.move", {
+          term: move.nextTerm.replace("-", " "),
+        })}
+      </Button>
+      <small className={clashes?.length ? "moveClashes" : undefined}>
+        {clashes === null
+          ? t("courses.clashGroups.moveTimesUnknown")
+          : clashText(clashes) || t("courses.clashGroups.noClash")}
+      </small>
+    </span>
+  );
+}
+
 /**
  * A timetable course. Removing lives only here, at the bottom, so it always
  * takes two clicks.
@@ -130,6 +159,7 @@ export function CoursePanel({
   conflictRemoval,
   openCourse,
   findOtherTimes,
+  moveToNextYear,
 }: {
   course: Course;
   readOnly: boolean;
@@ -157,6 +187,8 @@ export function CoursePanel({
   openCourse?: (courseId: string) => void;
   /** Searches the syllabus for this course's other class times. */
   findOtherTimes?: () => void;
+  /** Where a draft moves a year on; none for a course the school placed. */
+  moveToNextYear?: { move: PlanMove; busy: boolean; run: () => void };
 }) {
   const now = useClock();
   const detail = useScheduleQuery<CourseDetail>({
@@ -224,6 +256,7 @@ export function CoursePanel({
       foot={
         !readOnly && (
           <>
+            {moveToNextYear && <MoveToNextYear {...moveToNextYear} />}
             {!course.meetings.length && (
               <Button variant="default" onClick={editIntensive}>
                 {t("courses.intensiveDates")}

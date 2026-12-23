@@ -139,6 +139,7 @@
   "courses.clashGroups.inseparable": "“{{first}}” and “{{second}}” clash in every class. Take them in different years.",
   "courses.clashGroups.move": "Move to {{term}}",
   "courses.clashGroups.moved": "“{{title}}” moved to {{term}}.",
+  "courses.clashGroups.moveTimesUnknown": "times unknown that year",
   "courses.clashGroups.noClash": "no conflict",
   "courses.clashGroups.none": "Nothing clashes this year.",
   "courses.clashGroups.open": "Resolve this year's conflicts",

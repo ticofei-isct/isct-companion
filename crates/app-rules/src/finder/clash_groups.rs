@@ -2,6 +2,7 @@
 //! draft the ways out of it.
 use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
+use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{recommendation, FinderPersonal};
 use crate::finder::required::meet_together;
@@ -12,7 +13,7 @@ use crate::schedule::course_scope::planned_courses;
 use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +35,8 @@ pub struct ClashGroupsRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ClashGroups {
     pub groups: Vec<ClashGroup>,
+    /// Every draft of the year by course id, and where Move puts it.
+    pub moves: BTreeMap<String, PlanMove>,
     pub reads: Vec<WorkspaceChange>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
@@ -48,6 +51,20 @@ pub struct ClashGroup {
     pub members: Vec<ClashMember>,
     /// Pairs of courses no choice of classes keeps apart in this year.
     pub inseparable: Vec<[String; 2]>,
+}
+
+/// A draft taken out of its year and planned in the same quarter a year
+/// later, and what it would clash with there.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PlanMove {
+    pub draft_term: String,
+    pub next_term: String,
+    pub offering_id: String,
+    /// None when the year's catalog no longer has the offering, so its times
+    /// are unknown.
+    pub clashes: Option<Vec<FinderClash>>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,11 +87,9 @@ pub struct ClashMember {
     pub title: String,
     pub code: String,
     pub recommended: Option<Recommendation>,
-    /// The quarter its draft can be taken out of or moved from; None for a
-    /// course the school placed.
+    /// The quarter its draft can be taken out of or changed in; None for a
+    /// course the school placed. Where it moves is `ClashGroups::moves`.
     pub draft_term: Option<String>,
-    /// The same quarter a year later.
-    pub next_term: Option<String>,
     /// Its other classes, and what each would still clash with.
     pub classes: Vec<FinderRowView>,
 }
@@ -174,9 +189,52 @@ pub fn clash_groups(
         .collect();
     Ok(ClashGroups {
         groups,
+        moves: moves(workspace, catalog, &request.term)?,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
+}
+
+/// The year's drafts, each from the quarter on screen when it is planned
+/// there. A year later the timetable of that year answers the clashes.
+fn moves(
+    workspace: &Value,
+    catalog: &FinderCatalog,
+    term: &str,
+) -> Result<BTreeMap<String, PlanMove>, RuleError> {
+    let later = |term: &str| {
+        Term::parse(term).map(|term| format!("{}-{}Q", term.year + 1, term.quarter))
+    };
+    let year = format!("{}-", Term::parse(term)?.year);
+    let next_year = later(term)?;
+    let ahead = Timetable::new(workspace, &next_year)?;
+    let mut drafts: Vec<_> = array(workspace, "planItems")
+        .iter()
+        .filter(|row| visible(row) && text(row, "termId").starts_with(&year))
+        .collect();
+    drafts.sort_by_key(|row| text(row, "termId") != term);
+    let mut moves = BTreeMap::new();
+    for row in drafts {
+        let (course_id, offering_id) = (text(row, "courseId"), text(row, "offeringId"));
+        if course_id.is_empty() || offering_id.is_empty() || moves.contains_key(course_id) {
+            continue;
+        }
+        let offering = catalog
+            .courses
+            .iter()
+            .find(|c| text(&c.course, "id") == offering_id);
+        let draft_term = text(row, "termId");
+        moves.insert(
+            course_id.to_owned(),
+            PlanMove {
+                draft_term: draft_term.to_owned(),
+                next_term: later(draft_term)?,
+                offering_id: offering_id.to_owned(),
+                clashes: offering.map(|c| ahead.clashes(&c.course)),
+            },
+        );
+    }
+    Ok(moves)
 }
 
 /// When a block ends on its own day.
@@ -238,12 +296,8 @@ fn member(
         }
         classes.sort_by_key(|row| row.clashes.len());
     }
-    let next = Term::parse(term)
-        .ok()
-        .map(|term| format!("{}-{}Q", term.year + 1, term.quarter));
     ClashMember {
         draft_term: draft.map(|_| term.to_owned()),
-        next_term: draft.and(next),
         offering_id: offering.map(str::to_owned),
         title: block.title,
         code: code.to_owned(),

@@ -139,6 +139,7 @@
   "courses.clashGroups.inseparable": "「{{first}}」と「{{second}}」はどのクラスでも重なります。別の年度に履修してください。",
   "courses.clashGroups.move": "{{term}} へ移動",
   "courses.clashGroups.moved": "「{{title}}」を {{term}} へ移動しました。",
+  "courses.clashGroups.moveTimesUnknown": "その年度の時間は不明",
   "courses.clashGroups.noClash": "重複なし",
   "courses.clashGroups.none": "この年度に重複はありません。",
   "courses.clashGroups.open": "この年度の重複を解消",

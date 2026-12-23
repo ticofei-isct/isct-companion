@@ -1073,7 +1073,6 @@ describe("a clashing course", () => {
       code: course.code,
       recommended: null,
       draftTerm,
-      nextTerm: draftTerm && "2027-3Q",
       classes: draftTerm
         ? [{ course: alternative, clashes: [], credits: 2 }]
         : [],
@@ -1100,6 +1099,15 @@ describe("a clashing course", () => {
                   inseparable: [[eligibleCourse.id, sectioned.id]],
                 },
               ],
+              // A year on, it would meet an event of the person's own.
+              moves: {
+                [sectioned.id]: {
+                  draftTerm: FALLBACK,
+                  nextTerm: "2027-3Q",
+                  offeringId: sectioned.offeringId,
+                  clashes: [{ courseId: null, title: "Club", termId: null }],
+                },
+              },
               reads: FINDER_READS,
               seq: core.seq,
             }
@@ -1140,6 +1148,7 @@ describe("a clashing course", () => {
     );
     expect(list.textContent).toContain("Take them in different years.");
     expect(list.textContent).toContain("Already registered.");
+    expect(list.textContent).toContain("Clashes with Club");
     await click(buttonByText(list, "Move to 2027 3Q")!);
     await settled(() =>
       expect(recordedIntent(core, "replaceCatalogPlan")).toMatchObject({
@@ -1174,6 +1183,30 @@ describe("a clashing course", () => {
     );
     expect(notice()?.textContent).toContain("Graph Algorithms");
     expect(button("Remove")).toBeUndefined();
+    // The draft moves a year on from its own panel too, not only from the
+    // clash list, with what it would meet there beside the button.
+    const foot = await required(
+      () =>
+        panel()?.querySelector<HTMLElement>(".coursePanelFoot .moveToNextYear"),
+      "the move to the next year",
+    );
+    expect(foot.textContent).toContain("Clashes with Club");
+    const moves = () =>
+      core.intents.filter((intent) => intent.kind === "replaceCatalogPlan");
+    await click(buttonByText(foot, "Move to 2027 3Q")!);
+    await settled(() => expect(moves()).toHaveLength(2));
+    expect(moves()[1]).toMatchObject({
+      courseId: sectioned.id,
+      termId: FALLBACK,
+      toTermId: "2027-3Q",
+    });
+    // The course left the quarter; the year's clashes it came from show again.
+    await required(
+      () => panel()?.querySelector<HTMLElement>(".clashGroup"),
+      "the clash list",
+    );
+    await click(buttonByText(panel()!, eligibleCourse.title)!);
+    await click(button("Open")!);
 
     await click(button("Find another class time")!);
     await settled(() => expect(panel()).toBeNull());
@@ -1231,7 +1264,7 @@ describe("required courses", () => {
               seq: core.seq,
             }
           : command === "clash_groups"
-            ? { groups: [], reads: FINDER_READS, seq: core.seq }
+            ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
             : undefined,
       ),
     });

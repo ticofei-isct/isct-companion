@@ -1950,7 +1950,11 @@ export type ClashGroupsRequest = {
  */
 term: string, };
 
-export type ClashGroups = { groups: Array<ClashGroup>, reads: Array<WorkspaceChange>, seq: number, };
+export type ClashGroups = { groups: Array<ClashGroup>, 
+/**
+ * Every draft of the year by course id, and where Move puts it.
+ */
+moves: { [key in string]: PlanMove }, reads: Array<WorkspaceChange>, seq: number, };
 
 export type ClashGroup = { slots: Array<ClashSlot>, members: Array<ClashMember>, 
 /**
@@ -1966,18 +1970,21 @@ export type ClashMember = {
  */
 courseId: string | null, offeringId: string | null, title: string, code: string, recommended: Recommendation | null, 
 /**
- * The quarter its draft can be taken out of or moved from; None for a
- * course the school placed.
+ * The quarter its draft can be taken out of or changed in; None for a
+ * course the school placed. Where it moves is `ClashGroups::moves`.
  */
 draftTerm: string | null, 
-/**
- * The same quarter a year later.
- */
-nextTerm: string | null, 
 /**
  * Its other classes, and what each would still clash with.
  */
 classes: Array<FinderRowView>, };
+
+export type PlanMove = { draftTerm: string, nextTerm: string, offeringId: string, 
+/**
+ * None when the year's catalog no longer has the offering, so its times
+ * are unknown.
+ */
+clashes: Array<FinderClash> | null, };
 
 export type FileKind = "pdf" | "markdown" | "text" | "image" | "video" | "audio" | "doc" | "slides" | "sheet" | "zip" | "archive" | "notebook" | "web";
 
