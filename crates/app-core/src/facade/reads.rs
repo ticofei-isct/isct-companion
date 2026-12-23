@@ -9,8 +9,8 @@ use crate::{
 };
 use app_rules::{
     finder::{
-        ClashGroups, ClashGroupsRequest, FinderPage, FinderRequest, RequiredCourses,
-        RequiredCoursesRequest,
+        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearPlan,
+        YearPlanRequest,
     },
     views::{query::WorkspaceQuery, widgets::WidgetDestination},
 };
@@ -38,8 +38,8 @@ impl Core {
     }
 
     /// The clashes of the year on screen, with the ways out of each.
-    pub fn clash_groups(&self, request: ClashGroupsRequest) -> Result<ClashGroups, ReadModelError> {
-        self.finder.clash_groups(&self.store, request)
+    pub fn year_plan(&self, request: YearPlanRequest) -> Result<YearPlan, ReadModelError> {
+        self.finder.year_plan(&self.store, request)
     }
 
     /// Builds the course finder for the quarter the planner opens on, which

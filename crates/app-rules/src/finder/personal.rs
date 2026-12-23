@@ -1,12 +1,12 @@
 use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
-use crate::finder::contracts::FinderRowView;
+use crate::finder::contracts::{FinderRowView, RowStanding};
 use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
-use crate::schedule::credits::total_credits;
+use crate::schedule::credits::{passed, total_credits};
 use crate::school::subjects::{printed_codes, SubjectIndex};
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
 use serde_json::Value;
 use std::{
@@ -134,6 +134,8 @@ pub struct FinderPersonal {
     pub(crate) placed_offerings: BTreeSet<String>,
     /// Only the rows not taught in the quarter on screen.
     elsewhere: BTreeMap<String, Vec<String>>,
+    /// The rows of a subject the person has passed.
+    passed: HashSet<String>,
 }
 impl FinderPersonal {
     pub fn new(workspace: &Value, catalog: &FinderCatalog, term: &str) -> Result<Self, RuleError> {
@@ -167,10 +169,27 @@ impl FinderPersonal {
             .map(|course| (text(course, "id").to_owned(), timetable.elsewhere(course)))
             .filter(|(_, terms)| !terms.is_empty())
             .collect();
+        // A candidate is not chosen yet: the slot it holds is still free.
         let with_a_course = clashes
             .iter()
-            .filter(|(_, clashes)| clashes.iter().any(|clash| clash.course_id.is_some()))
+            .filter(|(_, clashes)| clashes.iter().any(chosen_course))
             .map(|(id, _)| id);
+        let subjects: HashSet<&str> = array(workspace, "grades")
+            .iter()
+            .filter(|grade| visible(grade) && passed(grade) == Some(true))
+            .flat_map(|grade| catalog.subjects_of(text(grade, "code")))
+            .collect();
+        let passed = catalog
+            .courses
+            .iter()
+            .filter(|c| {
+                catalog
+                    .subjects_of(text(&c.course, "code"))
+                    .iter()
+                    .any(|subject| subjects.contains(subject))
+            })
+            .map(|c| text(&c.course, "id").to_owned())
+            .collect();
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();
         Ok(Self {
             current_quarter: text(workspace, "currentTerm")
@@ -187,7 +206,27 @@ impl FinderPersonal {
             clashes,
             placed_offerings,
             elsewhere,
+            passed,
         })
+    }
+    /// Where a catalog row stands for the plan (`RowStanding`).
+    pub(crate) fn standing(&self, c: &IndexedCourse) -> RowStanding {
+        let id = text(&c.course, "id");
+        if self.ineligible(id) {
+            RowStanding::Ineligible
+        } else if self.passed.contains(id) {
+            RowStanding::Passed
+        } else if self.placed_offerings.contains(id) {
+            RowStanding::Placed
+        } else if self
+            .clashes
+            .get(id)
+            .is_some_and(|clashes| clashes.iter().any(chosen_course))
+        {
+            RowStanding::Clash
+        } else {
+            RowStanding::Open
+        }
     }
     pub(crate) fn ineligible(&self, id: &str) -> bool {
         self.eligibility
@@ -211,6 +250,13 @@ impl FinderPersonal {
                 .filter(|result| result.status != CourseEligibilityStatus::Allowed)
                 .cloned(),
             recommended: recommendation(&self.recommended, code).cloned(),
+            standing: self.standing(c),
         }
     }
+}
+
+/// A clash with a course the person chose: not an event of their own, and
+/// not a candidate.
+fn chosen_course(clash: &FinderClash) -> bool {
+    clash.course_id.is_some() && !clash.candidate
 }

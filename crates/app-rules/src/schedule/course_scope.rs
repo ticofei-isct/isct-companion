@@ -32,12 +32,24 @@ pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str>
         .collect()
 }
 
+/// The planned courses of `term` the person keeps as candidates: on the
+/// timetable to weigh, but not yet chosen, so they add no credits and make
+/// no clash of their own.
+pub fn candidate_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
+    array(workspace, "planItems")
+        .iter()
+        .filter(|row| visible(row) && row["termId"] == term && row["state"] == "candidate")
+        .filter_map(|row| text(row, "courseId"))
+        .collect()
+}
+
 /// Course actions shown by the timetable panel and course editor.
 pub(crate) fn placement_actions(
     workspace: &Value,
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
     let planned = planned_courses(workspace, term);
+    let candidates = candidate_courses(workspace, term);
     let mut manual = HashSet::new();
     let mut lms = HashMap::new();
     let lms_placements = current_lms_placements(workspace);
@@ -76,6 +88,7 @@ pub(crate) fn placement_actions(
                 id.into(),
                 CoursePlacementActions {
                     can_remove_plan: planned.contains(id),
+                    candidate: candidates.contains(id),
                     owned,
                     timetable,
                     borrowed_year: planned
@@ -241,6 +254,8 @@ pub enum CourseTimetableControl {
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
+    /// A draft kept as a candidate (`candidate_courses`).
+    pub candidate: bool,
     /// The person made this course: every field is theirs to edit, and it can
     /// be deleted. The school sets the rest of any other course.
     pub owned: bool,

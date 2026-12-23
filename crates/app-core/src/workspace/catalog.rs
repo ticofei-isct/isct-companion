@@ -51,12 +51,35 @@ pub(super) fn replace_catalog_plan(
         .catalog_row(offering_id)?
         .ok_or("the catalog offering was not found")?;
     let (_, class) = offering_course(write, &offering, validate_term(to_term_id)?.year)?;
+    if removed.iter().any(|plan| plan["state"] == "candidate") {
+        mark_new_plans(write, offering_id, &to_term_id[..5])?;
+    }
     if class != course_id {
         if note.is_string() && note_of(write, current, &class)?.is_null() {
             set_note(write, current, &class, note)?;
         }
         // The class it left keeps no note of its own once nothing plans it.
         forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
+    }
+    Ok(())
+}
+
+/// Keeps the plans of `offering_id` in `year` ("2027-") as candidates.
+fn mark_new_plans(
+    write: &WorkspaceWrite<'_, '_>,
+    offering_id: &str,
+    year: &str,
+) -> Result<(), DataError> {
+    for mut plan in write.rows("plan_items")?.into_iter().filter(|row| {
+        is_live(row)
+            && row["offeringId"] == offering_id
+            && row["termId"]
+                .as_str()
+                .is_some_and(|term| term.starts_with(year))
+    }) {
+        let expected = revision(&plan);
+        plan["state"] = json!("candidate");
+        write.put("plan_items", plan, expected)?;
     }
     Ok(())
 }
@@ -73,7 +96,10 @@ fn offering_course(
         .and_then(Value::as_i64)
         .unwrap_or(i64::from(plan_year));
     let year = i32::try_from(year).map_err(|_| "academic year is invalid")?;
-    Ok((year, write.offering_course_id(year, string(offering, "id")?)?))
+    Ok((
+        year,
+        write.offering_course_id(year, string(offering, "id")?)?,
+    ))
 }
 
 /// Plans the offerings beside whatever is on the timetable: an add takes

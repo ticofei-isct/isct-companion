@@ -31,6 +31,7 @@ import type {
   FinderCourse,
   FinderPage,
   FinderRowView,
+  RowStanding,
 } from "@app/generated/persistence";
 import type { Course, TermId } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
@@ -105,10 +106,17 @@ function finderPage(
     .filter((id): id is string => !!id);
   const row = (course: FinderCourse): FinderRowView => {
     const verdict = eligibility[course.id];
+    const placed = placedOfferingIds.includes(course.id);
     return {
       course,
       matched: [],
-      placed: placedOfferingIds.includes(course.id),
+      placed,
+      standing:
+        verdict?.status === "ineligible"
+          ? "ineligible"
+          : placed
+            ? "placed"
+            : "open",
       elsewhere: options.elsewhere?.[course.id] ?? [],
       clashes: [],
       credits:
@@ -123,6 +131,15 @@ function finderPage(
   };
   const offset = Number(request.offset ?? 0);
   const limit = Number(request.limit ?? 100);
+  // Core lists the rows by how they stand and counts each group.
+  const order = ["open", "clash", "placed", "passed", "ineligible"];
+  const rows = courses
+    .map(row)
+    .sort((a, b) => order.indexOf(a.standing) - order.indexOf(b.standing));
+  const standings = order.flatMap((standing) => {
+    const count = rows.filter((item) => item.standing === standing).length;
+    return count ? [{ standing: standing as RowStanding, count }] : [];
+  });
   return {
     context: {
       currentQuarter: 3,
@@ -135,8 +152,9 @@ function finderPage(
     live: String(request.input ?? ""),
     suggestions: options.suggestions ?? [],
     total: courses.length,
+    standings,
     offset,
-    rows: courses.slice(offset, offset + limit).map(row),
+    rows: rows.slice(offset, offset + limit),
     catalogYears:
       options.catalogYears ??
       (Array(4).fill(Number(request.year)) as FinderPage["catalogYears"]),
@@ -383,15 +401,23 @@ describe("the course planner", () => {
     options.suggestions = [
       { kind: "category", key: "level:", label: "Course level" },
     ];
+    const categoryShown = () =>
+      settled(() =>
+        expect(
+          app!.host.querySelector('[role="option"]')?.textContent,
+        ).toContain("Course level"),
+      );
+    // Enter searches what was typed, not the first suggestion listed.
     await typeInto(input, "level");
-    await settled(() =>
-      expect(app!.host.querySelector('[role="option"]')?.textContent).toContain(
-        "Course level",
-      ),
-    );
+    await categoryShown();
     await key("Enter");
+    await settled(() => expect(conditions()).toEqual(["room:W9", "level"]));
+    // Tab completes the word to the category it names.
+    await typeInto(input, "level");
+    await categoryShown();
+    await key("Tab");
     expect(input.value).toBe("level:");
-    expect(conditions()).toHaveLength(1);
+    expect(conditions()).toHaveLength(2);
     options.suggestions = [
       {
         kind: "condition",
@@ -1134,7 +1160,7 @@ describe("a clashing course", () => {
     app = await mountPlanner({
       workspace,
       handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
-        command === "clash_groups"
+        command === "year_plan"
           ? {
               groups: [
                 {
@@ -1167,6 +1193,7 @@ describe("a clashing course", () => {
                     },
                     { termId: "2028-3Q", clashes: [] },
                   ],
+                  classes: [{ course: alternative, clashes: [], credits: 2 }],
                 },
               },
               reads: FINDER_READS,
@@ -1251,6 +1278,28 @@ describe("a clashing course", () => {
       () => panel()?.querySelector<HTMLElement>(".coursePanelFoot"),
       "the panel's actions",
     );
+    // Changing class and keeping it as a candidate sit in the same row.
+    await click(
+      await required(
+        () => buttonByText(foot, "Change class"),
+        "the class menu",
+      ),
+    );
+    await click(menuItem(alternative.title)!);
+    await settled(() => expect(planEdits(core, "replace")).toHaveLength(2));
+    expect(planEdits(core, "replace")[1]).toMatchObject({
+      courseId: sectioned.id,
+      offeringId: alternative.id,
+      toTermId: FALLBACK,
+    });
+    await click(buttonByText(foot, "Keep as a candidate")!);
+    await settled(() =>
+      expect(recordedEdit(core, "mark")).toMatchObject({
+        courseId: sectioned.id,
+        termId: FALLBACK,
+        candidate: true,
+      }),
+    );
     const moves = () => planEdits(core, "replace");
     await click(
       await required(
@@ -1259,8 +1308,8 @@ describe("a clashing course", () => {
       ),
     );
     await click(menuItem("2027 3Q")!);
-    await settled(() => expect(moves()).toHaveLength(2));
-    expect(moves()[1]).toMatchObject({
+    await settled(() => expect(moves()).toHaveLength(3));
+    expect(moves()[2]).toMatchObject({
       courseId: sectioned.id,
       termId: FALLBACK,
       toTermId: "2027-3Q",
@@ -1328,7 +1377,7 @@ describe("required courses", () => {
               reads: FINDER_READS,
               seq: core.seq,
             }
-          : command === "clash_groups"
+          : command === "year_plan"
             ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
             : undefined,
       ),

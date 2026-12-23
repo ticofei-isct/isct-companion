@@ -905,7 +905,7 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.course-search",
             "courses.search",
             "courses.required",
-            "courses.clashes",
+            "courses.year-plan",
             // plan_*, weekly_event_*, record_lesson
             "commit.edit-plan",
             "commit.save-event",

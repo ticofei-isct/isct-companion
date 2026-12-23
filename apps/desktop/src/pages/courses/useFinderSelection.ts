@@ -1,11 +1,13 @@
 import { errorText } from "../../lib/error-text";
 import { useState } from "react";
-import { clashesWithCourse, type FinderCourse } from "../../lib/course-query";
+import type { FinderCourse } from "../../lib/course-query";
 import type { FinderRowView } from "../../platform/finder-query";
 import type { Finder } from "./useFinder";
 
+/** Core's standing says a row is never added: passed already, or not one
+ * this study profile may take. */
 export const unavailable = (row: FinderRowView) =>
-  row.eligibility?.status === "ineligible";
+  row.standing === "ineligible" || row.standing === "passed";
 
 /** An add or undo the row shows before Core confirms it. `after` is the
  * last request sent when it settled; a page sent later is authoritative. */
@@ -40,9 +42,7 @@ export function useFinderSelection(
     )
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
-  const chosenClashes = chosen.filter((row) =>
-    clashesWithCourse(row.clashes),
-  ).length;
+  const chosenClashes = chosen.filter((row) => row.standing === "clash").length;
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return;
     setSelected((current) => {

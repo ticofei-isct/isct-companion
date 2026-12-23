@@ -32,9 +32,6 @@ export const clashText = ([first, ...rest]: FinderClash[]) => {
     ? t("courses.clashesWithMore", { title, more: rest.length })
     : t("courses.clashesWith", { title });
 };
-/** A class to choose between, not only an event of one's own in the way. */
-export const clashesWithCourse = (clashes: FinderClash[]) =>
-  clashes.some((clash) => clash.courseId !== null);
 
 /** How a schedule that is not a weekly slot reads. */
 const SCHEDULE_KIND: Record<string, MessageKey> = {

@@ -1690,7 +1690,11 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
             .filter(|course| is_live(course) && course["overrides"]["note"].is_string())
             .map(|course| {
                 let field = |name: &str| course[name].as_str().unwrap_or_default().to_owned();
-                format!("{} {}", field("offeringId"), course["overrides"]["note"].as_str().unwrap())
+                format!(
+                    "{} {}",
+                    field("offeringId"),
+                    course["overrides"]["note"].as_str().unwrap()
+                )
             })
             .collect();
         found.sort();
@@ -1731,6 +1735,37 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     assert!(planned(&run(&service, back()).unwrap()).is_empty());
     assert_eq!(service.plan_history().undo, None);
     run(&service, WorkspaceIntent::RedoPlanEdit { step: None }).unwrap();
+
+    // A candidate stays one in another class, and keeping it as one is a
+    // step of its own that Undo takes back.
+    let mark = |candidate| WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Mark {
+            course_id: course_id.clone(),
+            term_id: "2026-4Q".into(),
+            candidate,
+        },
+    };
+    let states = |workspace: &Value| -> Vec<String> {
+        rows(workspace, "planItems")
+            .unwrap()
+            .filter(|plan| plan["deletedAt"].is_null())
+            .map(|plan| plan["state"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        states(&run(&service, mark(true)).unwrap()),
+        ["candidate"; 2]
+    );
+    let changed = run(&service, replace("202630021", "2026-4Q")).unwrap();
+    assert_eq!(states(&changed), ["candidate"; 2]);
+    assert_eq!(
+        states(&run(&service, undo_step(&service)).unwrap()),
+        ["candidate"; 2]
+    );
+    assert_eq!(
+        states(&run(&service, undo_step(&service)).unwrap()),
+        ["planned"; 2]
+    );
 
     // A class the catalog does not hold takes nothing off.
     assert!(service.apply(replace("202699999", "2026-4Q")).is_err());
@@ -2345,7 +2380,8 @@ fn a_course_note_shows_on_every_class_until_it_is_emptied() {
     mutate(&service, add_courses("2027-3Q", vec![offering.clone()]));
     mutate(&service, remove_plan("2026-3Q", id));
     let note_of = |snapshot: &ReadBack| {
-        visible_row(&snapshot.workspace, "courses", id).map(|course| course["overrides"]["note"].clone())
+        visible_row(&snapshot.workspace, "courses", id)
+            .map(|course| course["overrides"]["note"].clone())
     };
     assert_eq!(
         note_of(&service.read_back().unwrap()),

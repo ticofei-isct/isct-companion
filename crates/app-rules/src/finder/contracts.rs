@@ -85,6 +85,35 @@ pub struct FinderRowView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
+    pub standing: RowStanding,
+}
+
+/// Where a result stands for the plan. Results are listed in this order,
+/// so what can go on the timetable as it is comes first.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum RowStanding {
+    /// Fits the timetable, or meets only an event of one's own or a
+    /// candidate.
+    Open,
+    /// Meets a chosen course (`FinderRowView::clashes` names it).
+    Clash,
+    /// On the timetable an add would put it on already.
+    Placed,
+    /// Passed already: shown, never suggested or added again.
+    Passed,
+    /// This study profile cannot newly plan it.
+    Ineligible,
+}
+
+/// How many results stand each way, of all that match.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StandingCount {
+    pub standing: RowStanding,
+    pub count: usize,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]

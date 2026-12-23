@@ -10,8 +10,8 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
-  ClashGroups,
-  ClashGroupsRequest,
+  YearPlan,
+  YearPlanRequest,
   FinderPage,
   PlanHistoryState,
   RequiredCourses,
@@ -284,7 +284,7 @@ export interface DesktopBridge
   /** A department's required courses against the plan of a year. */
   requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
   /** The clashes of a year with the ways out of each. */
-  clashGroups(request: ClashGroupsRequest): Promise<ClashGroups>;
+  yearPlan(request: YearPlanRequest): Promise<YearPlan>;
   /** What the planner's Undo and Redo would act on now. */
   planHistory(): Promise<PlanHistoryState>;
   /** Builds the finder's catalog ahead of the first search. */
@@ -397,7 +397,7 @@ export function createTauriDesktopBridge(
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     requiredCourses: (request) => result("required_courses", { request }),
-    clashGroups: (request) => result("clash_groups", { request }),
+    yearPlan: (request) => result("year_plan", { request }),
     planHistory: () => result("plan_history"),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),

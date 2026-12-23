@@ -918,6 +918,11 @@ alternation: Alternation | null,
  */
 planned?: boolean | null, 
 /**
+ * A planned class the person keeps as a candidate: drawn fainter, and
+ * it makes no clash (`course_scope::candidate_courses`).
+ */
+candidate?: boolean | null, 
+/**
  * An exam block the user marked as a quiz (小テスト) held in class.
  */
 quiz?: boolean | null, 
@@ -1004,7 +1009,11 @@ startTime: string, endTime: string,
 /**
  * The other course; absent when the other block is a personal event.
  */
-withCourseId: string | null, withTitle: string, };
+withCourseId: string | null, withTitle: string, 
+/**
+ * One of the two is a candidate: they overlap, but it is no clash.
+ */
+candidate: boolean, };
 
 export type PlanningWeek = { courses: unknown[], days: Array<PlanningDay>, 
 /**
@@ -1674,6 +1683,10 @@ export type CourseTimetableControl = { "kind": "manual", visible: boolean, } | {
 
 export type CoursePlacementActions = { canRemovePlan: boolean, 
 /**
+ * A draft kept as a candidate (`candidate_courses`).
+ */
+candidate: boolean, 
+/**
  * The person made this course: every field is theirs to edit, and it can
  * be deleted. The school sets the rest of any other course.
  */
@@ -1786,7 +1799,7 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  */
 ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
-export type PlanEdit = { "kind": "add", termId: string, offerings: unknown[], } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, };
+export type PlanEdit = { "kind": "add", termId: string, offerings: unknown[], } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, candidate: boolean, };
 
 export type PlanHistoryState = { undo: number | null, redo: number | null, };
 
@@ -1821,7 +1834,11 @@ elsewhere: Array<string>,
 /**
  * What adding it would put it beside.
  */
-clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
+clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, standing: RowStanding, };
+
+export type RowStanding = "open" | "clash" | "placed" | "passed" | "ineligible";
+
+export type StandingCount = { standing: RowStanding, count: number, };
 
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
 /**
@@ -1849,7 +1866,11 @@ courseId: string | null, title: string,
 /**
  * The quarter it clashes in, when that is not the one on screen.
  */
-termId: string | null, };
+termId: string | null, 
+/**
+ * It is a candidate: the two overlap, but it is not chosen yet.
+ */
+candidate: boolean, };
 
 export type Condition = { type: string, key: string, label: string, values: (string | number | TimeValue | { id: string; value: string })[], prefix?: boolean, exclude?: boolean, };
 
@@ -1877,7 +1898,12 @@ export type FinderPage = { context: FinderContext, factors: Array<Factor>, dupli
 /**
  * Matching rows in all.
  */
-total: number, offset: number, rows: Array<FinderRowView>, 
+total: number, 
+/**
+ * How they stand, in the order they are listed; standings with none
+ * left out.
+ */
+standings: Array<StandingCount>, offset: number, rows: Array<FinderRowView>, 
 /**
  * The academic year whose syllabus each quarter's rows come from, 1Q
  * first (`catalog_years`).
@@ -1947,18 +1973,37 @@ suggested: boolean, };
 
 export type RequiredStatus = "open" | "passed" | "planned" | "ineligible" | "notOffered";
 
-export type ClashGroupsRequest = { 
+export type YearPlanRequest = { 
 /**
  * The quarter on screen; every quarter of its year is read, this one
  * first.
  */
 term: string, };
 
-export type ClashGroups = { groups: Array<ClashGroup>, 
+export type YearPlan = { 
+/**
+ * 1Q to 4Q.
+ */
+quarters: Array<QuarterPlan>, 
+/**
+ * The years of study a course can be planned into, this one among them,
+ * none already over.
+ */
+years: Array<number>, groups: Array<ClashGroup>, 
 /**
  * Every draft of the year by course id, and where Move puts it.
  */
 moves: { [key in string]: PlanMove }, reads: Array<WorkspaceChange>, seq: number, };
+
+export type QuarterPlan = { termId: string, 
+/**
+ * Of the courses chosen: registered, or drafts that are not candidates.
+ */
+credits: number, 
+/**
+ * What the candidates would add.
+ */
+candidateCredits: number, candidates: number, };
 
 export type ClashGroup = { slots: Array<ClashSlot>, members: Array<ClashMember>, 
 /**
@@ -1975,7 +2020,7 @@ export type ClashMember = {
 courseId: string | null, offeringId: string | null, title: string, code: string, recommended: Recommendation | null, 
 /**
  * The quarter its draft can be taken out of or changed in; None for a
- * course the school placed. Where it moves is `ClashGroups::moves`.
+ * course the school placed. Where it moves is `YearPlan::moves`.
  */
 draftTerm: string | null, 
 /**
@@ -1987,7 +2032,11 @@ export type PlanMove = { draftTerm: string, offeringId: string,
 /**
  * Earliest first.
  */
-targets: Array<MoveTarget>, };
+targets: Array<MoveTarget>, 
+/**
+ * Its other classes this year, and what each would still clash with.
+ */
+classes: Array<FinderRowView>, };
 
 export type MoveTarget = { termId: string, 
 /**

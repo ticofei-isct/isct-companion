@@ -6,8 +6,8 @@ pub use crate::widgets::WidgetRoute;
 pub use app_rules::{
     error::RuleError,
     finder::{
-        ClashGroups, ClashGroupsRequest, FinderPage, FinderRequest, RequiredCourses,
-        RequiredCoursesRequest,
+        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearPlan,
+        YearPlanRequest,
     },
     views::{
         lms_html::lms_blocks,

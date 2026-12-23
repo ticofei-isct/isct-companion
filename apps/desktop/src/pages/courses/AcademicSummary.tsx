@@ -11,7 +11,10 @@ import type { PageProgress } from "../../platform/sync";
 import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { GpaSummary } from "../../lib/model";
-import type { SchoolPageAvailability } from "../../generated/persistence";
+import type {
+  QuarterPlan,
+  SchoolPageAvailability,
+} from "../../generated/persistence";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
   { scope: "all", label: "courses.all" },
@@ -20,11 +23,18 @@ const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
 ];
 const fixed = (value: number | undefined, digits: number) =>
   value === undefined ? "—" : value.toFixed(digits);
+/** A course over several quarters counts in halves or thirds of each. */
+const credits = (value: number) =>
+  Number.isInteger(value) ? String(value) : value.toFixed(1);
+const sum = (quarters: QuarterPlan[], pick: (quarter: QuarterPlan) => number) =>
+  quarters.reduce((total, quarter) => total + pick(quarter), 0);
 
 /** Quarter credits stay visible; grades are rendered only after clicking Details. */
 export function AcademicSummary({
   summaries,
   termCredits,
+  term,
+  year = [],
   progress = null,
   availability,
   refresh,
@@ -32,6 +42,10 @@ export function AcademicSummary({
 }: {
   summaries: GpaSummary[];
   termCredits: number;
+  /** The quarter on screen. */
+  term: string;
+  /** Core's year plan, quarter by quarter; empty until read. */
+  year?: QuarterPlan[];
   progress?: PageProgress;
   availability?: SchoolPageAvailability;
   refresh?: () => void;
@@ -43,10 +57,19 @@ export function AcademicSummary({
     ? formatTimestamp(availability.checkedAt, intlLocale(i18n.language))
     : undefined;
   const [opened, setOpened] = useState(false);
+  const yearLabel = t("courses.planCredits.label", { year: term.slice(0, 4) });
+  const yearCredits = sum(year, (quarter) => quarter.credits);
+  const candidateCredits = sum(year, (quarter) => quarter.candidateCredits);
   return (
     <div className="academicSummaryTrigger">
       <span className="academicQuarterLabel">
         {t("courses.thisTerm")} <b>{termCredits}</b> {t("common.creditsUnit")}
+        {year.length > 0 && (
+          <>
+            {" · "}
+            {yearLabel} <b>{credits(yearCredits)}</b>
+          </>
+        )}
       </span>
       <Popover
         position="bottom-end"
@@ -87,6 +110,41 @@ export function AcademicSummary({
               <Text size="xs" c="dimmed">
                 {t("courses.creditsForMultiQuarterCourses")}
               </Text>
+              {year.length > 0 && (
+                <section className="planCredits" aria-label={yearLabel}>
+                  <b>{yearLabel}</b>
+                  <ol>
+                    {year.map((quarter) => (
+                      <li
+                        key={quarter.termId}
+                        aria-current={quarter.termId === term || undefined}
+                      >
+                        <span>{quarter.termId.slice(5)}</span>
+                        <b className="num">{credits(quarter.credits)}</b>
+                        {quarter.candidates > 0 && (
+                          <small>
+                            {t("courses.planCredits.candidates", {
+                              credits: credits(quarter.candidateCredits),
+                            })}
+                          </small>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <span>
+                    {t("courses.planCredits.total", {
+                      credits: credits(yearCredits),
+                    })}
+                    {candidateCredits > 0 &&
+                      ` · ${t("courses.planCredits.candidates", {
+                        credits: credits(candidateCredits),
+                      })}`}
+                  </span>
+                  <Text size="xs" c="dimmed">
+                    {t("courses.planCredits.hint")}
+                  </Text>
+                </section>
+              )}
               <div className="academicGradeDetails">
                 {unavailable && (
                   <div className="academicAvailability" role="status">

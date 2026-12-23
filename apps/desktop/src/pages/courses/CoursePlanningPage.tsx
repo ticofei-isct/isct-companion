@@ -12,26 +12,24 @@ import { t } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { ClashPanel, useYearClashes, type ClashChoice } from "./ClashPanel";
+import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
-import { editPlan, stepPlan } from "../../store/plan-edits";
-import { DAYS as FINDER_DAYS } from "../../lib/course-query";
+import { usePlanActions, useYearPlan } from "./usePlan";
+import { classLabel, DAYS as FINDER_DAYS } from "../../lib/course-query";
+import { CircleCheck, CircleDashed } from "lucide-react";
+import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
-import type {
-  PlanMove,
-  SyncSnapshot,
-  SyncView,
-} from "../../generated/persistence";
+import type { SyncSnapshot, SyncView } from "../../generated/persistence";
 
 const KYOMU_REGISTRATION =
   "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx";
@@ -98,7 +96,6 @@ export function CoursePlanningPage({
   // The year's clashes, over the syllabus panel and under a course opened
   // from them.
   const [clashesOpen, setClashesOpen] = useState(false);
-  const [resolving, setResolving] = useState(false);
   const [addingRequired, setAddingRequired] = useState(false);
   // A search result opened from the syllabus panel, shown over the timetable.
   const [offeringPanel, setOfferingPanel] = useState<FinderRowView | null>(
@@ -157,115 +154,42 @@ export function CoursePlanningPage({
   const panelPlacement = panelCourse
     ? workspaceView.placements[panelCourse.id]
     : undefined;
-  const termCredits = workspaceView.termCredits;
-  // Only a draft moves to another year, and only from the quarter on screen.
-  const canMove = Boolean(
-    panelCourse &&
+  const plan = usePlanActions(academicIntentOrThrow, courseTerm);
+  // Only a draft of the quarter on screen changes here; the school keeps its
+  // own courses.
+  const isDraft = (courseId: string) =>
     !readOnly &&
     workspaceView.term === courseTerm &&
-    panelPlacement?.canRemovePlan,
-  );
-  const panelMove = useYearClashes(courseTerm, canMove).value?.moves[
-    panelCourse?.id ?? ""
-  ];
+    Boolean(workspaceView.placements[courseId]?.canRemovePlan);
+  const year = useYearPlan(courseTerm, active).value;
   const addRequiredCourses = async (rows: FinderRowView[]) => {
-    await editPlan(
-      academicIntentOrThrow,
-      {
-        kind: "add",
-        termId: courseTerm,
-        offerings: rows.map((row) => row.course),
-      },
-      t("courses.required.added", { count: rows.length }),
-    );
+    await plan.addRequired(rows);
     // They land in every quarter; the clashes among them show in one list.
     setPanelCourseId(null);
     setClashesOpen(true);
   };
-  /** One undoable step: the draft leaves its year and comes back in the
-   * class `offeringId` of `toTermId`. */
-  const replaceDraft = (
-    { courseId, termId }: { courseId: string; termId: string },
-    { offeringId, toTermId }: { offeringId: string; toTermId: string },
-    message: string,
-  ) =>
-    editPlan(
-      academicIntentOrThrow,
-      { kind: "replace", courseId, termId, offeringId, toTermId },
-      message,
-    );
-  /** One undoable step: the course's drafts leave the year of `termId`. */
-  const removeDraft = (courseId: string, termId: string) =>
-    editPlan(
-      academicIntentOrThrow,
-      { kind: "remove", courseIds: [courseId], termId },
-      t("courses.coursePlanRemoved"),
-    );
-  const moveDraft = (
-    courseId: string,
-    title: string,
-    move: PlanMove,
-    to: string,
-  ) =>
-    replaceDraft(
-      { courseId, termId: move.draftTerm },
-      { offeringId: move.offeringId, toTermId: to },
-      t("courses.clashGroups.moved", { title, term: to.replace("-", " ") }),
-    );
-  const resolveClash = async (choice: ClashChoice) => {
-    const { courseId, draftTerm, title } = choice.member;
-    if (!courseId || !draftTerm) return;
-    setResolving(true);
-    try {
-      if (choice.kind === "remove") await removeDraft(courseId, draftTerm);
-      else if (choice.kind === "class")
-        await replaceDraft(
-          { courseId, termId: draftTerm },
-          { offeringId: choice.offeringId, toTermId: draftTerm },
-          t("courses.clashGroups.classChanged", { title, to: choice.to }),
-        );
-      else await moveDraft(courseId, title, choice.move, choice.to);
-    } catch (error) {
-      notify.error(error);
-    } finally {
-      setResolving(false);
-    }
-  };
-  // The finder's own Undo takes back its last add, and only that.
-  const finderStep = useRef<number | null>(null);
-  const addFinderCourses = async (rows: FinderRowView[]) => {
-    finderStep.current = await editPlan(academicIntentOrThrow, {
-      kind: "add",
-      termId: courseTerm,
-      offerings: rows.map((row) => row.course),
-    });
-    // These do not show on the timetable on screen.
-    const elsewhere = new Set(rows.flatMap((row) => row.elsewhere));
-    if (elsewhere.size)
-      notify.info(
-        t("courses.addedToTaughtQuarters", {
-          terms: [...elsewhere]
-            .sort()
-            .map((term) => term.replace("-", " "))
-            .join(" / "),
-        }),
-      );
-  };
-  const removePlan = async (courseId: string) => {
-    try {
-      await removeDraft(courseId, courseTerm);
-      setPanelCourseId((shown) => (shown === courseId ? null : shown));
-    } catch (error) {
-      notify.error(error);
-    }
-  };
-  /** Only a draft leaves the plan here; the school keeps its own courses. */
+  const closePanel = (courseId: string) => () =>
+    setPanelCourseId((shown) => (shown === courseId ? null : shown));
+  /** Only a draft leaves the plan here. */
   const planRemoval = (courseId: string) =>
-    !readOnly &&
-    workspaceView.term === courseTerm &&
-    workspaceView.placements[courseId]?.canRemovePlan
-      ? () => void removePlan(courseId)
+    isDraft(courseId)
+      ? () => plan.remove(courseId, courseTerm, closePanel(courseId))
       : undefined;
+  /** The right-click entry that keeps a draft as a candidate, or chooses it. */
+  const draftActions = (block: Block): BlockAction[] => {
+    const courseId = block.courseId ?? block.id;
+    if (block.kind !== "course" || !isDraft(courseId)) return [];
+    const candidate = Boolean(block.candidate);
+    return [
+      {
+        label: t(
+          candidate ? "timetable.markChosen" : "timetable.markCandidate",
+        ),
+        icon: candidate ? CircleCheck : CircleDashed,
+        run: () => plan.mark(courseId, block.title, !candidate),
+      },
+    ];
+  };
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
       !on &&
@@ -348,10 +272,9 @@ export function CoursePlanningPage({
             }}
             activeId={offeringPanel?.course.id}
             readOnly={readOnly}
-            add={addFinderCourses}
-            undo={() =>
-              stepPlan(academicIntentOrThrow, true, finderStep.current)
-            }
+            years={year?.years}
+            add={plan.add}
+            undo={plan.undoAdd}
             manual={
               readOnly
                 ? undefined
@@ -369,7 +292,7 @@ export function CoursePlanningPage({
               readOnly={readOnly}
               close={() => setOfferingPanel(null)}
               add={() => {
-                void addFinderCourses([shownOffering]).catch(notify.error);
+                void plan.add([shownOffering]).catch(notify.error);
               }}
             />
           )
@@ -386,7 +309,45 @@ export function CoursePlanningPage({
               borrowedYear={
                 workspaceView.placements[panelCourse.id]?.borrowedYear
               }
-              removePlan={planRemoval(panelCourse.id)}
+              draft={
+                isDraft(panelCourse.id)
+                  ? {
+                      move: year?.moves[panelCourse.id],
+                      candidate: Boolean(panelPlacement?.candidate),
+                      busy: plan.busy,
+                      changeClass: (course) => {
+                        const move = year?.moves[panelCourse.id];
+                        if (move)
+                          plan.changeClass(
+                            panelCourse.id,
+                            panelCourse.title,
+                            move.draftTerm,
+                            course.id,
+                            classLabel(course),
+                          );
+                      },
+                      moveTo: (to) => {
+                        const move = year?.moves[panelCourse.id];
+                        if (move)
+                          plan.moveTo(
+                            panelCourse.id,
+                            panelCourse.title,
+                            move,
+                            to,
+                            closePanel(panelCourse.id),
+                          );
+                      },
+                      mark: (candidate) =>
+                        plan.mark(panelCourse.id, panelCourse.title, candidate),
+                      remove: () =>
+                        plan.remove(
+                          panelCourse.id,
+                          courseTerm,
+                          closePanel(panelCourse.id),
+                        ),
+                    }
+                  : undefined
+              }
               showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
               edit={() =>
                 courseEditors.editCourse({
@@ -406,25 +367,6 @@ export function CoursePlanningPage({
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
               conflictRemoval={planRemoval}
-              moveDraft={
-                canMove && panelMove
-                  ? {
-                      move: panelMove,
-                      busy: resolving,
-                      run: (to) => {
-                        setResolving(true);
-                        void moveDraft(
-                          panelCourse.id,
-                          panelCourse.title,
-                          panelMove,
-                          to,
-                        )
-                          .then(() => setPanelCourseId(null), notify.error)
-                          .finally(() => setResolving(false));
-                      },
-                    }
-                  : undefined
-              }
               openCourse={(courseId) => setPanelCourseId(courseId)}
               findOtherTimes={() => {
                 // Class groups share the code without the "-NN" class suffix.
@@ -441,10 +383,10 @@ export function CoursePlanningPage({
               <ClashPanel
                 term={courseTerm}
                 readOnly={readOnly}
-                busy={resolving}
+                busy={plan.busy}
                 close={() => setClashesOpen(false)}
                 openCourse={(courseId) => setPanelCourseId(courseId)}
-                choose={(choice) => void resolveClash(choice)}
+                choose={plan.resolve}
               />
             )
           )
@@ -491,6 +433,7 @@ export function CoursePlanningPage({
         intensiveActive={finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
         addRequired={() => setAddingRequired(true)}
+        draftActions={draftActions}
         history={
           readOnly ? undefined : (
             <PlanHistoryButtons
@@ -515,7 +458,9 @@ export function CoursePlanningPage({
         academic={
           <AcademicSummary
             summaries={data.gpaSummary}
-            termCredits={termCredits}
+            termCredits={workspaceView.termCredits}
+            term={courseTerm}
+            year={year?.quarters}
             availability={pageAvailability?.["kyomu:gpa"]}
             progress={kyomuProgress}
             refresh={canSync ? refreshKyomu : undefined}

@@ -73,6 +73,8 @@ export type Block = {
   usualRoom?: string | null;
   /** A course only planned for the block's quarter: drawn as an outline. */
   planned?: boolean | null;
+  /** A planned course kept as a candidate: a dashed, fainter outline. */
+  candidate?: boolean | null;
   /** Core's place for the block on the period grid (`GridSlot`). */
   grid?: GridSlot | null;
   /** Core's current mark for the session menu; absent when it takes none. */
@@ -327,6 +329,7 @@ export function WeekTimetable({
               const times = `${block.startTime}–${block.endTime}`;
               const summary = [
                 block.title,
+                block.candidate && t("timetable.candidate"),
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
@@ -350,6 +353,7 @@ export function WeekTimetable({
                     block.kind,
                     block.dim ? "dim" : "",
                     block.planned ? "planned" : "",
+                    block.candidate ? "candidate" : "",
                     cancelled ? "cancelled" : "",
                     block.quiz ? "quiz" : "",
                     block.sourceChanged ? "sourceChanged" : "",

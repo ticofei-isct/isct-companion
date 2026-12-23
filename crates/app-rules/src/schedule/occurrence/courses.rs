@@ -139,6 +139,7 @@ pub(super) fn course_occurrence(
         overridden: None,
         alternation: None,
         planned: None,
+        candidate: None,
         quiz: None,
         source_changed: None,
         usual_room: None,

@@ -515,6 +515,14 @@ summary,
   box-shadow: inset 0 0 0 1.5px
     color-mix(in srgb, var(--course) 45%, var(--surface));
 }
+/* A candidate is still being weighed: the outline dashed and the block
+   fainter, so the chosen plan reads first. */
+.ttBlock.planned.candidate {
+  box-shadow: none;
+  outline: 1.5px dashed color-mix(in srgb, var(--course) 45%, var(--surface));
+  outline-offset: -1.5px;
+  opacity: var(--course-candidate);
+}
 /* An exam is the one deeper fill, a quiz a class's fill; neither is ringed
    (a ring means the class in progress) nor striped (stripes mean the class
    is not held). Each says what it is with a tag before its title. */
@@ -2203,8 +2211,25 @@ fieldset.sheetCol {
 .finderRow.active {
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.finderRow.placed .finderMain {
+.finderRow.placed .finderMain,
+.finderRow.passed .finderMain {
   opacity: 0.6;
+}
+/* Each group of results by how it stands opens with its name and count. */
+.finderGroup {
+  position: sticky;
+  top: 0;
+  padding: var(--space-3) var(--space-row-x) var(--space-1);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.finderGroup small {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .finderMain {
   display: grid;
@@ -2401,10 +2426,18 @@ fieldset.sheetCol {
 }
 .coursePanelFoot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-4);
   padding: var(--space-5) var(--space-7);
   border-top: 1px solid var(--line);
+}
+/* A draft's own actions lead the foot; editing the course follows. */
+.coursePanelDraft {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-right: auto;
 }
 /* The year's clashes, one block each with the ways out of it. */
 .clashGroup {
@@ -2747,6 +2780,37 @@ fieldset.sheetCol {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
   font-weight: 400;
+}
+/* The year's credits by quarter; the quarter on screen in ink. */
+.planCredits {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-6);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.planCredits ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.planCredits li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.planCredits li[aria-current] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.planCredits li b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 .academicGradeDetails {
   margin-top: var(--space-7);

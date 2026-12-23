@@ -1,5 +1,6 @@
-//! A year's clashes as choices: the courses that share a slot, and for each
-//! draft the ways out of it.
+//! A year's plan as the planner weighs it: what each quarter adds up to,
+//! the clashes as choices (the courses that share a slot, and for each draft
+//! the ways out of it), and where each draft can move.
 use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
@@ -9,8 +10,8 @@ use crate::finder::required::meet_together;
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
-use crate::schedule::course_scope::planned_courses;
-use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
+use crate::schedule::course_scope::{candidate_courses, planned_courses};
+use crate::schedule::occurrence::{overlap, planning_week, scheduled_courses, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
@@ -25,7 +26,7 @@ use ts_rs::TS;
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct ClashGroupsRequest {
+pub struct YearPlanRequest {
     /// The quarter on screen; every quarter of its year is read, this one
     /// first.
     pub term: String,
@@ -34,13 +35,32 @@ pub struct ClashGroupsRequest {
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub struct ClashGroups {
+pub struct YearPlan {
+    /// 1Q to 4Q.
+    pub quarters: Vec<QuarterPlan>,
+    /// The years of study a course can be planned into, this one among them,
+    /// none already over.
+    pub years: Vec<i32>,
     pub groups: Vec<ClashGroup>,
     /// Every draft of the year by course id, and where Move puts it.
     pub moves: BTreeMap<String, PlanMove>,
     pub reads: Vec<WorkspaceChange>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
+}
+
+/// What a quarter's plan adds up to. A course taught in several quarters of
+/// the year counts its credits in equal parts in each.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuarterPlan {
+    pub term_id: String,
+    /// Of the courses chosen: registered, or drafts that are not candidates.
+    pub credits: f64,
+    /// What the candidates would add.
+    pub candidate_credits: f64,
+    pub candidates: u32,
 }
 
 /// The courses and events that meet at once, with every slot they do so in.
@@ -64,6 +84,8 @@ pub struct PlanMove {
     pub offering_id: String,
     /// Earliest first.
     pub targets: Vec<MoveTarget>,
+    /// Its other classes this year, and what each would still clash with.
+    pub classes: Vec<FinderRowView>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -97,18 +119,18 @@ pub struct ClashMember {
     pub code: String,
     pub recommended: Option<Recommendation>,
     /// The quarter its draft can be taken out of or changed in; None for a
-    /// course the school placed. Where it moves is `ClashGroups::moves`.
+    /// course the school placed. Where it moves is `YearPlan::moves`.
     pub draft_term: Option<String>,
     /// Its other classes, and what each would still clash with.
     pub classes: Vec<FinderRowView>,
 }
 
-pub fn clash_groups(
+pub fn year_plan(
     workspace: &Value,
     catalog: &FinderCatalog,
     personal: &FinderPersonal,
-    request: &ClashGroupsRequest,
-) -> Result<ClashGroups, RuleError> {
+    request: &YearPlanRequest,
+) -> Result<YearPlan, RuleError> {
     let year = Term::parse(&request.term)?.year;
     let mut terms: Vec<_> = (1..=4)
         .map(|quarter| format!("{year}-{quarter}Q"))
@@ -119,7 +141,8 @@ pub fn clash_groups(
     let mut found: Vec<(BTreeMap<String, Occurrence>, Vec<ClashSlot>)> = Vec::new();
     for term in &terms {
         for day in planning_week(workspace, &Rooms::default(), term)?.days {
-            for blocks in overlapping(day.blocks)? {
+            let chosen = day.blocks.into_iter().filter(|b| b.candidate != Some(true));
+            for blocks in overlapping(chosen.collect())? {
                 let slot = ClashSlot {
                     term_id: term.clone(),
                     day: day.day,
@@ -196,12 +219,56 @@ pub fn clash_groups(
             }
         })
         .collect();
-    Ok(ClashGroups {
+    let now = Term::parse(text(workspace, "currentTerm")).map_or(year, |term| term.year);
+    Ok(YearPlan {
+        quarters: quarters(workspace, year),
+        years: study_years(workspace, year)
+            .filter(|planned| *planned >= now.min(year))
+            .collect(),
         groups,
-        moves: moves(workspace, catalog, &request.term)?,
+        moves: moves(workspace, catalog, personal, &request.term)?,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
+}
+
+fn quarters(workspace: &Value, year: i32) -> Vec<QuarterPlan> {
+    let terms: Vec<String> = (1..=4)
+        .map(|quarter| format!("{year}-{quarter}Q"))
+        .collect();
+    let courses: Vec<Vec<Value>> = terms
+        .iter()
+        .map(|term| scheduled_courses(workspace, term))
+        .collect();
+    let mut taught = BTreeMap::<&str, f64>::new();
+    for course in courses.iter().flatten() {
+        *taught.entry(text(course, "id")).or_default() += 1.0;
+    }
+    terms
+        .iter()
+        .zip(&courses)
+        .map(|(term, courses)| {
+            let candidates = candidate_courses(workspace, term);
+            let mut plan = QuarterPlan {
+                term_id: term.clone(),
+                credits: 0.0,
+                candidate_credits: 0.0,
+                candidates: 0,
+            };
+            for course in courses {
+                let id = text(course, "id");
+                let quarters = taught.get(id).copied().unwrap_or(1.0);
+                let share = course["credits"].as_f64().unwrap_or(0.0) / quarters;
+                if candidates.contains(id) {
+                    plan.candidate_credits += share;
+                    plan.candidates += 1;
+                } else {
+                    plan.credits += share;
+                }
+            }
+            plan
+        })
+        .collect()
 }
 
 /// The years a draft can move to: from the current one to the last year of
@@ -221,12 +288,15 @@ fn study_years(workspace: &Value, draft_year: i32) -> std::ops::RangeInclusive<i
 fn moves(
     workspace: &Value,
     catalog: &FinderCatalog,
+    personal: &FinderPersonal,
     term: &str,
 ) -> Result<BTreeMap<String, PlanMove>, RuleError> {
     let year = Term::parse(term)?.year;
     let prefix = format!("{year}-");
     let today = text(workspace, "currentTerm");
-    let years: Vec<i32> = study_years(workspace, year).filter(|y| *y != year).collect();
+    let years: Vec<i32> = study_years(workspace, year)
+        .filter(|y| *y != year)
+        .collect();
     // One timetable per year, read from its first quarter: it answers for
     // every quarter of that year.
     let first_quarters: Vec<String> = years.iter().map(|y| format!("{y}-1Q")).collect();
@@ -276,12 +346,14 @@ fn moves(
                 MoveTarget { term_id, clashes }
             })
             .collect();
+        let code = offering.map_or("", |offering| text(offering, "code"));
         moves.insert(
             course_id.to_owned(),
             PlanMove {
                 draft_term: draft_term.to_owned(),
                 offering_id: offering_id.to_owned(),
                 targets,
+                classes: other_classes(catalog, personal, course_id, code, offering_id),
             },
         );
     }
@@ -331,22 +403,12 @@ fn member(
     let code = course.map_or("", |course| text(course, "code"));
     let offering = course.and_then(|course| course["offeringId"].as_str());
     let draft = block.course_id.as_deref().filter(|id| planned.contains(id));
-    let mut classes = Vec::new();
-    if draft.is_some() && !code.is_empty() {
-        let mut seen = BTreeSet::from([offering.unwrap_or_default()]);
-        for class in catalog.classes(code) {
-            let id = text(&class.course, "id");
-            if personal.ineligible(id) || !seen.insert(id) {
-                continue;
-            }
-            let mut row = personal.row(class, Vec::new());
-            // The class it would replace leaves the timetable.
-            row.clashes
-                .retain(|clash| clash.course_id != block.course_id);
-            classes.push(row);
+    let classes = match (draft, &block.course_id) {
+        (Some(_), Some(id)) => {
+            other_classes(catalog, personal, id, code, offering.unwrap_or_default())
         }
-        classes.sort_by_key(|row| row.clashes.len());
-    }
+        _ => Vec::new(),
+    };
     ClashMember {
         draft_term: draft.map(|_| term.to_owned()),
         offering_id: offering.map(str::to_owned),
@@ -356,4 +418,35 @@ fn member(
         course_id: block.course_id,
         classes,
     }
+}
+
+/// The other classes of a draft's course a person may take, fewest clashes
+/// first. The class it would replace leaves the timetable, so it is no clash.
+fn other_classes(
+    catalog: &FinderCatalog,
+    personal: &FinderPersonal,
+    course_id: &str,
+    code: &str,
+    offering: &str,
+) -> Vec<FinderRowView> {
+    if code.is_empty() {
+        return Vec::new();
+    }
+    let mut seen = BTreeSet::from([offering]);
+    let mut classes: Vec<_> = catalog
+        .classes(code)
+        .into_iter()
+        .filter(|class| {
+            let id = text(&class.course, "id");
+            !personal.ineligible(id) && seen.insert(id)
+        })
+        .map(|class| {
+            let mut row = personal.row(class, Vec::new());
+            row.clashes
+                .retain(|clash| clash.course_id.as_deref() != Some(course_id));
+            row
+        })
+        .collect();
+    classes.sort_by_key(|row| row.clashes.len());
+    classes
 }

@@ -11,7 +11,7 @@ use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
-use crate::schedule::course_scope::placement_terms;
+use crate::schedule::course_scope::{candidate_courses, placement_terms};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text, text_or_empty, visible};
@@ -31,6 +31,8 @@ pub(crate) struct CourseSessions<'a> {
     /// The changes that put a session on another day, by that day.
     moved: HashMap<&'a str, Vec<(&'a str, &'a Value)>>,
     pub(super) enrolled: HashSet<&'a str>,
+    /// The planned courses kept as candidates (`candidate_courses`).
+    pub(super) candidates: HashSet<&'a str>,
 }
 
 /// What the calendar makes of a date in the quarter, for every course alike.
@@ -75,6 +77,7 @@ impl<'a> CourseSessions<'a> {
                 .filter(|row| visible(row) && text(row, "termId") == Some(term))
                 .filter_map(|row| text(row, "courseId"))
                 .collect(),
+            candidates: candidate_courses(workspace, term),
         })
     }
 

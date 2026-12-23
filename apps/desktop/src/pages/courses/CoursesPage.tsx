@@ -14,6 +14,7 @@ import {
 import {
   WeekTimetable,
   type Block,
+  type BlockAction,
 } from "../../components/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
@@ -55,6 +56,7 @@ function CoursesBody({
   openEvent,
   addTerm,
   addRequired,
+  draftActions,
   history,
   openClashes,
   side,
@@ -92,6 +94,8 @@ function CoursesBody({
   addRequired: () => void;
   /** Undo and Redo over the plan's edits. */
   history?: ReactNode;
+  /** A draft's own right-click entries, after its note's. */
+  draftActions?: (block: Block) => BlockAction[];
   /** Shows the year's clashes over the search panel. */
   openClashes: () => void;
   /** The syllabus search panel. */
@@ -373,7 +377,14 @@ function CoursesBody({
                     : undefined
                 }
                 activeSlots={activeSlots}
-                actionsFor={canEdit ? noteActions : undefined}
+                actionsFor={
+                  canEdit
+                    ? (block) => [
+                        ...noteActions(block),
+                        ...(draftActions?.(block) ?? []),
+                      ]
+                    : undefined
+                }
               />
             </Paper>
             {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}

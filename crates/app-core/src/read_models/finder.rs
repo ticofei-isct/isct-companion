@@ -7,9 +7,9 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        clash_groups, page, required_courses, serves, validate, CatalogYears, ClashGroups,
-        ClashGroupsRequest, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
-        RequiredCourses, RequiredCoursesRequest, FINDER_READS,
+        page, required_courses, serves, validate, year_plan, CatalogYears, FinderCatalog,
+        FinderPage, FinderPersonal, FinderRequest, RequiredCourses, RequiredCoursesRequest,
+        YearPlan, YearPlanRequest, FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -96,13 +96,13 @@ impl FinderCache {
     }
 
     /// The clashes of the year on screen, with the ways out of each.
-    pub(crate) fn clash_groups(
+    pub(crate) fn year_plan(
         &self,
         store: &DataStore,
-        request: ClashGroupsRequest,
-    ) -> Result<ClashGroups, ReadModelError> {
+        request: YearPlanRequest,
+    ) -> Result<YearPlan, ReadModelError> {
         self.year(store, &request.term, |workspace, catalog, personal, seq| {
-            let mut found = clash_groups(workspace, catalog, personal, &request)?;
+            let mut found = year_plan(workspace, catalog, personal, &request)?;
             found.seq = seq;
             Ok(found)
         })

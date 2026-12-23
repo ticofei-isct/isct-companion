@@ -5,13 +5,12 @@ use crate::schedule::alternation;
 use crate::workspace::dates::add_days;
 
 /// Marks every two blocks which overlap as a conflict, and names the other
-/// one on each. A cancelled block clashes with nothing.
+/// one on each. A cancelled block or a candidate clashes with nothing.
 pub(crate) fn mark_conflicts(blocks: &mut [Occurrence]) -> Result<(), RuleError> {
+    let out = |block: &Occurrence| block.cancelled == Some(true) || block.candidate == Some(true);
     for i in 0..blocks.len() {
         for j in i + 1..blocks.len() {
-            if blocks[i].cancelled == Some(true)
-                || blocks[j].cancelled == Some(true)
-                || alternation::alternate(&blocks[i], &blocks[j])
+            if out(&blocks[i]) || out(&blocks[j]) || alternation::alternate(&blocks[i], &blocks[j])
             {
                 continue;
             }

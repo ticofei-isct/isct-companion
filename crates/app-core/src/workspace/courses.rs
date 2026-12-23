@@ -175,6 +175,43 @@ pub(super) fn remove_course_plans_from_term(
     )
 }
 
+/// Keeps a course's drafts in the year of `term_id` as candidates, or makes
+/// them chosen again, from a quarter that has one.
+pub(super) fn mark_course_plans(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    term_id: &str,
+    candidate: bool,
+) -> Result<(), DataError> {
+    validate_term(term_id)?;
+    let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
+    if !planned.contains(course_id) {
+        return Err(DataError::conflict(
+            "This course has no draft in the displayed quarter.",
+        ));
+    }
+    let year = &term_id[..5];
+    let state = if candidate { "candidate" } else { "planned" };
+    for plan in rows(current, "planItems")?.filter(|row| {
+        is_live(row)
+            && row["courseId"] == course_id
+            && row["termId"]
+                .as_str()
+                .is_some_and(|term| term.starts_with(year))
+    }) {
+        let Some(mut stored) = write.row("plan_items", string(plan, "id")?)? else {
+            continue;
+        };
+        if stored["state"] != state {
+            let expected = revision(&stored);
+            stored["state"] = json!(state);
+            write.put("plan_items", stored, expected)?;
+        }
+    }
+    Ok(())
+}
+
 /// A course taken out of the plan forgets its note once nothing places it any
 /// more, so planning it again starts without the old note. A plan in another
 /// year, or a registration, keeps it. Answers each note it cleared, as it was.
@@ -184,7 +221,10 @@ pub(super) fn forget_unplaced_notes(
     course_ids: &[String],
     removed: &[Value],
 ) -> Result<Vec<(String, Value)>, DataError> {
-    let removed: HashSet<_> = removed.iter().filter_map(|row| row["id"].as_str()).collect();
+    let removed: HashSet<_> = removed
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .collect();
     let mut cleared = Vec::new();
     for course_id in course_ids {
         let placed = rows(current, "planItems")?

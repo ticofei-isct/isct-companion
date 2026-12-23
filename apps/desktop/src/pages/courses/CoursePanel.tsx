@@ -8,11 +8,17 @@ import { t } from "../../i18n";
 import type { ClassGroupChoice, Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
-import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
+import {
+  classLabel,
+  clashText,
+  DAYS,
+  type FinderCourse,
+} from "../../lib/course-query";
 import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
+  FinderRowView,
   PlanMove,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
@@ -145,6 +151,53 @@ export function MoveDraft({
   );
 }
 
+/** Swaps a draft for another class of its course, chosen from a menu that
+ * says beside each what it would still clash with. The course panel and the
+ * year's clashes share it. */
+export function ClassMenu({
+  classes,
+  busy = false,
+  run,
+}: {
+  classes: FinderRowView[];
+  busy?: boolean;
+  run: (course: FinderCourse) => void;
+}) {
+  if (!classes.length) return null;
+  return (
+    <Menu position="top-start">
+      <Menu.Target>
+        <Button size="xs" variant="light" disabled={busy}>
+          {t("courses.clashGroups.changeClass")}
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {classes.map(({ course, clashes }) => (
+          <Menu.Item key={course.id} onClick={() => run(course)}>
+            {[
+              classLabel(course),
+              clashText(clashes) || t("courses.clashGroups.noClash"),
+            ].join(" · ")}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+/** What can be done with a draft of the quarter on screen: one row at the
+ * panel's foot. */
+export type DraftActions = {
+  /** Its other classes and the years it can move to; none until read. */
+  move?: PlanMove;
+  candidate: boolean;
+  busy: boolean;
+  changeClass: (course: FinderCourse) => void;
+  moveTo: (termId: string) => void;
+  mark: (candidate: boolean) => void;
+  remove: () => void;
+};
+
 /**
  * A timetable course. Removing lives only here, at the bottom, so it always
  * takes two clicks.
@@ -156,7 +209,7 @@ export function CoursePanel({
   term,
   borrowedYear,
   timetable,
-  removePlan,
+  draft,
   showOnTimetable,
   edit,
   editIntensive,
@@ -167,7 +220,6 @@ export function CoursePanel({
   conflictRemoval,
   openCourse,
   findOtherTimes,
-  moveDraft,
 }: {
   course: Course;
   readOnly: boolean;
@@ -177,7 +229,8 @@ export function CoursePanel({
   /** The earlier year this draft's times and rooms come from. */
   borrowedYear?: number | null;
   timetable?: CourseTimetableControl | null;
-  removePlan?: () => void;
+  /** A draft of the quarter on screen; none for a course the school placed. */
+  draft?: DraftActions;
   showOnTimetable: (on: boolean) => void;
   edit: () => void;
   editIntensive: () => void;
@@ -195,12 +248,6 @@ export function CoursePanel({
   openCourse?: (courseId: string) => void;
   /** Searches the syllabus for this course's other class times. */
   findOtherTimes?: () => void;
-  /** Where a draft can move; none for a course the school placed. */
-  moveDraft?: {
-    move: PlanMove;
-    busy: boolean;
-    run: (termId: string) => void;
-  };
 }) {
   const now = useClock();
   const detail = useScheduleQuery<CourseDetail>({
@@ -268,7 +315,48 @@ export function CoursePanel({
       foot={
         !readOnly && (
           <>
-            {moveDraft && <MoveDraft {...moveDraft} />}
+            {draft && (
+              <div className="coursePanelDraft">
+                {draft.move && (
+                  <>
+                    <ClassMenu
+                      classes={draft.move.classes}
+                      busy={draft.busy}
+                      run={draft.changeClass}
+                    />
+                    <MoveDraft
+                      move={draft.move}
+                      busy={draft.busy}
+                      run={draft.moveTo}
+                    />
+                  </>
+                )}
+                <Tooltip label={t("courses.candidateHint")}>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    disabled={draft.busy}
+                    aria-pressed={draft.candidate}
+                    onClick={() => draft.mark(!draft.candidate)}
+                  >
+                    {t(
+                      draft.candidate
+                        ? "timetable.markChosen"
+                        : "timetable.markCandidate",
+                    )}
+                  </Button>
+                </Tooltip>
+                <Button
+                  size="xs"
+                  color="red"
+                  variant="light"
+                  disabled={draft.busy}
+                  onClick={draft.remove}
+                >
+                  {t("courses.removeCoursePlan")}
+                </Button>
+              </div>
+            )}
             {!course.meetings.length && (
               <Button variant="default" onClick={editIntensive}>
                 {t("courses.intensiveDates")}
@@ -277,11 +365,6 @@ export function CoursePanel({
             <Button variant="default" onClick={edit}>
               {t("common.edit")}
             </Button>
-            {removePlan && (
-              <Button color="red" variant="light" onClick={removePlan}>
-                {t("courses.removeCoursePlan")}
-              </Button>
-            )}
             {timetable?.kind === "manual" && timetable.visible && (
               <Button
                 color="red"

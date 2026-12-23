@@ -1,35 +1,14 @@
-import { Button, ErrorBanner, Menu, Tag, UiButton } from "../../components/ui";
+import { Button, ErrorBanner, Tag, UiButton } from "../../components/ui";
 import { t } from "../../i18n";
 import type {
   ClashGroup,
-  ClashGroups,
   ClashMember,
   PlanMove,
 } from "../../generated/persistence";
-import { classLabel, clashText, DAYS } from "../../lib/course-query";
+import { classLabel, DAYS } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import { clashGroups } from "../../platform/finder-query";
-import { useViewQuery } from "../../platform/view-query";
-import { MoveDraft, PlanningPanel } from "./CoursePanel";
-
-/** What the panel asks for: another class or another year, or no plan. */
-export type ClashChoice =
-  | { kind: "class"; member: ClashMember; offeringId: string; to: string }
-  | { kind: "move"; member: ClashMember; move: PlanMove; to: string }
-  | { kind: "remove"; member: ClashMember };
-
-/** The year's clashes and where each draft of it moves, one read for the
- * clash list and the course panel. */
-export function useYearClashes(term: TermId, enabled = true) {
-  return useViewQuery<ClashGroups>(
-    ["clashGroups", term],
-    async () => {
-      const value = await clashGroups({ term });
-      return { value, reads: value.reads, seq: value.seq };
-    },
-    enabled,
-  );
-}
+import { ClassMenu, MoveDraft, PlanningPanel } from "./CoursePanel";
+import { useYearPlan, type ClashChoice } from "./usePlan";
 
 function Member({
   member,
@@ -46,6 +25,8 @@ function Member({
   open?: () => void;
   choose: (choice: ClashChoice) => void;
 }) {
+  const { courseId, draftTerm, title } = member;
+  const draft = courseId && draftTerm ? { courseId, draftTerm, title } : null;
   return (
     <li>
       <div className="clashMember">
@@ -64,42 +45,25 @@ function Member({
       {member.courseId && !member.draftTerm && (
         <small>{t("courses.clashGroups.fixed")}</small>
       )}
-      {!readOnly && member.draftTerm && (
+      {!readOnly && draft && (
         <div className="clashActions">
-          {member.classes.length > 0 && (
-            <Menu position="bottom-start">
-              <Menu.Target>
-                <Button size="xs" variant="light" disabled={busy}>
-                  {t("courses.clashGroups.changeClass")}
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {member.classes.map(({ course, clashes }) => (
-                  <Menu.Item
-                    key={course.id}
-                    onClick={() =>
-                      choose({
-                        kind: "class",
-                        member,
-                        offeringId: course.id,
-                        to: classLabel(course),
-                      })
-                    }
-                  >
-                    {[
-                      classLabel(course),
-                      clashText(clashes) || t("courses.clashGroups.noClash"),
-                    ].join(" · ")}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-          )}
+          <ClassMenu
+            classes={member.classes}
+            busy={busy}
+            run={(course) =>
+              choose({
+                kind: "class",
+                ...draft,
+                offeringId: course.id,
+                to: classLabel(course),
+              })
+            }
+          />
           {move && (
             <MoveDraft
               move={move}
               busy={busy}
-              run={(to) => choose({ kind: "move", member, move, to })}
+              run={(to) => choose({ kind: "move", ...draft, move, to })}
             />
           )}
           <Button
@@ -107,7 +71,7 @@ function Member({
             variant="light"
             color="red"
             disabled={busy}
-            onClick={() => choose({ kind: "remove", member })}
+            onClick={() => choose({ kind: "remove", ...draft })}
           >
             {t("common.remove")}
           </Button>
@@ -137,7 +101,7 @@ export function ClashPanel({
   openCourse: (courseId: string) => void;
   choose: (choice: ClashChoice) => void;
 }) {
-  const query = useYearClashes(term);
+  const query = useYearPlan(term);
   const groups = query.value?.groups;
   const moves = query.value?.moves;
   return (

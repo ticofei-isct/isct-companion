@@ -9,6 +9,7 @@ use crate::rooms::Rooms;
 use crate::schedule::agenda_layout::place_on_grid;
 use crate::schedule::alternation;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
+use crate::schedule::course_scope::candidate_courses;
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, text, text_or_empty, visible};
@@ -70,6 +71,8 @@ pub struct CourseConflict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub with_course_id: Option<String>,
     pub with_title: String,
+    /// One of the two is a candidate: they overlap, but it is no clash.
+    pub candidate: bool,
 }
 
 /// The days from Monday a week of `term` shows: Monday to Friday, on to
@@ -107,6 +110,7 @@ pub(crate) fn planning_week(
     Term::parse(term)?;
     let teaching_periods = teaching_periods(workspace)?;
     let courses = scheduled_courses(workspace, term);
+    let candidates = candidate_courses(workspace, term);
     let events: Vec<_> = array(workspace, "events")
         .iter()
         .filter(|row| visible(row) && text(row, "termId") == Some(term))
@@ -125,9 +129,11 @@ pub(crate) fn planning_week(
                 let key = format!("{}-{index}-{day}", text_or_empty(course, "id"));
                 let block =
                     meeting_occurrence(course, meeting, key, &date, rooms, &teaching_periods);
+                let candidate = candidates.contains(text_or_empty(course, "id"));
                 blocks.extend(block.map(|block| Occurrence {
                     alternation: alternation::template(workspace, course, term),
                     note: course_note(course),
+                    candidate: candidate.then_some(true),
                     ..block
                 }));
             }
@@ -161,8 +167,9 @@ pub(crate) fn planning_week(
     })
 }
 
-/// Adds every clash of the day to `conflicts`, once per course in it, and
-/// counts the pairs of blocks which overlap.
+/// Adds every overlap of the day to `conflicts`, once per course in it, and
+/// counts the pairs of blocks which clash. A candidate's overlaps are listed
+/// as such and clash with nothing.
 fn list_conflicts(
     blocks: &[Occurrence],
     day: u8,
@@ -174,7 +181,9 @@ fn list_conflicts(
             if !overlap(left, right)? {
                 continue;
             }
-            overlapping += 1;
+            if left.candidate != Some(true) && right.candidate != Some(true) {
+                overlapping += 1;
+            }
             conflicts.extend(course_conflict(left, right, day));
             conflicts.extend(course_conflict(right, left, day));
         }
@@ -195,6 +204,7 @@ fn course_conflict(own: &Occurrence, other: &Occurrence, day: u8) -> Option<Cour
         end_time: own.end_time.clone(),
         with_course_id: other.course_id.clone(),
         with_title: other.title.clone(),
+        candidate: own.candidate == Some(true) || other.candidate == Some(true),
     })
 }
 

@@ -1,7 +1,13 @@
 import { errorText } from "../../lib/error-text";
 import { SearchX, Check, ChevronRight, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Checkbox, Paper, EmptyState, Skeleton } from "../../components/ui";
+import {
+  Checkbox,
+  Menu,
+  Paper,
+  EmptyState,
+  Skeleton,
+} from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { UiButton } from "../../components/ui";
@@ -9,7 +15,6 @@ import {
   LOCAL_TYPES,
   clashText,
   scheduleText,
-  clashesWithCourse,
   type Condition,
   type FinderCourse,
   type Suggestion,
@@ -17,7 +22,10 @@ import {
 import type { TermId } from "../../lib/model";
 import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
-import type { CourseEligibility } from "../../generated/persistence";
+import type {
+  CourseEligibility,
+  RowStanding,
+} from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { heldText } from "../../lib/sync-text";
@@ -88,7 +96,17 @@ function eligibilityLabel(eligibility: CourseEligibility | undefined) {
   }
 }
 const unavailableLabel = (row: FinderRowView) =>
-  eligibilityLabel(row.eligibility) ?? t("courses.notAvailableForThisStudy");
+  row.standing === "passed"
+    ? t("courses.finder.passedHint")
+    : (eligibilityLabel(row.eligibility) ??
+      t("courses.notAvailableForThisStudy"));
+const STANDING: Record<RowStanding, MessageKey> = {
+  open: "courses.finder.standing.open",
+  clash: "courses.finder.standing.clash",
+  placed: "courses.finder.standing.placed",
+  passed: "courses.finder.standing.passed",
+  ineligible: "courses.finder.standing.ineligible",
+};
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -101,6 +119,7 @@ export function CourseFinder({
   enabled,
   activate,
   finder,
+  years = [],
   add,
   undo,
   manual,
@@ -114,7 +133,11 @@ export function CourseFinder({
   enabled: boolean;
   activate: () => void;
   finder: Finder;
-  add: (rows: FinderRowView[]) => Promise<unknown>;
+  /** The years of study an add can go to; the one on screen when empty. */
+  years?: number[];
+  /** Plans the rows in `termId`: the quarter on screen, or that quarter of
+   * another year. */
+  add: (rows: FinderRowView[], termId: TermId) => Promise<unknown>;
   undo: (courses: FinderCourse[]) => Promise<unknown>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
@@ -126,7 +149,12 @@ export function CourseFinder({
   summary?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // No suggestion is picked until the arrow keys pick one: Enter then
+  // searches what was typed, whatever the list shows.
+  const [active, setActive] = useState(-1);
+  // The year an add goes to; the clashes shown are still the year on screen's.
+  const [targetYear, setTargetYear] = useState(year);
+  const targetTerm = `${targetYear}${term.slice(4)}` as TermId;
   const {
     error,
     setError,
@@ -144,7 +172,7 @@ export function CourseFinder({
     addCourses,
     addSelected,
     undoLast,
-  } = useFinderSelection(finder, add, undo);
+  } = useFinderSelection(finder, (rows) => add(rows, targetTerm), undo);
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -185,6 +213,20 @@ export function CourseFinder({
       alts: f.alts.filter((c) => finder.keys.includes(c.key)),
     }))
     .filter((f) => f.alts.length);
+  // The department pills: "Other departments" turns them into exclusions,
+  // so the same slot shows what the rest of the school teaches then.
+  const departments = factors
+    .flatMap((f) => f.alts)
+    .filter((c) => c.type === "dept");
+  const otherDepartments = () => {
+    const flip = new Map(
+      departments.map((c) => [
+        c.key,
+        c.exclude ? c.key.replace(/^!/, "") : `!${c.key}`,
+      ]),
+    );
+    finder.replace((current) => current.map((key) => flip.get(key) ?? key));
+  };
   const pendingPills = finder.pending.filter(
     (key) => !factors.some((f) => f.alts.some((c) => c.key === key)),
   );
@@ -230,20 +272,24 @@ export function CourseFinder({
   const suggestions: Suggestion[] = open ? availableSuggestions : [];
   const commit = (key: string) => {
     finder.commit(key);
-    setActive(0);
+    setActive(-1);
     setOpen(false);
   };
   const apply = (s: Suggestion | undefined) => {
     if (!s) return;
     if (s.kind === "category") {
       finder.type(s.key);
-      setActive(0);
+      setActive(-1);
       setOpen(true);
       inputRef.current?.focus();
     } else if (s.kind === "course")
       toggle(s.row); // keep the text: several matches can be picked in a row
     else commit(s.key);
   };
+  // Tab completes the word to the condition it names, never to a course.
+  const completion = suggestions.find(
+    (s) => s.kind === "category" || s.kind === "condition",
+  );
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     // Enter or Tab that confirms a composition is the IME's, not a commit.
@@ -253,28 +299,34 @@ export function CourseFinder({
       addSelected();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!availableSuggestions.length) return;
+      const count = availableSuggestions.length;
+      if (!count) return;
       setOpen(true);
+      // From nothing picked, Down picks the first and Up the last.
       setActive((i) =>
-        !open
+        !open || i < 0
           ? event.key === "ArrowDown"
             ? 0
-            : availableSuggestions.length - 1
-          : (i +
-              (event.key === "ArrowDown" ? 1 : -1) +
-              availableSuggestions.length) %
-            availableSuggestions.length,
+            : count - 1
+          : (i + (event.key === "ArrowDown" ? 1 : -1) + count) % count,
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (!input.trim() && chosen.length) addSelected();
-      else if (suggestions[active]) apply(suggestions[active]);
+      if (suggestions[active]) apply(suggestions[active]);
       else if (input.trim()) commit(input.trim());
-    } else if (event.key === "Tab" && input.trim() && suggestions.length) {
+      else if (chosen.length) addSelected();
+    } else if (event.key === "Tab" && input.trim() && open) {
+      const pick = suggestions[active] ?? completion;
+      if (!pick || pick.kind === "course") return;
       event.preventDefault();
-      apply(suggestions[active] ?? suggestions[0]);
+      apply(pick);
     } else if (event.key === "Escape") {
-      setOpen(false);
+      // Closing the list first, then the typed word.
+      if (open && suggestions.length) setOpen(false);
+      else if (input) finder.type("");
+      else return;
+      event.preventDefault();
+      setActive(-1);
     } else if (event.key === "Backspace" && !input && finder.keys.length) {
       finder.replace((current) => current.slice(0, -1));
     }
@@ -285,7 +337,7 @@ export function CourseFinder({
   const onChange = (value: string, composingNow = false) => {
     activate();
     finder.type(value, !composing.current && !composingNow);
-    setActive(0);
+    setActive(-1);
     setOpen(true);
   };
   const onPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
@@ -364,6 +416,17 @@ export function CourseFinder({
                 : t("courses.showUnavailableCourses")}
             </UiButton>
           )}
+          {departments.length > 0 && (
+            <UiButton
+              type="button"
+              aria-pressed={departments[0]!.exclude}
+              onClick={otherDepartments}
+            >
+              {departments[0]!.exclude
+                ? t("courses.finder.ownDepartment")
+                : t("courses.finder.otherDepartments")}
+            </UiButton>
+          )}
           {manual && (
             <UiButton type="button" onClick={manual}>
               {t("courses.manual")}
@@ -418,7 +481,7 @@ export function CourseFinder({
             aria-expanded={open && suggestions.length > 0}
             aria-controls="course-finder-suggestions"
             aria-activedescendant={
-              open && suggestions.length
+              open && suggestions[active]
                 ? `course-finder-s${active}`
                 : undefined
             }
@@ -488,7 +551,8 @@ export function CourseFinder({
                         ? "finderSuggestion outside"
                         : "finderSuggestion"
                     }
-                    onMouseEnter={() => setActive(i)}
+                    // Pointing only highlights; Enter keeps to the keys'
+                    // pick, so a resting pointer never changes what it does.
                     onClick={() => apply(s)}
                   >
                     {s.kind === "category" && (
@@ -573,7 +637,7 @@ export function CourseFinder({
                 <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
               </span>
               <span>
-                <kbd>↵</kbd> {t("courses.finder.hintApply")}
+                <kbd>↵</kbd> {t("courses.finder.hintEnter")}
               </span>
               <span>
                 <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
@@ -650,6 +714,12 @@ export function CourseFinder({
               row.eligibility?.status === "unknown" && Boolean(eligibilityNote);
             const rec = row.recommended;
             const clashes = isPlaced ? [] : row.clashes;
+            // Core lists the rows by how they stand; each group opens with
+            // its name and count.
+            const group =
+              rows[virtualRow.index - 1]?.standing !== row.standing
+                ? view?.standings.find((item) => item.standing === row.standing)
+                : undefined;
             return (
               <div
                 key={course.id}
@@ -662,78 +732,87 @@ export function CourseFinder({
                   width: "100%",
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
-                className={`finderRow${isPlaced ? " placed" : ""}${activeId === course.id ? " active" : ""}`}
+                className={`finderRowSlot${group ? " grouped" : ""}`}
               >
-                <Checkbox
-                  id={`finder-${course.id}`}
-                  aria-label={t("courses.select")}
-                  checked={selected.has(course.id)}
-                  disabled={isPlaced || blocked || readOnly}
-                  title={blocked ? unavailableLabel(row) : undefined}
-                  onCheckedChange={() => toggle(row)}
-                />
-                <button
-                  type="button"
-                  className="finderMain"
-                  onClick={() => openCourse?.(row)}
-                >
-                  <b>
-                    <Highlight text={course.title} query={live} />
-                  </b>
-                  <small>
-                    <code>{course.code}</code> · {scheduleText(course)} ·{" "}
-                    {course.quarters.join(" ")}
-                    {course.year !== year &&
-                      ` · ${t("courses.syllabusOfYear", { year: course.year })}`}
-                    {` · ${creditText(course.credits, t)}`}
-                    {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
-                  </small>
-                  <span className="finderBadges">
-                    {rec && (
-                      <i className="rec">
-                        {rec.group}
-                        {rec.mark === "required"
-                          ? " ◎"
-                          : rec.mark
-                            ? " ○"
-                            : ` ${t("syncStatus.source.kyomu")}`}
-                      </i>
-                    )}
-                    {clashes.length > 0 && (
-                      <i
-                        className={
-                          clashesWithCourse(clashes) ? "clash" : "eventClash"
-                        }
-                      >
-                        {clashText(clashes)}
-                      </i>
-                    )}
-                    {blocked && (
-                      <i className="clash">{unavailableLabel(row)}</i>
-                    )}
-                    {eligibilityUnknown && (
-                      <i className="eligibilityUnknown">{eligibilityNote}</i>
-                    )}
-                  </span>
-                </button>
-                {isPlaced ? (
-                  <i
-                    className={`finderPlaced${isSaving ? " saving" : ""}`}
-                    aria-busy={isSaving}
-                  >
-                    {isSaving ? t("courses.addedSaving") : t("courses.added")}
-                  </i>
-                ) : (
-                  <UiButton
-                    type="button"
-                    className="finderAdd"
-                    disabled={readOnly || mutating || blocked}
-                    title={blocked ? unavailableLabel(row) : undefined}
-                    onClick={() => void addCourses([row])}
-                  >
-                    {t("common.add")}
-                  </UiButton>
+                {group && (
+                  <div className="finderGroup">
+                    {t(STANDING[group.standing])} <small>{group.count}</small>
+                  </div>
                 )}
+                <div
+                  className={`finderRow${isPlaced ? " placed" : ""}${row.standing === "passed" ? " passed" : ""}${activeId === course.id ? " active" : ""}`}
+                >
+                  <Checkbox
+                    id={`finder-${course.id}`}
+                    aria-label={t("courses.select")}
+                    checked={selected.has(course.id)}
+                    disabled={isPlaced || blocked || readOnly}
+                    title={blocked ? unavailableLabel(row) : undefined}
+                    onCheckedChange={() => toggle(row)}
+                  />
+                  <button
+                    type="button"
+                    className="finderMain"
+                    onClick={() => openCourse?.(row)}
+                  >
+                    <b>
+                      <Highlight text={course.title} query={live} />
+                    </b>
+                    <small>
+                      <code>{course.code}</code> · {scheduleText(course)} ·{" "}
+                      {course.quarters.join(" ")}
+                      {course.year !== year &&
+                        ` · ${t("courses.syllabusOfYear", { year: course.year })}`}
+                      {` · ${creditText(course.credits, t)}`}
+                      {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
+                    </small>
+                    <span className="finderBadges">
+                      {rec && (
+                        <i className="rec">
+                          {rec.group}
+                          {rec.mark === "required"
+                            ? " ◎"
+                            : rec.mark
+                              ? " ○"
+                              : ` ${t("syncStatus.source.kyomu")}`}
+                        </i>
+                      )}
+                      {clashes.length > 0 && (
+                        <i
+                          className={
+                            row.standing === "clash" ? "clash" : "eventClash"
+                          }
+                        >
+                          {clashText(clashes)}
+                        </i>
+                      )}
+                      {blocked && (
+                        <i className="clash">{unavailableLabel(row)}</i>
+                      )}
+                      {eligibilityUnknown && (
+                        <i className="eligibilityUnknown">{eligibilityNote}</i>
+                      )}
+                    </span>
+                  </button>
+                  {isPlaced ? (
+                    <i
+                      className={`finderPlaced${isSaving ? " saving" : ""}`}
+                      aria-busy={isSaving}
+                    >
+                      {isSaving ? t("courses.addedSaving") : t("courses.added")}
+                    </i>
+                  ) : (
+                    <UiButton
+                      type="button"
+                      className="finderAdd"
+                      disabled={readOnly || mutating || blocked}
+                      title={blocked ? unavailableLabel(row) : undefined}
+                      onClick={() => void addCourses([row])}
+                    >
+                      {t("common.add")}
+                    </UiButton>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -775,10 +854,41 @@ export function CourseFinder({
         >
           {t("common.clear")}
         </UiButton>
+        {years.length > 1 && (
+          <Menu position="top-end">
+            <Menu.Target>
+              <UiButton
+                type="button"
+                className="button"
+                title={t("courses.finder.targetYear")}
+                disabled={mutating}
+              >
+                {t("courses.finder.addTo", { year: targetYear })}
+              </UiButton>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {years.map((item) => (
+                <Menu.Item
+                  key={item}
+                  aria-current={item === targetYear || undefined}
+                  onClick={() => setTargetYear(item)}
+                >
+                  {item}
+                  {item === year ? ` · ${term.replace("-", " ")}` : ""}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        )}
         <UiButton
           type="button"
           className="button primary"
           disabled={!chosen.length || mutating}
+          title={
+            targetYear !== year
+              ? t("courses.finder.otherYearNote", { year })
+              : undefined
+          }
           onClick={addSelected}
         >
           {chosen.length

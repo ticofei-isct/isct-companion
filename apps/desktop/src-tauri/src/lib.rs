@@ -451,7 +451,7 @@ pub fn run() {
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::required_courses,
-            commands::read_models::clash_groups,
+            commands::read_models::year_plan,
             commands::read_models::prepare_finder,
             commands::workspace::commit,
             commands::workspace::plan_history,

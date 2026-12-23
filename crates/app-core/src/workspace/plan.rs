@@ -28,12 +28,18 @@ pub enum PlanEdit {
         term_id: String,
     },
     /// Swaps a draft for another class of it, or for the same class in the
-    /// year of `to_term_id`.
+    /// year of `to_term_id`. A candidate stays one.
     Replace {
         course_id: String,
         term_id: String,
         offering_id: String,
         to_term_id: String,
+    },
+    /// Keeps a draft as a candidate in the year of `term_id`, or chooses it.
+    Mark {
+        course_id: String,
+        term_id: String,
+        candidate: bool,
     },
 }
 
@@ -129,6 +135,11 @@ pub(super) fn edit_plan(
             (&course_id, &term_id),
             (&offering_id, &to_term_id),
         )?,
+        PlanEdit::Mark {
+            course_id,
+            term_id,
+            candidate,
+        } => mark_course_plans(write, current, &course_id, &term_id, candidate)?,
     }
     history.push(collapse(write.changes_since(mark)));
     Ok(())

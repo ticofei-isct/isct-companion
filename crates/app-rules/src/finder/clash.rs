@@ -24,6 +24,9 @@ pub struct FinderClash {
     pub title: String,
     /// The quarter it clashes in, when that is not the one on screen.
     pub term_id: Option<String>,
+    /// It is a candidate: the two overlap, but it is not chosen yet.
+    #[serde(default)]
+    pub candidate: bool,
 }
 
 /// The weekly timetable of the quarter on screen and of the rest of its
@@ -128,12 +131,13 @@ impl<'a> Timetable<'a> {
                             course_id: block.course_id.clone(),
                             title: block.title.clone(),
                             term_id: term.cloned(),
+                            candidate: block.candidate == Some(true),
                         });
                     }
                 }
             }
         }
-        found.sort_by_key(|clash| clash.course_id.is_none());
+        found.sort_by_key(|clash| (clash.candidate, clash.course_id.is_none()));
         found
     }
 }

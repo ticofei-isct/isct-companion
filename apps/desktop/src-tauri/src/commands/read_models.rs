@@ -35,14 +35,14 @@ pub(crate) async fn required_courses(
 }
 
 #[tauri::command]
-pub(crate) async fn clash_groups(
+pub(crate) async fn year_plan(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    request: app_core::views::ClashGroupsRequest,
-) -> Result<app_core::views::ClashGroups, CommandError> {
+    request: app_core::views::YearPlanRequest,
+) -> Result<app_core::views::YearPlan, CommandError> {
     require_local_main(&webview)?;
     let core = core_ports::core(&app);
-    run_read_command(move || core.clash_groups(request).map_err(CommandError::from)).await
+    run_read_command(move || core.year_plan(request).map_err(CommandError::from)).await
 }
 
 /// Builds the course finder in the background, so the first search does

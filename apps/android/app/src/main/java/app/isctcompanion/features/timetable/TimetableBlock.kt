@@ -33,10 +33,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -92,6 +97,9 @@ internal fun Block(
     val lane = grid?.lane?.toInt() ?: 0
     val laneWidth = (columnWidth - laneGap * 2 - laneGap * (lanes - 1)) / lanes
     val planned = block.planned == true
+    // A candidate is still being weighed on the desktop: dashed and fainter,
+    // so the chosen plan reads first.
+    val candidate = planned && block.candidate == true
     val cancelled = block.cancelled == true
     val exam = block.kind == OccurrenceKind.EXAM && !cancelled
     val quiz = exam && block.quiz == true
@@ -137,6 +145,7 @@ internal fun Block(
                     // (slotledger `approach/timetable-exam-emphasis`).
                     when {
                         current && !cancelled -> Modifier.border(2.dp, tint, shape)
+                        candidate -> Modifier.dashedBorder(courseMix(tint, 0.45f, surface), Theme.radiusBlock).alpha(Theme.candidate)
                         planned -> Modifier.border(1.5.dp, courseMix(tint, 0.45f, surface), shape)
                         else -> Modifier
                     },
@@ -201,6 +210,7 @@ internal fun Block(
             // Side by side there is room for the title only.
             if (lanes == 1) {
                 val line = when {
+                    candidate -> t("timetable.candidate")
                     planned -> t("timetable.planned")
                     cancelled -> t("common.noClass")
                     snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
@@ -303,6 +313,18 @@ internal fun ExamTag(quiz: Boolean, tint: Color) {
     } else {
         Tag(t("common.exam"), color = tint, variant = TagVariant.Solid)
     }
+}
+
+/** A candidate's outline: the planned block's ring, dashed. */
+private fun Modifier.dashedBorder(color: Color, radius: Dp): Modifier = drawBehind {
+    val stroke = 1.5.dp.toPx()
+    drawRoundRect(
+        color,
+        topLeft = Offset(stroke / 2, stroke / 2),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(radius.toPx()),
+        style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+    )
 }
 
 /** Diagonal stripes over a class that does not take place, in the

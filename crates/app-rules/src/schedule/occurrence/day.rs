@@ -49,6 +49,12 @@ impl CourseSessions<'_> {
         for block in &mut blocks {
             block.term_id = Some(self.term.into());
             block.planned = self.only_planned(block).then_some(true);
+            block.candidate = (block.planned == Some(true)
+                && block
+                    .course_id
+                    .as_deref()
+                    .is_some_and(|id| self.candidates.contains(id)))
+            .then_some(true);
             block.note = self.note_of(block);
         }
         for exam in &mut blocks[classes..] {
@@ -194,6 +200,7 @@ fn published_block(exam: &ExamView, include_cancelled: bool) -> Option<Occurrenc
         overridden: exam.edited.then_some(true),
         alternation: None,
         planned: None,
+        candidate: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
         usual_room: None,

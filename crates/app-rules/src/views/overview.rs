@@ -131,8 +131,11 @@ pub(crate) fn workspace_overview(
         earned.get(&term).copied().or(declared_credits)
     }
     .unwrap_or_else(|| {
+        // A candidate is not chosen yet: it adds no credits.
+        let candidates = course_scope::candidate_courses(workspace, &term);
         courses
             .iter()
+            .filter(|course| !candidates.contains(text(course, "id").unwrap_or_default()))
             .filter_map(|course| course.get("credits").and_then(Value::as_f64))
             // Not `sum`: of no course it is -0.
             .fold(0.0, |total, credits| total + credits)

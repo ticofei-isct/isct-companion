@@ -4,7 +4,7 @@ use app_local::{
     test_support::{isct_data, offering, science},
 };
 use app_rules::{
-    finder::{FinderAction, FinderClash, FinderRowView, Suggestion},
+    finder::{FinderAction, FinderClash, FinderRowView, RowStanding, Suggestion},
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
     workspace::{records::text_or_empty as text, study_profile::CourseEligibilityStatus},
 };
@@ -234,6 +234,31 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
         ["202602404"]
     );
     assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
+
+    // Results are grouped by how they stand, what clashes before what is on
+    // the timetable, and a subject passed already shows last, never to add.
+    let mut passed = drafts("2026-3Q", &[("202602444", "2026-3Q")]);
+    passed["grades"] = json!([{"id":"g","code":science("202602451")["code"],"result":"80"}]);
+    let page = finder_page(
+        &passed,
+        ["202602451", "202602444", "202602427"]
+            .map(science)
+            .to_vec(),
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap(),
+    )
+    .unwrap();
+    let standing = |row: &FinderRowView| (text(&row.course, "id").to_owned(), row.standing);
+    assert_eq!(
+        page.rows.iter().map(standing).collect::<Vec<_>>(),
+        [
+            ("202602427".into(), RowStanding::Clash),
+            ("202602444".into(), RowStanding::Placed),
+            ("202602451".into(), RowStanding::Passed),
+        ]
+    );
+    let counts: Vec<_> = page.standings.iter().map(|group| group.count).collect();
+    assert_eq!(counts, [1, 1, 1]);
 }
 
 /// A year with nothing published is planned from the one before: an empty 2027
@@ -731,7 +756,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     let planned = ["202600001", "202600003", "202600004", "202600005"];
     let (store, cache) = planned_year("clash-groups", &offerings, &planned);
     let request = serde_json::from_value(json!({"term":"2026-2Q"})).unwrap();
-    let found = cache.clash_groups(&store, request).unwrap();
+    let found = cache.year_plan(&store, request).unwrap();
     let groups = serde_json::to_value(&found.groups).unwrap();
     // The quarter on screen comes first.
     let term = |index: usize| groups[index]["slots"][0]["termId"].as_str().unwrap();
@@ -772,7 +797,19 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         },
     );
     let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
-    let moves = cache.clash_groups(&store, request).unwrap().moves;
+    let plan = cache.year_plan(&store, request).unwrap();
+    // A search adds to any of these years; the moves below go to the others.
+    assert!(plan.years.contains(&2026) && plan.years.contains(&2027));
+    let moves = plan.moves;
+    // The course panel changes class from the same read as the clash list.
+    let draft = moves.values().find(|row| row.offering_id == "202600001");
+    let classes: Vec<_> = draft
+        .unwrap()
+        .classes
+        .iter()
+        .map(|row| text(&row.course, "id"))
+        .collect();
+    assert_eq!(classes, ["202600002"]);
     let mut moving: Vec<_> = moves
         .values()
         .flat_map(|row| {
@@ -816,6 +853,47 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .filter(|line| target(line) >= today)
         .collect::<Vec<_>>()
     );
+
+    // A candidate stays on the timetable without being chosen: it makes no
+    // clash and adds no credits, and a search names it as a candidate. A
+    // class change keeps it one.
+    let second = || serde_json::from_value(json!({"term":"2026-2Q"})).unwrap();
+    let before = cache.year_plan(&store, second()).unwrap().quarters[1].clone();
+    assert_eq!((before.candidates, before.candidate_credits), (0, 0.0));
+    let course_of = |offering: &str| {
+        let workspace = service.read_back().unwrap().workspace;
+        let plans = workspace["planItems"].as_array().unwrap().clone();
+        let plan = plans
+            .iter()
+            .find(|row| row["offeringId"] == offering && row["deletedAt"].is_null());
+        plan.unwrap()["courseId"].as_str().unwrap().to_owned()
+    };
+    let mark = |candidate: bool| WorkspaceIntent::EditPlan {
+        edit: crate::workspace::PlanEdit::Mark {
+            course_id: course_of("202600005"),
+            term_id: "2026-2Q".into(),
+            candidate,
+        },
+    };
+    mutate(&service, mark(true));
+    let plan = cache.year_plan(&store, second()).unwrap();
+    let after = &plan.quarters[1];
+    assert_eq!(plan.groups.len(), 1, "only the 1Q clash is left");
+    assert_eq!(after.candidates, 1);
+    assert!(after.candidate_credits > 0.0);
+    assert_eq!(after.credits + after.candidate_credits, before.credits);
+    let search = json!({"year":2026,"term":"2026-2Q","keys":["TSE.A203"]});
+    let row = cache
+        .query(&store, serde_json::from_value(search).unwrap())
+        .unwrap();
+    let clashes: Vec<_> = row.rows[0]
+        .clashes
+        .iter()
+        .map(|clash| clash.candidate)
+        .collect();
+    assert_eq!(clashes, [true]);
+    mutate(&service, mark(false));
+    assert_eq!(cache.year_plan(&store, second()).unwrap().groups.len(), 2);
 }
 
 // The view a search reads carries only what its changes feed; without the

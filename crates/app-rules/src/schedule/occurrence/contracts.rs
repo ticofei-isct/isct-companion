@@ -82,6 +82,10 @@ pub struct Occurrence {
     /// block's own quarter, so a range across quarters reads each correctly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<bool>,
+    /// A planned class the person keeps as a candidate: drawn fainter, and
+    /// it makes no clash (`course_scope::candidate_courses`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<bool>,
     /// An exam block the user marked as a quiz (小テスト) held in class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiz: Option<bool>,

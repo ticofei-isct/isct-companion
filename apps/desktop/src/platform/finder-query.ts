@@ -7,8 +7,8 @@ export type {
   FinderRowView,
 } from "../generated/persistence";
 import type {
-  ClashGroups,
-  ClashGroupsRequest,
+  YearPlan,
+  YearPlanRequest,
   FinderPage,
   RequiredCourses,
   RequiredCoursesRequest,
@@ -30,6 +30,6 @@ export const requiredCourses = async (
   request: RequiredCoursesRequest,
 ): Promise<RequiredCourses> => native().requiredCourses(request);
 
-export const clashGroups = async (
-  request: ClashGroupsRequest,
-): Promise<ClashGroups> => native().clashGroups(request);
+export const yearPlan = async (
+  request: YearPlanRequest,
+): Promise<YearPlan> => native().yearPlan(request);

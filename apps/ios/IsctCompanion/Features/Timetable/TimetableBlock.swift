@@ -137,6 +137,9 @@ extension WeekGrid {
     /// a class's marks and room, or a weekly event's form.
     func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
         let planned = block.planned == true
+        // A candidate is still being weighed on the desktop: dashed and
+        // fainter, so the chosen plan reads first.
+        let candidate = planned && block.candidate == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
         let quiz = exam && block.quiz == true
@@ -175,7 +178,7 @@ extension WeekGrid {
             }
             if !narrow {
                 Spacer(minLength: 0)
-                footer(block, planned: planned, cancelled: cancelled, snapped: snapped)
+                footer(block, planned: planned, candidate: candidate, cancelled: cancelled, snapped: snapped)
                     .font(BlockText.roomFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -205,10 +208,13 @@ extension WeekGrid {
         .overlay {
             if current && !cancelled {
                 shape.stroke(tint, lineWidth: 2)
+            } else if candidate && !cancelled {
+                shape.stroke(Theme.mix(tint, 0.45, into: Theme.surface), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             } else if planned && !cancelled {
                 shape.stroke(Theme.mix(tint, 0.45, into: Theme.surface), lineWidth: 1.5)
             }
         }
+        .opacity(candidate ? Theme.candidate : 1)
         .contentShape(shape)
         .padding(.horizontal, Theme.space1)
         return Group {
@@ -233,8 +239,10 @@ extension WeekGrid {
     }
 
     @ViewBuilder
-    private func footer(_ block: Occurrence, planned: Bool, cancelled: Bool, snapped: Bool) -> some View {
-        if planned {
+    private func footer(_ block: Occurrence, planned: Bool, candidate: Bool, cancelled: Bool, snapped: Bool) -> some View {
+        if candidate {
+            Text(t("timetable.candidate"))
+        } else if planned {
             Text(t("timetable.planned"))
         } else if cancelled {
             Text(t("common.noClass"))

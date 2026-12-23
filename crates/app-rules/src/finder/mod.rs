@@ -20,23 +20,23 @@ use ts_rs::TS;
 
 mod catalog;
 pub mod clash;
-mod clash_groups;
 mod conditions;
 mod contracts;
 mod matching;
 mod personal;
 mod required;
 mod source;
+mod year_plan;
 
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
-pub use clash_groups::{clash_groups, ClashGroups, ClashGroupsRequest};
 pub(crate) use conditions::{condition, factors_of, live_text, Factor};
 pub use contracts::*;
 pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
 pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
+pub use year_plan::{year_plan, YearPlan, YearPlanRequest};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -119,6 +119,9 @@ pub struct FinderPage {
     pub suggestions: Vec<Suggestion>,
     /// Matching rows in all.
     pub total: usize,
+    /// How they stand, in the order they are listed; standings with none
+    /// left out.
+    pub standings: Vec<StandingCount>,
     pub offset: usize,
     pub rows: Vec<FinderRowView>,
     /// The academic year whose syllabus each quarter's rows come from, 1Q
@@ -239,7 +242,16 @@ pub fn page(
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
     let live = live_text(&request.input, &ctx);
-    let matches = run(&visible, &parsed.factors, &ctx, &live);
+    let mut matches = run(&visible, &parsed.factors, &ctx, &live);
+    // Grouped by how each stands, each group in its recommended order.
+    matches.sort_by_cached_key(|m| personal.standing(m.course));
+    let mut standings = Vec::<StandingCount>::new();
+    for standing in matches.iter().map(|m| personal.standing(m.course)) {
+        match standings.last_mut() {
+            Some(last) if last.standing == standing => last.count += 1,
+            _ => standings.push(StandingCount { standing, count: 1 }),
+        }
+    }
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
     let rows = matches
@@ -325,6 +337,7 @@ pub fn page(
         live,
         suggestions,
         total,
+        standings,
         offset,
         rows,
         catalog_years: catalog.years,
@@ -351,6 +364,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderCourse::decl(cfg),
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
+        contracts::RowStanding::decl(cfg),
+        contracts::StandingCount::decl(cfg),
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
@@ -366,13 +381,14 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         RequiredCourses::decl(cfg),
         required::RequiredCourse::decl(cfg),
         required::RequiredStatus::decl(cfg),
-        ClashGroupsRequest::decl(cfg),
-        ClashGroups::decl(cfg),
-        clash_groups::ClashGroup::decl(cfg),
-        clash_groups::ClashSlot::decl(cfg),
-        clash_groups::ClashMember::decl(cfg),
-        clash_groups::PlanMove::decl(cfg),
-        clash_groups::MoveTarget::decl(cfg),
+        YearPlanRequest::decl(cfg),
+        YearPlan::decl(cfg),
+        year_plan::QuarterPlan::decl(cfg),
+        year_plan::ClashGroup::decl(cfg),
+        year_plan::ClashSlot::decl(cfg),
+        year_plan::ClashMember::decl(cfg),
+        year_plan::PlanMove::decl(cfg),
+        year_plan::MoveTarget::decl(cfg),
     ]
 }
 
