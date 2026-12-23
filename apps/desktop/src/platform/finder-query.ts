@@ -3,6 +3,7 @@ import { getDesktopBridge } from "./desktop-bridge";
 
 export type {
   FinderAction,
+  FinderLevels,
   FinderPage,
   FinderRowView,
 } from "../generated/persistence";
@@ -30,6 +31,5 @@ export const requiredCourses = async (
   request: RequiredCoursesRequest,
 ): Promise<RequiredCourses> => native().requiredCourses(request);
 
-export const yearPlan = async (
-  request: YearPlanRequest,
-): Promise<YearPlan> => native().yearPlan(request);
+export const yearPlan = async (request: YearPlanRequest): Promise<YearPlan> =>
+  native().yearPlan(request);

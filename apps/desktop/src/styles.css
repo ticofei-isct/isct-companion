@@ -680,7 +680,7 @@ summary,
   display: flex;
   gap: var(--space-2);
 }
-.courseListTools button:not(.uiSwitch) {
+.courseListTools button:not(.uiChip) {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -689,7 +689,7 @@ summary,
   font-size: calc(var(--type-block-size) * var(--text));
   white-space: nowrap;
 }
-.courseListTools button:not(.uiSwitch, :disabled):hover,
+.courseListTools button:not(.uiChip, :disabled):hover,
 .courseListTools button.active {
   background: var(--surface-3);
   color: var(--ink);
@@ -1911,15 +1911,10 @@ fieldset.sheetCol {
   flex: none;
   align-items: center;
 }
-/* The programme switch reads like the tools beside it. */
-.finderOwnLevels .uiCheckField {
-  align-items: center;
-  gap: var(--space-2);
-}
-.finderOwnLevels .uiCheckField > label {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  white-space: nowrap;
+/* The two level buttons sit together, apart from the tools beside them. */
+.finderLevels .uiGroup {
+  display: inline-flex;
+  gap: var(--space-1);
 }
 .finderStatus .textButton,
 .finderFoot .textButton {

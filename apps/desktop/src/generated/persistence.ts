@@ -281,10 +281,10 @@ skippedAppVersion?: string, restoreSchoolPage?: boolean,
  */
 closeWindow?: "ask" | "quit" | "background", showGrades?: boolean, 
 /**
- * Whether the course finder keeps to the levels of the person's own
- * programme (undergraduate or graduate); absent reads as off.
+ * The course levels the course finder lists: 100 to 300 (`lower`) or
+ * 400 and up (`upper`); absent reads as both.
  */
-finderOwnLevels?: boolean, 
+finderLevels?: "lower" | "upper", 
 /**
  * Whether this device connects the campus VPN when something uses the
  * campus network (desktop only); absent reads as off.
@@ -1851,6 +1851,8 @@ clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, r
 
 export type RowStanding = "open" | "clash" | "placed" | "passed" | "ineligible";
 
+export type FinderLevels = "all" | "lower" | "upper";
+
 export type StandingCount = { standing: RowStanding, count: number, };
 
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
@@ -1931,15 +1933,9 @@ stored: number,
  */
 ineligible: number, 
 /**
- * Whether the person studies for a graduate degree in the term on
- * screen; none while the study history does not say.
+ * The course levels listed (`FinderLevels`).
  */
-graduate: boolean | null, 
-/**
- * Whether the list keeps to that programme's levels, as this device's
- * `settings.finderOwnLevels` says.
- */
-ownLevels: boolean, activeSlots: Array<string>, 
+levels: FinderLevels, activeSlots: Array<string>, 
 /**
  * Catalog offering IDs on the timetable an add would put them on.
  */

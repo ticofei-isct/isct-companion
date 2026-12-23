@@ -5,8 +5,8 @@ import {
   Menu,
   Paper,
   EmptyState,
+  Chip,
   Skeleton,
-  Switch,
   Tooltip,
   UiButton,
 } from "../../components/ui";
@@ -17,7 +17,7 @@ import {
   type Suggestion,
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import type { FinderRowView } from "../../platform/finder-query";
+import type { FinderLevels, FinderRowView } from "../../platform/finder-query";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { workspaceActions } from "../../store/workspace";
@@ -161,23 +161,22 @@ export function CourseFinder({
   );
   const duplicates = view?.duplicates ?? 0;
   const showUnavailable = finder.includeIneligible;
-  // Core says whether the person studies for a graduate degree; while the
-  // study history does not say, there is no programme to keep to.
-  const graduate = view?.graduate ?? null;
-  // The switch moves when clicked; once Core's page reads the stored
-  // setting, the page says what the list keeps to.
-  const [clickedOwnLevels, setClickedOwnLevels] = useState<boolean | null>(
-    null,
-  );
-  if (clickedOwnLevels !== null && view?.ownLevels === clickedOwnLevels)
-    setClickedOwnLevels(null);
-  const ownLevels = clickedOwnLevels ?? view?.ownLevels ?? false;
-  const keepOwnLevels = (on: boolean) => {
-    setClickedOwnLevels(on);
+  // The level buttons move when clicked; once Core's page reads the stored
+  // setting, the page says which levels the list keeps to.
+  const [clickedLevels, setClickedLevels] = useState<FinderLevels | null>(null);
+  if (clickedLevels !== null && view?.levels === clickedLevels)
+    setClickedLevels(null);
+  const levels = clickedLevels ?? view?.levels ?? "all";
+  const chooseLevels = (chosen: string[]) => {
+    // One of the two stays chosen: both is every level.
+    if (!chosen.length) return;
+    const next: FinderLevels =
+      chosen.length > 1 ? "all" : (chosen[0] as FinderLevels);
+    setClickedLevels(next);
     workspaceActions
-      .setSettings({ finderOwnLevels: on })
+      .setSettings({ finderLevels: next === "all" ? null : next })
       .catch((reason: unknown) => {
-        setClickedOwnLevels(null);
+        setClickedLevels(null);
         setError(errorText(reason));
       });
   };
@@ -213,7 +212,7 @@ export function CourseFinder({
     term,
     finder.keys,
     showUnavailable,
-    view?.ownLevels,
+    view?.levels,
   ]);
   useEffect(() => {
     resultsRef.current?.scrollTo?.({ top: 0 });
@@ -358,21 +357,21 @@ export function CourseFinder({
                 : t("courses.showUnavailableCourses")}
             </UiButton>
           )}
-          {graduate !== null && (
-            <Tooltip label={t("courses.finder.ownLevels.hint")}>
-              <span className="finderOwnLevels">
-                <Switch
-                  checked={ownLevels}
-                  onCheckedChange={keepOwnLevels}
-                  label={t(
-                    graduate
-                      ? "courses.finder.ownLevels.graduate"
-                      : "courses.finder.ownLevels.undergraduate",
-                  )}
-                />
-              </span>
-            </Tooltip>
-          )}
+          <Tooltip label={t("courses.finder.levels.hint")}>
+            <span
+              className="finderLevels"
+              role="group"
+              aria-label={t("courses.finder.levels")}
+            >
+              <Chip.Group
+                value={levels === "all" ? ["lower", "upper"] : [levels]}
+                onChange={chooseLevels}
+              >
+                <Chip value="lower">{t("courses.finder.levels.lower")}</Chip>
+                <Chip value="upper">{t("courses.finder.levels.upper")}</Chip>
+              </Chip.Group>
+            </span>
+          </Tooltip>
           {departments.length > 0 && (
             <UiButton
               type="button"

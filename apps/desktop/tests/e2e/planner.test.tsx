@@ -66,8 +66,6 @@ type FinderOptions = {
   elsewhere?: Record<string, string[]>;
   /** The catalog's year, when it is not the asked one's. */
   catalogYears?: FinderPage["catalogYears"];
-  /** Whether the person studies for a graduate degree; unknown when unset. */
-  graduate?: boolean;
 };
 
 function factorFor(key: string): Factor {
@@ -178,8 +176,7 @@ function finderPage(
     pasted: [],
     missingCodes: [],
     ineligibleCodes: [],
-    graduate: options.graduate ?? null,
-    ownLevels: core.workspace.settings.finderOwnLevels === true,
+    levels: core.workspace.settings.finderLevels ?? "all",
     catalogVersion: 1,
     contentRevision: `${core.seq}`,
     reads: FINDER_READS,
@@ -1001,13 +998,6 @@ describe("course eligibility", () => {
     });
     const { host, core } = app;
     const input = await enablePlanning(app);
-    const ownLevels = () =>
-      host.querySelector<HTMLButtonElement>('.finderOwnLevels [role="switch"]');
-    await typeInto(input, "gra");
-    // While the study history does not say, there is no programme to keep to.
-    await settled(() => expect(host.textContent).toContain(eligible.title));
-    expect(ownLevels()).toBeNull();
-    options.graduate = false;
     await typeInto(input, "graph");
 
     const checkbox = await required(
@@ -1040,25 +1030,34 @@ describe("course eligibility", () => {
     await settled(() => expect(host.textContent).toContain("Only When Shown"));
     expect(add.disabled).toBe(true);
 
-    // An undergraduate can keep to 100–300 level courses. The switch turns
-    // on as it is clicked and stays on: this device stores it, and Core's
-    // next page reads it.
-    const only = await required(ownLevels, "the own-levels switch");
-    expect(only.closest(".finderOwnLevels")?.textContent).toBe(
-      "Undergraduate only",
-    );
-    expect(only.getAttribute("aria-checked")).toBe("false");
-    await click(only);
-    expect(only.getAttribute("aria-checked")).toBe("true");
+    // The level buttons start with both on (every level). Clicking 400+
+    // keeps 100–300 alone, at once; this device stores it, and Core's next
+    // page reads it. The last one on cannot be turned off.
+    const level = (label: string) =>
+      [
+        ...host.querySelectorAll<HTMLButtonElement>(".finderLevels button"),
+      ].find((button) => button.textContent === label)!;
+    expect(level("100–300").dataset.state).toBe("on");
+    expect(level("400+").dataset.state).toBe("on");
+    await click(level("400+"));
+    expect(level("400+").dataset.state).toBe("off");
     await settled(() =>
-      expect(core.workspace.settings.finderOwnLevels).toBe(true),
+      expect(core.workspace.settings.finderLevels).toBe("lower"),
     );
     await settled(() =>
       expect(core.commands("finder_query").at(-1)!.args.request).toMatchObject({
         input: "graph",
       }),
     );
-    expect(ownLevels()?.getAttribute("aria-checked")).toBe("true");
+    await click(level("100–300"));
+    expect(level("100–300").dataset.state).toBe("on");
+    // Both on again is every level, which clears the setting.
+    await click(level("400+"));
+    await settled(() =>
+      expect(core.workspace.settings.finderLevels).toBeUndefined(),
+    );
+    expect(level("100–300").dataset.state).toBe("on");
+    expect(level("400+").dataset.state).toBe("on");
   }, 60_000);
 
   it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {

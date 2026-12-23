@@ -131,12 +131,8 @@ pub struct FinderPage {
     pub stored: usize,
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
-    /// Whether the person studies for a graduate degree in the term on
-    /// screen; none while the study history does not say.
-    pub graduate: Option<bool>,
-    /// Whether the list keeps to that programme's levels, as this device's
-    /// `settings.finderOwnLevels` says.
-    pub own_levels: bool,
+    /// The course levels listed (`FinderLevels`).
+    pub levels: contracts::FinderLevels,
     pub active_slots: Vec<String>,
     /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,
@@ -244,7 +240,11 @@ pub fn page(
         .zip(&personal.eligible)
         .filter(|(_, eligible)| request.include_ineligible || **eligible)
         .map(|(course, _)| course)
-        .filter(|course| !personal.own_levels || personal.own_level(course))
+        .filter(|course| {
+            personal
+                .levels
+                .keeps(matching::course_level(&course.course))
+        })
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
@@ -350,8 +350,7 @@ pub fn page(
         catalog_years: catalog.years,
         stored: catalog.courses.len(),
         ineligible: personal.ineligible,
-        graduate: personal.graduate,
-        own_levels: personal.own_levels,
+        levels: personal.levels,
         active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
         commit_key,
@@ -374,6 +373,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
         contracts::RowStanding::decl(cfg),
+        contracts::FinderLevels::decl(cfg),
         contracts::StandingCount::decl(cfg),
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),

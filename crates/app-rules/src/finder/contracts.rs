@@ -88,6 +88,39 @@ pub struct FinderRowView {
     pub standing: RowStanding,
 }
 
+/// Which course levels a search lists, as this device's
+/// `settings.finderLevels` says: 100 to 300, 400 and up, or both.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum FinderLevels {
+    #[default]
+    All,
+    Lower,
+    Upper,
+}
+impl FinderLevels {
+    pub(crate) fn stored(workspace: &Value) -> Self {
+        match workspace
+            .pointer("/settings/finderLevels")
+            .and_then(Value::as_str)
+        {
+            Some("lower") => Self::Lower,
+            Some("upper") => Self::Upper,
+            _ => Self::All,
+        }
+    }
+    /// Whether a course of `level` is listed; one whose level cannot be read
+    /// always is.
+    pub(crate) fn keeps(self, level: Option<u64>) -> bool {
+        match (self, level) {
+            (Self::Lower, Some(level)) => level < 400,
+            (Self::Upper, Some(level)) => level >= 400,
+            _ => true,
+        }
+    }
+}
+
 /// Where a result stands for the plan. Results are listed in this order,
 /// so what can go on the timetable as it is comes first.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]

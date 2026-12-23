@@ -1,8 +1,8 @@
 use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
-use crate::finder::contracts::{FinderRowView, RowStanding};
-use crate::finder::matching::{course_level, IndexedCourse};
+use crate::finder::contracts::{FinderLevels, FinderRowView, RowStanding};
+use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::subjects::{printed_codes, SubjectIndex};
@@ -136,13 +136,8 @@ pub struct FinderPersonal {
     elsewhere: BTreeMap<String, Vec<String>>,
     /// The rows of a subject the person has passed.
     passed: HashSet<String>,
-    /// Whether the person studies for a graduate degree in the term on
-    /// screen; none while the study history does not say.
-    pub(crate) graduate: Option<bool>,
-    /// Only the levels of that programme: no graduate courses for an
-    /// undergraduate, no undergraduate ones for a graduate student. A
-    /// setting of this device, kept until the person turns it off.
-    pub(crate) own_levels: bool,
+    /// The course levels a search lists, a setting of this device.
+    pub(crate) levels: FinderLevels,
 }
 impl FinderPersonal {
     pub fn new(workspace: &Value, catalog: &FinderCatalog, term: &str) -> Result<Self, RuleError> {
@@ -214,22 +209,8 @@ impl FinderPersonal {
             placed_offerings,
             elsewhere,
             passed,
-            graduate: planned.graduate(),
-            own_levels: workspace
-                .pointer("/settings/finderOwnLevels")
-                .and_then(Value::as_bool)
-                == Some(true),
+            levels: FinderLevels::stored(workspace),
         })
-    }
-    /// Whether a catalog row is of the person's own programme: 100 to 300
-    /// level for an undergraduate, 400 and up for a graduate student. A row
-    /// whose level cannot be read, or a person whose programme is unknown,
-    /// keeps it.
-    pub(crate) fn own_level(&self, c: &IndexedCourse) -> bool {
-        match (self.graduate, course_level(&c.course)) {
-            (Some(graduate), Some(level)) => graduate == (level >= 400),
-            _ => true,
-        }
     }
 
     /// Where a catalog row stands for the plan (`RowStanding`).

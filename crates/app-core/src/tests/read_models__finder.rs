@@ -5,7 +5,7 @@ use app_local::{
 };
 use app_rules::schedule::course_scope::PlanState;
 use app_rules::{
-    finder::{FinderAction, FinderClash, FinderRowView, RowStanding, Suggestion},
+    finder::{FinderAction, FinderClash, FinderLevels, FinderRowView, RowStanding, Suggestion},
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
     workspace::{records::text_or_empty as text, study_profile::CourseEligibilityStatus},
 };
@@ -640,49 +640,38 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
     }
 }
 
-/// The programme switch, a setting of the device, keeps a search to the
-/// person's own levels: no graduate course for an undergraduate, no
-/// undergraduate one for a graduate student, and everything while the
-/// programme is unknown.
+/// The level buttons, a setting of the device, keep a search to 100 to 300
+/// level courses, to 400 and up, or to both.
 #[test]
-fn the_programme_switch_keeps_each_to_their_own_levels() {
+fn the_level_buttons_keep_a_search_to_their_levels() {
     let offerings = [
         class("202600021", "TSE.A201", "3Q", Some((1, [1, 2]))),
         class("202600022", "TSE.C401", "3Q", Some((2, [1, 2]))),
     ];
-    let student = |stage: &str| {
-        json!({
-            "currentTerm":"2026-3Q",
-            "academicProfile":{"admissionYear":2025,"studyEnrollments":[{
-                "stage":stage,"entryKind":"regular","entryGrade":1,"admittedTerm":"2025-1Q"
-            }]},
-            "settings":{}, "courses":[], "memberships":[], "planItems":[]
-        })
-    };
-    let search = |workspace: &Value, own_levels: bool| {
-        let mut workspace = workspace.clone();
-        workspace["settings"]["finderOwnLevels"] = json!(own_levels);
+    let search = |levels: Value| {
+        let workspace = json!({
+            "currentTerm":"2026-3Q", "settings":{"finderLevels":levels},
+            "courses":[], "memberships":[], "planItems":[]
+        });
         let request = serde_json::from_value::<FinderRequest>(json!({
             "year":2026, "term":"2026-3Q", "includeIneligible":true, "limit":10
         }))
         .unwrap();
         let page = finder(&workspace, &offerings, request);
-        assert_eq!(page.own_levels, own_levels);
-        (page.graduate, ids(&page.rows).join(" "))
+        (page.levels, ids(&page.rows).join(" "))
     };
-    let undergraduate = student("undergraduate");
-    assert_eq!(search(&undergraduate, false).1, "202600021 202600022");
     assert_eq!(
-        search(&undergraduate, true),
-        (Some(false), "202600021".into())
+        search(Value::Null),
+        (FinderLevels::All, "202600021 202600022".into())
     );
     assert_eq!(
-        search(&student("master"), true),
-        (Some(true), "202600022".into())
+        search(json!("lower")),
+        (FinderLevels::Lower, "202600021".into())
     );
-    let unknown =
-        json!({"currentTerm":"2026-3Q","settings":{},"courses":[],"memberships":[],"planItems":[]});
-    assert_eq!(search(&unknown, true), (None, "202600021 202600022".into()));
+    assert_eq!(
+        search(json!("upper")),
+        (FinderLevels::Upper, "202600022".into())
+    );
 }
 
 /// A stored offering as another class: its id, code, quarter and slot.
