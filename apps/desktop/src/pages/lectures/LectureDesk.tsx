@@ -107,19 +107,6 @@ function LectureDeskBody({
   const [floating, setFloating] = useState(false);
   const [listHovered, setListHovered] = useState(false);
   const [listFocused, setListFocused] = useState(false);
-  useEffect(() => {
-    if (!active || !collapsed) {
-      setFloating(false);
-      return;
-    }
-    if (railHovered || listHovered || listFocused) {
-      setFloating(true);
-      return;
-    }
-    // Bridge the gap between the rail and the floating list.
-    const timer = window.setTimeout(() => setFloating(false), 200);
-    return () => window.clearTimeout(timer);
-  }, [active, collapsed, railHovered, listHovered, listFocused]);
   const choose = (courseId: string, assignmentId?: string) => {
     setFloating(false);
     setQuery("");
@@ -207,6 +194,22 @@ function LectureDeskBody({
     mode === "exams"
       ? schedule?.exams?.find((exam) => exam.key === examKey)
       : undefined;
+  const unchosen = mode === "exams" ? !selectedExam : !entry;
+  useEffect(() => {
+    if (!active || !collapsed) {
+      setFloating(false);
+      return;
+    }
+    // With nothing chosen the pane only asks for a choice, so the folded
+    // list floats out to offer one.
+    if (railHovered || listHovered || listFocused || unchosen) {
+      setFloating(true);
+      return;
+    }
+    // Bridge the gap between the rail and the floating list.
+    const timer = window.setTimeout(() => setFloating(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [active, collapsed, railHovered, listHovered, listFocused, unchosen]);
 
   // Whether the assignment list has anything to pick, in this quarter or,
   // across quarters, in the whole record.

@@ -1562,6 +1562,29 @@ describe("workspace column sizing", () => {
         );
         expect(app.host.querySelector("#lecture-sidebar")).toBe(list);
         expect(filter.value).toBe("Keep this filter");
+        // Folded with nothing chosen, the list floats out, so the pane's
+        // "choose" prompt has the choices beside it.
+        await app.unmount();
+        app = await mountApp(
+          shellOptions({
+            workspace: workspaceFixture({ courses: [placedCourse] }),
+          }),
+          { route: paths.lectures() },
+        );
+        const entered = await required(
+          () => app!.host.querySelector<HTMLElement>("#lecture-sidebar"),
+          "lecture list",
+        );
+        await click(toggle());
+        await until(() =>
+          expect(toggle().getAttribute("aria-expanded")).toBe("false"),
+        );
+        await advance(250);
+        expect(entered.hasAttribute("inert")).toBe(false);
+        // Once a course is chosen it folds away again.
+        await click(entered.querySelector<HTMLButtonElement>(".lectureRow")!);
+        await advance(250);
+        expect(entered.hasAttribute("inert")).toBe(true);
       } finally {
         await app?.unmount();
         app = undefined;
