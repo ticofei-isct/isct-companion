@@ -279,9 +279,9 @@ function LectureDeskBody({
         id="lectures"
         enabled
         firstSize={220}
-        firstCollapsible
-        firstPanelRef={sidebar}
-        onFirstCollapse={setCollapsed}
+        collapsible="first"
+        panelRef={sidebar}
+        onCollapse={setCollapsed}
         firstMin={210}
         firstMax="45%"
         secondMin="45%"

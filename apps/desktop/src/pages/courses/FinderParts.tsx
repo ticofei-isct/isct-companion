@@ -15,9 +15,17 @@ import type {
 import { t, type MessageKey } from "../../i18n";
 import { unavailable } from "./useFinderSelection";
 
-/** Core names the official filter groups in English; this table gives each
- * name its catalog key and leaves any other name as Core wrote it. */
+/** Core names the official filter groups and its own conditions in English;
+ * this table gives each name its catalog key and leaves any other name as
+ * Core wrote it. */
 const GROUP_NAMES: Record<string, MessageKey> = {
+  Recommended: "courses.finder.condition.recommended",
+  Required: "courses.finder.condition.required",
+  "No conflict": "courses.finder.condition.free",
+  "English-taught": "courses.finder.condition.english",
+  "Japanese-taught": "courses.finder.condition.japanese",
+  Intensive: "courses.finder.condition.intensive",
+  Seminar: "courses.finder.condition.seminar",
   "Course level": "courses.finder.group.level",
   Quarter: "common.quarter",
   "Day / delivery": "courses.finder.group.delivery",
@@ -92,13 +100,15 @@ export const STANDING: Record<RowStanding, MessageKey> = {
 
 /** A pill's or condition's name as the person reads it. */
 export const pillLabel = (c: Condition) =>
-  c.type === "code" ||
-  c.type === "time" ||
-  c.type === "level" ||
-  c.type === "dept" ||
-  c.type === "quarter"
-    ? c.label
-    : groupName(c.label);
+  c.type === "credits"
+    ? t("courses.creditTotal", { count: Number(c.values[0]) })
+    : c.type === "code" ||
+        c.type === "time" ||
+        c.type === "level" ||
+        c.type === "dept" ||
+        c.type === "quarter"
+      ? c.label
+      : groupName(c.label);
 
 /** What the typed word offers, grouped by kind, with the keys that work. */
 export function FinderSuggestions({

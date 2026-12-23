@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, DisclosureChevron, Menu } from "../../components/ui";
+import { CalendarArrowDown } from "lucide-react";
+import { Button, DisclosureChevron, Menu, Tooltip } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -43,15 +44,22 @@ export function TimetableExportButton({
   return (
     <Menu position="bottom-end">
       <Menu.Target>
-        <Button
-          size="xs"
-          variant="default"
-          disabled={!available}
-          aria-busy={exporting}
-        >
-          {title}
-          <DisclosureChevron />
-        </Button>
+        <Tooltip label={title}>
+          {/* Its words fold into the icon first on a narrow course page
+              (`.timetableBar`). */}
+          <Button
+            size="xs"
+            variant="default"
+            className="foldEarly"
+            aria-label={title}
+            disabled={!available}
+            aria-busy={exporting}
+          >
+            <CalendarArrowDown className="barShort" size={14} aria-hidden />
+            <span className="barFull">{title}</span>
+            <DisclosureChevron />
+          </Button>
+        </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Label>

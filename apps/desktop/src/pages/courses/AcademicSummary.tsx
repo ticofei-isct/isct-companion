@@ -6,6 +6,7 @@ import {
   Popover,
   Tag,
   Text,
+  Tooltip,
 } from "../../components/ui";
 import { useState } from "react";
 import { SyncRing, progressLabel } from "../../components/PullRing";
@@ -74,13 +75,35 @@ export function AcademicSummary({
   return (
     <div className="academicSummaryTrigger">
       <span className="academicQuarterLabel">
-        {t("courses.thisTerm")} <b>{termCredits}</b> {t("common.creditsUnit")}
-        {year.length > 0 && (
-          <>
-            {" · "}
-            {yearLabel} <b>{creditCount(yearCredits)}</b>
-          </>
-        )}
+        {/* On a narrow course page only the two numbers stay
+            (`.timetableBar`). */}
+        <span className="barFull">
+          {t("courses.thisTerm")} <b>{termCredits}</b> {t("common.creditsUnit")}
+          {year.length > 0 && (
+            <>
+              {" · "}
+              {yearLabel} <b>{creditCount(yearCredits)}</b>
+            </>
+          )}
+        </span>
+        <Tooltip
+          label={t("courses.planCredits.compactHint", {
+            year: term.slice(0, 4),
+          })}
+        >
+          <span className="barShort">
+            {year.length > 0 ? (
+              t("courses.planCredits.compact", {
+                term: termCredits,
+                year: creditCount(yearCredits),
+              })
+            ) : (
+              <>
+                <b>{termCredits}</b> {t("common.creditsUnit")}
+              </>
+            )}
+          </span>
+        </Tooltip>
         {unpaired.length > 0 && (
           <>
             {" "}

@@ -1454,8 +1454,8 @@ describe("workspace column sizing", () => {
       return (
         <ResizableWorkspace
           id="test-columns"
-          firstCollapsible
-          onFirstCollapse={setCollapsed}
+          collapsible="first"
+          onCollapse={setCollapsed}
           enabled={enabled}
           firstSize="40%"
           firstMin="20%"
