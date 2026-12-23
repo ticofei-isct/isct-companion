@@ -588,8 +588,7 @@ impl DataStore {
     pub fn put_workspace_setting(&self, key: &str, value: Value) -> Result<(), DataError> {
         let source = WorkspaceChangeSource::UserIntent;
         self.write(Some(source), |transaction| {
-            WorkspaceWrite::new(transaction, source.actor())
-            .save_setting(key, &value)
+            WorkspaceWrite::new(transaction, source.actor()).save_setting(key, &value)
         })
     }
 

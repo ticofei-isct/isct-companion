@@ -29,7 +29,9 @@ pub enum PlanEdit {
         term_id: String,
     },
     /// Swaps a draft for another class of it, or for the same class in the
-    /// year of `to_term_id`. It keeps its state: a candidate stays one.
+    /// year of `to_term_id`. Another class keeps its state; another year
+    /// keeps only a candidate, and anything else starts there as a new draft
+    /// of its quarter does.
     Replace {
         course_id: String,
         term_id: String,

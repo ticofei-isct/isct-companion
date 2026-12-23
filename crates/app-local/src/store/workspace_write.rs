@@ -236,7 +236,11 @@ impl WorkspaceWrite<'_, '_> {
 
     /// The rows changed since `mark`, in the order they were written.
     pub fn changes_since(&self, mark: usize) -> Vec<RowChange> {
-        self.journal.borrow().get(mark..).unwrap_or_default().to_vec()
+        self.journal
+            .borrow()
+            .get(mark..)
+            .unwrap_or_default()
+            .to_vec()
     }
 
     fn record(&self, table: &str, after: &Value, before: Option<Value>) {
@@ -259,9 +263,11 @@ impl WorkspaceWrite<'_, '_> {
         }
         let raw: Option<String> = self
             .transaction
-            .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                &format!("SELECT value FROM {table} WHERE id=?1"),
+                [id],
+                |row| row.get(0),
+            )
             .optional()?;
         Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
     }

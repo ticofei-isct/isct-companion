@@ -132,7 +132,7 @@ pub struct FinderPage {
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
     /// The course levels listed (`FinderLevels`).
-    pub levels: contracts::FinderLevels,
+    pub levels: FinderLevels,
     pub active_slots: Vec<String>,
     /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,

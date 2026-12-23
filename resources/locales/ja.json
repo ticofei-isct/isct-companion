@@ -887,6 +887,7 @@
   "otpEnrollment.retrySave": "保存をやり直す",
   "otpEnrollment.connectBeforeExport": "このワンタイムコードを別のワンタイムコードのアプリに追加するには、先に学校アカウントの接続を完了してください。",
   "otpEnrollment.savedOnDevice": "ワンタイムコードはこの端末に保存されています。",
+  "restorePreview.attending": "聴講",
   "restorePreview.candidate": "候補",
   "restorePreview.changed": "変わるもの",
   "restorePreview.class": "授業",

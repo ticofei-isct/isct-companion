@@ -5,7 +5,7 @@ use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::matching::IndexedCourse;
 use crate::finder::personal::{chosen_department, study_guide_rows, weekly, FinderPersonal};
-use crate::schedule::course_scope::course_terms;
+use crate::schedule::course_scope::{course_terms, plan_states, PlanState};
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
@@ -117,9 +117,11 @@ pub fn required_courses(
     request: &RequiredCoursesRequest,
 ) -> Result<RequiredCourses, RuleError> {
     let year = Term::parse(&request.term)?.year;
-    let guides: BTreeSet<_> = study_guide_rows(workspace, None)
-        .map(|row| text(row, "departmentId"))
-        .collect();
+    let admission = workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64);
+    let rows: Vec<_> = study_guide_rows(workspace, None).collect();
+    let guides: BTreeSet<_> = rows.iter().map(|row| text(row, "departmentId")).collect();
     let departments: Vec<_> = SyllabusDepartment::all()
         .iter()
         .filter(|department| guides.contains(department.id.as_str()))
@@ -139,7 +141,10 @@ pub fn required_courses(
     let mut required = BTreeMap::new();
     let mut electives = BTreeMap::new();
     if let Some(department) = &department {
-        for row in study_guide_rows(workspace, Some(department)) {
+        for &row in rows
+            .iter()
+            .filter(|row| chosen_department(text(row, "departmentId"), department))
+        {
             if text(row, "mark") == "required" {
                 required.insert(text(row, "code"), row);
             } else {
@@ -154,9 +159,7 @@ pub fn required_courses(
         .chain(electives.values())
         .filter_map(|row| level_of(row))
         .collect();
-    let studied = workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64)
+    let studied = admission
         .and_then(|admitted| u16::try_from(i64::from(year) - admitted + 1).ok())
         .map(|studied| studied.saturating_mul(100));
     let level = request
@@ -174,6 +177,13 @@ pub fn required_courses(
         current if !current.is_empty() && current < first.as_str() => current,
         _ => first.as_str(),
     };
+    // A candidate, or a class sat in on without registering, plans nothing:
+    // only a registered course or a chosen draft does.
+    let unchosen = |course: &Value, term: &str| {
+        plan_states(workspace, term)
+            .get(text(course, "id"))
+            .is_some_and(|state| *state != PlanState::Planned)
+    };
     let course = |code: &str, row: &Value| {
         let subjects = catalog.subjects_of(code);
         let same = |other: &Value| {
@@ -189,8 +199,11 @@ pub fn required_courses(
         let mut terms: Vec<_> = array(workspace, "courses")
             .iter()
             .filter(|course| visible(course) && same(course))
-            .flat_map(|course| course_terms(workspace, course))
-            .filter(|term| term.as_str() >= from)
+            .flat_map(|course| {
+                course_terms(workspace, course)
+                    .into_iter()
+                    .filter(move |term| term.as_str() >= from && !unchosen(course, term))
+            })
             .collect();
         terms.sort();
         terms.dedup();
@@ -271,9 +284,6 @@ pub fn required_courses(
             .sum::<f64>()
     };
     let guide = department.as_deref().and_then(|department| {
-        let admission = workspace
-            .pointer("/academicProfile/admissionYear")
-            .and_then(Value::as_i64);
         array(workspace, "departments")
             .iter()
             .filter(|row| visible(row))

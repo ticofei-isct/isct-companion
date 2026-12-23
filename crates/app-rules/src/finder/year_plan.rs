@@ -10,7 +10,7 @@ use crate::finder::required::meet_together;
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
-use crate::schedule::course_scope::planned_courses;
+use crate::schedule::course_scope::{plan_states, PlanState};
 use crate::schedule::credits::{planned_credits, PlannedClass};
 use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
@@ -19,7 +19,7 @@ use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{catalog_course_eligibility, CourseEligibilityStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -39,6 +39,10 @@ pub struct YearPlanRequest {
 pub struct YearPlan {
     /// 1Q to 4Q.
     pub quarters: Vec<QuarterPlan>,
+    /// The courses attended without registering in the year, each once
+    /// however many quarters it meets in: the quarters' `attending` count it
+    /// in each of them.
+    pub attending: u32,
     /// The year's wellness practical classes when there is an odd number of
     /// them: any two make a credit, and the one left over earns nothing.
     pub unpaired: Vec<PlannedClass>,
@@ -67,7 +71,7 @@ pub struct QuarterPlan {
     /// What the candidates would add.
     pub candidate_credits: f64,
     pub candidates: u32,
-    /// Classes attended without registering.
+    /// Classes attended without registering this quarter.
     pub attending: u32,
 }
 
@@ -181,10 +185,10 @@ pub fn year_plan(
         .into_iter()
         .map(|(members, slots)| {
             let term = &slots[0].term_id;
-            let planned = planned_courses(workspace, term);
+            let drafts = plan_states(workspace, term);
             let members: Vec<_> = members
                 .into_values()
-                .map(|block| member(workspace, catalog, personal, &planned, term, block))
+                .map(|block| member(workspace, catalog, personal, &drafts, term, block))
                 .collect();
             let choices: Vec<_> = members
                 .iter()
@@ -242,6 +246,7 @@ pub fn year_plan(
                 attending: planned.attending,
             })
             .collect(),
+        attending: credits.attending,
         unpaired: credits.unpaired,
         years: study_years(workspace, year)
             .filter(|planned| *planned >= now.min(year))
@@ -375,7 +380,7 @@ fn member(
     workspace: &Value,
     catalog: &FinderCatalog,
     personal: &FinderPersonal,
-    planned: &std::collections::HashSet<&str>,
+    drafts: &HashMap<&str, PlanState>,
     term: &str,
     block: Occurrence,
 ) -> ClashMember {
@@ -384,7 +389,10 @@ fn member(
         .find(|course| course["id"].as_str() == block.course_id.as_deref());
     let code = course.map_or("", |course| text(course, "code"));
     let offering = course.and_then(|course| course["offeringId"].as_str());
-    let draft = block.course_id.as_deref().filter(|id| planned.contains(id));
+    let draft = block
+        .course_id
+        .as_deref()
+        .filter(|id| drafts.contains_key(id));
     let classes = match (draft, &block.course_id) {
         (Some(_), Some(id)) => {
             other_classes(catalog, personal, id, code, offering.unwrap_or_default())

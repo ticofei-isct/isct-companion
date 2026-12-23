@@ -24,10 +24,27 @@ fn visible_courses(workspace: &Value) -> impl Iterator<Item = &Value> {
         .filter(|row| visible(row))
 }
 
+/// The courses the live plan items of `term` name, registered or not: what a
+/// plan edit may act on. A registered one is no draft (`plan_states`).
 pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
     array(workspace, "planItems")
         .iter()
         .filter(|row| visible(row) && row["termId"] == term)
+        .filter_map(|row| text(row, "courseId"))
+        .collect()
+}
+
+/// The courses with a membership of `term` not withdrawn from: the school,
+/// the LMS or the person put them on its timetable, so they are registered
+/// there. A course withdrawn from is planned again only by a draft.
+pub(crate) fn enrolled_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
+    array(workspace, "memberships")
+        .iter()
+        .filter(|row| {
+            visible(row)
+                && text(row, "termId") == Some(term)
+                && text(row, "status") != Some("withdrawn")
+        })
         .filter_map(|row| text(row, "courseId"))
         .collect()
 }
@@ -78,14 +95,32 @@ impl PlanState {
     }
 }
 
-/// The planned courses of `term` that are not simply chosen, by their state.
+/// The drafts of `term` by course, each in its state. A course with a
+/// membership of the quarter is registered, whatever a draft of it says, so
+/// it is no draft (`enrolled_courses`).
 pub fn plan_states<'a>(workspace: &'a Value, term: &str) -> HashMap<&'a str, PlanState> {
-    array(workspace, "planItems")
+    let enrolled = enrolled_courses(workspace, term);
+    let mut states = HashMap::new();
+    for row in array(workspace, "planItems")
         .iter()
         .filter(|row| visible(row) && row["termId"] == term)
-        .filter_map(|row| Some((text(row, "courseId")?, PlanState::of(row))))
-        .filter(|(_, state)| *state != PlanState::Planned)
-        .collect()
+    {
+        let Some(id) = text(row, "courseId").filter(|id| !enrolled.contains(id)) else {
+            continue;
+        };
+        // Of two records of one draft, the one not simply chosen says what
+        // it is.
+        let state = PlanState::of(row);
+        states
+            .entry(id)
+            .and_modify(|kept| {
+                if *kept == PlanState::Planned {
+                    *kept = state;
+                }
+            })
+            .or_insert(state);
+    }
+    states
 }
 
 /// Course actions shown by the timetable panel and course editor.
@@ -93,8 +128,7 @@ pub(crate) fn placement_actions(
     workspace: &Value,
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
-    let planned = planned_courses(workspace, term);
-    let states = plan_states(workspace, term);
+    let drafts = plan_states(workspace, term);
     let mut manual = HashSet::new();
     let mut lms = HashMap::new();
     let lms_placements = current_lms_placements(workspace);
@@ -129,19 +163,16 @@ pub(crate) fn placement_actions(
                         can_restore,
                     })
             };
+            let plan_state = drafts.get(id).copied();
             Some((
                 id.into(),
                 CoursePlacementActions {
-                    can_remove_plan: planned.contains(id),
-                    plan_state: planned
-                        .contains(id)
-                        .then(|| states.get(id).copied().unwrap_or_default()),
+                    can_remove_plan: plan_state.is_some(),
+                    plan_state,
                     owned,
                     timetable,
-                    borrowed_year: planned
-                        .contains(id)
-                        .then(|| offering_year(course))
-                        .flatten()
+                    borrowed_year: plan_state
+                        .and_then(|_| offering_year(course))
                         .filter(|year| !term.starts_with(&format!("{year}-"))),
                 },
             ))

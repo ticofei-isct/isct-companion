@@ -37,7 +37,10 @@ pub(super) fn add_catalog_courses(
 
 /// Takes the draft of `course_id` out of the year of `term_id` and plans
 /// `offering_id` in that of `to_term_id`, both or neither. Another class takes
-/// the note along unless it has its own.
+/// the note along unless it has its own. Another class of the same year keeps
+/// the draft's state; another year takes only a candidate along, and anything
+/// else starts there as a new draft of its quarter does (`PlanState::new_in`),
+/// so a class sat in on this year is a plan in a later one.
 pub(super) fn replace_catalog_plan(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -52,8 +55,15 @@ pub(super) fn replace_catalog_plan(
         .catalog_row(offering_id)?
         .ok_or("the catalog offering was not found")?;
     let (_, class) = offering_course(write, &offering, validate_term(to_term_id)?.year)?;
-    if let Some(state) = removed.first().map(PlanState::of) {
-        mark_new_plans(write, offering_id, &to_term_id[..5], state)?;
+    let year = &to_term_id[..5];
+    let carried = removed
+        .first()
+        .map(PlanState::of)
+        .filter(|state| term_id.starts_with(year) || *state == PlanState::Candidate);
+    if let Some(state) = carried {
+        let plans = write.rows("plan_items")?;
+        let plans = plans.iter().filter(|row| row["offeringId"] == offering_id);
+        mark_year_plans(write, plans, year, state)?;
     }
     if class != course_id {
         if note.is_string() && note_of(write, current, &class)?.is_null() {
@@ -61,28 +71,6 @@ pub(super) fn replace_catalog_plan(
         }
         // The class it left keeps no note of its own once nothing plans it.
         forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
-    }
-    Ok(())
-}
-
-/// Gives the plans of `offering_id` in `year` ("2027-") the state `state`.
-fn mark_new_plans(
-    write: &WorkspaceWrite<'_, '_>,
-    offering_id: &str,
-    year: &str,
-    state: PlanState,
-) -> Result<(), DataError> {
-    for mut plan in write.rows("plan_items")?.into_iter().filter(|row| {
-        is_live(row)
-            && row["offeringId"] == offering_id
-            && row["termId"]
-                .as_str()
-                .is_some_and(|term| term.starts_with(year))
-            && row["state"] != state.stored()
-    }) {
-        let expected = revision(&plan);
-        plan["state"] = json!(state.stored());
-        write.put("plan_items", plan, expected)?;
     }
     Ok(())
 }

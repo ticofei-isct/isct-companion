@@ -385,6 +385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name == "../../app-rules/src/finder/contracts.rs"
                         && item.ident != "Suggestion"
                         && item.ident != "RowStanding"
+                        && item.ident != "FinderLevels"
                     {
                         continue;
                     }

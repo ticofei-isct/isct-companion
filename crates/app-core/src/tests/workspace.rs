@@ -1771,6 +1771,40 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     // A class the catalog does not hold takes nothing off.
     assert!(service.apply(replace("202699999", "2026-4Q")).is_err());
     assert_eq!(planned(&service.read_back().unwrap().workspace), before);
+
+    // Another year takes a candidate along. Anything else starts there as a
+    // new draft of its quarter does: a class sat in on this year is a plan
+    // in a later one.
+    let by_term = |workspace: &Value| -> Vec<(String, String)> {
+        let mut found: Vec<_> = rows(workspace, "planItems")
+            .unwrap()
+            .filter(|plan| plan["deletedAt"].is_null())
+            .map(|plan| {
+                let field = |name: &str| plan[name].as_str().unwrap().to_owned();
+                (field("termId"), field("state"))
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let next_year = |workspace: &Value, state: Option<PlanState>| {
+        ["2027-3Q", "2027-4Q"]
+            .map(|term| {
+                let state = state.unwrap_or_else(|| PlanState::new_in(workspace, term));
+                (term.to_owned(), state.stored().to_owned())
+            })
+            .to_vec()
+    };
+    mutate(&service, mark(PlanState::Attending));
+    let moved = run(&service, replace("202630020", "2027-4Q")).unwrap();
+    assert_eq!(by_term(&moved), next_year(&moved, None));
+    run(&service, undo_step(&service)).unwrap();
+    mutate(&service, mark(PlanState::Candidate));
+    let moved = run(&service, replace("202630020", "2027-4Q")).unwrap();
+    assert_eq!(
+        by_term(&moved),
+        next_year(&moved, Some(PlanState::Candidate))
+    );
 }
 
 #[test]

@@ -887,6 +887,7 @@
   "otpEnrollment.retrySave": "Retry saving",
   "otpEnrollment.connectBeforeExport": "Connect the school account successfully before adding this one-time code to another one-time code app.",
   "otpEnrollment.savedOnDevice": "The one-time code is saved on this device.",
+  "restorePreview.attending": "Attending",
   "restorePreview.candidate": "Candidate",
   "restorePreview.changed": "Changes",
   "restorePreview.class": "Class",

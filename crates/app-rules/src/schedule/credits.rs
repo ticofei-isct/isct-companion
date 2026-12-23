@@ -9,7 +9,7 @@ use crate::workspace::dates::Term;
 use crate::workspace::records::text;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -148,7 +148,8 @@ pub(crate) struct PlannedCredits {
     /// What choosing the candidates would add.
     pub candidate: f64,
     pub candidates: u32,
-    /// Classes attended without registering, which earn nothing.
+    /// Classes attended without registering this quarter, which earn
+    /// nothing.
     pub attending: u32,
 }
 
@@ -157,6 +158,9 @@ pub(crate) struct PlannedCredits {
 pub(crate) struct YearCredits {
     /// 1Q to 4Q.
     pub quarters: [PlannedCredits; 4],
+    /// The courses attended without registering in the year, each once
+    /// however many quarters it meets in.
+    pub attending: u32,
     /// The year's chosen wellness practical classes when there is an odd
     /// number of them, in quarter order; empty when they pair.
     pub unpaired: Vec<PlannedClass>,
@@ -206,7 +210,8 @@ const PRACTICALS: &str = "wellness practicals";
 /// credit, whatever their names, and one left over earns nothing. A
 /// candidate adds what choosing it would: nothing for a subject already
 /// chosen, the credit for the class that completes a pair. A class attended
-/// without registering earns nothing.
+/// without registering earns nothing. A registered course counts as chosen,
+/// whatever a draft of it says (`plan_states`).
 pub(crate) fn planned_credits(workspace: &Value, year: i32) -> YearCredits {
     struct Meeting {
         quarter: usize,
@@ -281,6 +286,12 @@ pub(crate) fn planned_credits(workspace: &Value, year: i32) -> YearCredits {
         quarter.chosen = (quarter.chosen * 100.0).round() / 100.0;
         quarter.candidate = (quarter.candidate * 100.0).round() / 100.0;
     }
+    let attended: BTreeSet<_> = meetings
+        .iter()
+        .filter(|meeting| meeting.state == PlanState::Attending)
+        .map(|meeting| meeting.class.course_id.as_str())
+        .collect();
+    found.attending = u32::try_from(attended.len()).unwrap_or(u32::MAX);
     if subjects
         .get(PRACTICALS)
         .is_some_and(|practicals| practicals.chosen % 2 == 1)

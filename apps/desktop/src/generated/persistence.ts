@@ -100,7 +100,7 @@ color?: string,
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type PlanItem = { kind: "plan-item", termId: `${number}-${Quarter}`, offeringId?: string, courseId?: string, state: "candidate" | "planned", 
+export type PlanItem = { kind: "plan-item", termId: `${number}-${Quarter}`, offeringId?: string, courseId?: string, state: "planned" | "candidate" | "attending", 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -2023,6 +2023,12 @@ export type YearPlan = {
  */
 quarters: Array<QuarterPlan>, 
 /**
+ * The courses attended without registering in the year, each once
+ * however many quarters it meets in: the quarters' `attending` count it
+ * in each of them.
+ */
+attending: number, 
+/**
  * The year's wellness practical classes when there is an odd number of
  * them: any two make a credit, and the one left over earns nothing.
  */
@@ -2047,7 +2053,7 @@ credits: number,
  */
 candidateCredits: number, candidates: number, 
 /**
- * Classes attended without registering.
+ * Classes attended without registering this quarter.
  */
 attending: number, };
 

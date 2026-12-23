@@ -459,6 +459,7 @@ export function CoursePlanningPage({
             termCredits={workspaceView.termCredits}
             term={courseTerm}
             year={year?.quarters}
+            attending={year?.attending}
             unpaired={year?.unpaired}
             availability={pageAvailability?.["kyomu:gpa"]}
             progress={kyomuProgress}

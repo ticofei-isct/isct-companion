@@ -207,7 +207,7 @@ contract!(PlanItem {
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: String,
+    #[cfg_attr(feature = "ts", ts(type = "\"planned\" | \"candidate\" | \"attending\""))] pub state: String,
 });
 contract!(CalendarException {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,

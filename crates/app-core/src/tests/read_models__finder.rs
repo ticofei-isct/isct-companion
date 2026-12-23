@@ -825,24 +825,32 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
         class("202600005", "TSE.A204", "3Q", Some((4, [1, 2]))),
         class("202600006", "TSE.A205", "1Q", None),
         class("202600007", "TSE.A301", "1Q", Some((5, [1, 2]))),
+        class("202600008", "TSE.A208", "2Q", Some((3, [3, 4]))),
     ];
     let guide = |code: &str, level: u16, mark: &str| {
         json!({"departmentId":"transdisciplinary","admissionYear":2025,"code":code,
-               "level":level,"mark":mark,"title":{"en":code}})
+               "level":level,"mark":mark,"title":{"en":code},"credits":{"lecture":2.0}})
     };
     let workspace = json!({
         "currentTerm":"2026-1Q",
         "academicProfile":{"admissionYear":2025},
         "settings":{"departmentId":"transdisciplinary"},
-        "courses":[{"id":"planned","code":"TSE.A204","termId":"2026-3Q","offeringId":"202600005"}],
+        "courses":[
+            {"id":"planned","code":"TSE.A204","termId":"2026-3Q","offeringId":"202600005"},
+            {"id":"heard","code":"TSE.A208","termId":"2026-2Q","offeringId":"202600008"}
+        ],
         "memberships":[],
-        "planItems":[{"id":"p","termId":"2026-3Q","courseId":"planned","offeringId":"202600005"}],
+        "planItems":[
+            {"id":"p","termId":"2026-3Q","courseId":"planned","offeringId":"202600005"},
+            {"id":"h","termId":"2026-2Q","courseId":"heard","offeringId":"202600008","state":"attending"}
+        ],
         "grades":[{"id":"g","code":"TSE.A203","result":"72"},{"id":"f","code":"TSE.A202","result":"40"}],
         "recommendedCourses":[
             guide("TSE.A201", 200, "required"), guide("TSE.A202", 200, "required"),
             guide("TSE.A203", 200, "required"), guide("TSE.A204", 200, "required"),
             guide("TSE.A205", 200, "required"), guide("TSE.A206", 200, "required"),
-            guide("TSE.A207", 200, "recommended"), guide("TSE.A301", 300, "required"),
+            guide("TSE.A207", 200, "recommended"), guide("TSE.A208", 200, ""),
+            guide("TSE.A301", 300, "required"),
         ],
     });
     let catalog = FinderCatalog::new(
@@ -892,7 +900,23 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
         .iter()
         .map(|course| (course.code.as_str(), course.recommended, course.suggested))
         .collect();
-    assert_eq!(electives, [("TSE.A207", true, false)]);
+    assert_eq!(
+        electives,
+        [("TSE.A207", true, false), ("TSE.A208", false, false)]
+    );
+    // A class sat in on without registering, or a candidate, plans nothing:
+    // its course stays open to add and adds no credits. Chosen, it counts.
+    let elective = |state: &str| {
+        let mut workspace = workspace.clone();
+        workspace["planItems"][1]["state"] = json!(state);
+        let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
+        let course = found.electives.iter().find(|row| row.code == "TSE.A208");
+        let status = serde_json::to_value(course.unwrap().status).unwrap();
+        (status, found.elective_planned)
+    };
+    assert_eq!(elective("attending"), (json!("open"), 0.0));
+    assert_eq!(elective("candidate"), (json!("open"), 0.0));
+    assert_eq!(elective("planned"), (json!("planned"), 2.0));
 }
 
 #[test]

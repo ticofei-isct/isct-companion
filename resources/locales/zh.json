@@ -887,6 +887,7 @@
   "otpEnrollment.retrySave": "重试保存",
   "otpEnrollment.connectBeforeExport": "成功连接学校账号后，即可将此一次性码添加到其他一次性码 App。",
   "otpEnrollment.savedOnDevice": "一次性码已保存到此设备。",
+  "restorePreview.attending": "旁听",
   "restorePreview.candidate": "候选",
   "restorePreview.changed": "会改变",
   "restorePreview.class": "上课",

@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::schedule::course_scope::{planned_courses, PlanState};
 use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
 use app_rules::workspace::dates::Term;
 
@@ -155,7 +156,7 @@ pub(super) fn remove_course_plans_from_term(
     term_id: &str,
 ) -> Result<Vec<Value>, DataError> {
     validate_term(term_id)?;
-    let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
+    let planned = planned_courses(current, term_id);
     if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
         return Err(DataError::conflict(
             "This course has no draft in the displayed quarter.",
@@ -182,20 +183,29 @@ pub(super) fn mark_course_plans(
     current: &Value,
     course_id: &str,
     term_id: &str,
-    state: app_rules::schedule::course_scope::PlanState,
+    state: PlanState,
 ) -> Result<(), DataError> {
     validate_term(term_id)?;
-    let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
-    if !planned.contains(course_id) {
+    if !planned_courses(current, term_id).contains(course_id) {
         return Err(DataError::conflict(
             "This course has no draft in the displayed quarter.",
         ));
     }
-    let year = &term_id[..5];
+    let plans = rows(current, "planItems")?.filter(|row| row["courseId"] == course_id);
+    mark_year_plans(write, plans, &term_id[..5], state)
+}
+
+/// Gives the live drafts among `plans` that are of the year `year` ("2027-")
+/// the state `state`, each as it is stored.
+pub(super) fn mark_year_plans<'a>(
+    write: &WorkspaceWrite<'_, '_>,
+    plans: impl IntoIterator<Item = &'a Value>,
+    year: &str,
+    state: PlanState,
+) -> Result<(), DataError> {
     let state = state.stored();
-    for plan in rows(current, "planItems")?.filter(|row| {
+    for plan in plans.into_iter().filter(|row| {
         is_live(row)
-            && row["courseId"] == course_id
             && row["termId"]
                 .as_str()
                 .is_some_and(|term| term.starts_with(year))

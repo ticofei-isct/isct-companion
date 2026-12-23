@@ -37,6 +37,7 @@ export function AcademicSummary({
   termCredits,
   term,
   year = [],
+  attending = 0,
   unpaired = [],
   progress = null,
   availability,
@@ -49,6 +50,9 @@ export function AcademicSummary({
   term: string;
   /** Core's year plan, quarter by quarter; empty until read. */
   year?: QuarterPlan[];
+  /** The courses sat in on in the year, each once however many quarters
+   * it meets in (Core's `YearPlan.attending`). */
+  attending?: number;
   /** The year's wellness practical classes when one is left without a
    * pair; empty when they pair. */
   unpaired?: PlannedClass[];
@@ -66,7 +70,6 @@ export function AcademicSummary({
   const yearLabel = t("courses.planCredits.label", { year: term.slice(0, 4) });
   const yearCredits = sum(year, (quarter) => quarter.credits);
   const candidateCredits = sum(year, (quarter) => quarter.candidateCredits);
-  const attending = sum(year, (quarter) => quarter.attending);
   const unpairedText = t("courses.planCredits.unpaired", {
     classes: unpaired
       .map((item) => `${item.termId.slice(5)} ${item.title}`)
