@@ -8,10 +8,10 @@ import {
 import { PLAN_STATES } from "./usePlan";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
-import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
+import { OfficialLink } from "../../components/ExternalLink";
 import type { ClassGroupChoice, Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
@@ -91,35 +91,6 @@ export function PlanningPanel({
       <div className="coursePanelBody">{children}</div>
       {foot && <footer className="coursePanelFoot">{foot}</footer>}
     </Paper>
-  );
-}
-
-/** Opens in the app's Web page; the ↗ next to it opens the system browser. */
-export function OfficialLink({
-  url,
-  label,
-  openWeb,
-}: {
-  url: string;
-  label: ReactNode;
-  openWeb: (url: string) => void;
-}) {
-  return (
-    <span className="officialLink">
-      <button type="button" onClick={() => openWeb(url)}>
-        {label}
-      </button>
-      <Tooltip label={t("common.openInBrowser")}>
-        <button
-          type="button"
-          className="officialOutside"
-          aria-label={t("common.openInBrowser")}
-          onClick={() => void openExternalUrl(url).catch(() => undefined)}
-        >
-          ↗
-        </button>
-      </Tooltip>
-    </span>
   );
 }
 

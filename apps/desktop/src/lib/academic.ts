@@ -7,6 +7,11 @@ import type { Assignment } from "./model";
 import type { MessageKey } from "../i18n";
 export { JST } from "./civil-date";
 
+/** A credit count: whole, or to one place where a course over several
+ * quarters counts in halves or thirds of each. */
+export const creditCount = (value: number) =>
+  Number.isInteger(value) ? String(value) : value.toFixed(1);
+
 /** Credits in words, "2 credits (lecture 2)", instead of the syllabus code
  * "2-0-0 (2)" that reads as nothing to someone who never learned it. */
 export function creditText(

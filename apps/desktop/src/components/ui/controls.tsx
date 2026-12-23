@@ -654,6 +654,8 @@ const flatOptions = (data: Options) =>
       ? item.items.map(option)
       : [option(item)],
   );
+/** One choice of a few. Other props (and the ref) reach the group, so a
+ * `Tooltip` around it gets its hover and focus. */
 export function SegmentedControl({
   data,
   value,
@@ -661,7 +663,7 @@ export function SegmentedControl({
   disabled,
   size,
   className,
-  "aria-label": label,
+  ...forwarded
 }: {
   data: (string | Option)[];
   value: string;
@@ -669,12 +671,14 @@ export function SegmentedControl({
   disabled?: boolean;
   size?: ControlSize;
   className?: string;
-  "aria-label"?: string;
-}) {
+} & Omit<
+  React.ComponentPropsWithRef<"div">,
+  "onChange" | "defaultValue" | "dir" | "children"
+>) {
   return (
     <ToggleGroup.Root
+      {...forwarded}
       type="single"
-      aria-label={label}
       value={value}
       onValueChange={(next) => next && onChange(next)}
       disabled={disabled}

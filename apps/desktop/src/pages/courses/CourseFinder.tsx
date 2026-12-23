@@ -63,7 +63,7 @@ export function CourseFinder({
   /** Plans the rows in `termId`: the quarter on screen, or that quarter of
    * another year. */
   add: (rows: FinderRowView[], termId: TermId) => Promise<unknown>;
-  undo: (courses: FinderCourse[]) => Promise<unknown>;
+  undo: (courses: FinderCourse[]) => Promise<boolean>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
   openCourse?: (row: FinderRowView) => void;

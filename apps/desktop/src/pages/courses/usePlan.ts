@@ -61,13 +61,6 @@ export const PLAN_STATES = [
   icon: LucideIcon;
 }[];
 
-/** The state Core drew a timetable block of a draft in. */
-export const blockState = (block: {
-  candidate?: boolean | null;
-  attending?: boolean | null;
-}): PlanState =>
-  block.attending ? "attending" : block.candidate ? "candidate" : "planned";
-
 /** What an add put where: each course with the year, quarters and times it
  * landed in, so one added by mistake can be found. */
 const addedText = (rows: FinderRowView[], termId: string) => {
@@ -141,7 +134,10 @@ export function usePlanActions(
         addedText(rows, termId),
       );
     },
-    undoAdd: () => stepPlan(mutate, true, finderStep.current),
+    // An add that changed nothing has no step: there is nothing to take
+    // back, and an Undo of the top step would take back another edit.
+    undoAdd: async () =>
+      finderStep.current !== null && stepPlan(mutate, true, finderStep.current),
     addRequired: (rows: FinderRowView[]) =>
       step(
         { kind: "add", termId: term, offerings: rows.map((row) => row.course) },

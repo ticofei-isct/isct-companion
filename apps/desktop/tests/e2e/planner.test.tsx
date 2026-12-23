@@ -762,6 +762,39 @@ describe("the course planner", () => {
     );
   }, 60_000);
 
+  it("offers no Undo for an add that Core recorded no step for", async () => {
+    app = await mountPlanner({
+      // Core numbers a step only for an edit that changed rows; an add of a
+      // course already there leaves the step before it on top, and an Undo
+      // offered for it would take back that unrelated edit.
+      handle: finderHandler({ courses: [eligible] }, (command) =>
+        command === "plan_history" ? { undo: 7, redo: null } : undefined,
+      ),
+    });
+    const { host, core } = app;
+    const input = await enablePlanning(app);
+    await typeInto(input, "graph");
+    await click(
+      await required(
+        () => host.querySelector<HTMLButtonElement>(".finderAdd"),
+        "the row Add action",
+      ),
+    );
+    const undo = await required(
+      () =>
+        [
+          ...host.querySelectorAll<HTMLButtonElement>(".finderFoot button"),
+        ].find((button) => button.textContent === "Undo"),
+      "the finder's Undo",
+    );
+    expect(document.body.textContent).not.toContain("Added Graph Algorithms ·");
+    await click(undo);
+    await settled(() => expect(undo.disabled).toBe(false));
+    expect(
+      core.intents.filter((intent) => intent.kind === "undoPlanEdit"),
+    ).toEqual([]);
+  }, 60_000);
+
   it("shows an added course as saving until Core commits it", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

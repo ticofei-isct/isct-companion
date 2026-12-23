@@ -16,11 +16,12 @@ import type {
   RequiredStatus,
 } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
+import { creditCount } from "../../lib/academic";
 import { classLabel, clashText, scheduleText } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { requiredCourses } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
-import { OfficialLink } from "./CoursePanel";
+import { OfficialLink } from "../../components/ExternalLink";
 
 type Choice = { on?: boolean; classId?: string };
 
@@ -207,8 +208,8 @@ export function RequiredCoursesDialog({
             </p>
             <p className="requiredNote">
               {t("courses.required.electiveCredits", {
-                passed: view.electivePassed,
-                planned: view.electivePlanned,
+                passed: creditCount(view.electivePassed),
+                planned: creditCount(view.electivePlanned),
               })}
               {view.guide && (
                 <>

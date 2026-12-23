@@ -25,29 +25,37 @@ export async function refreshPlanHistory(): Promise<PlanHistoryState> {
 }
 
 /** Changes the draft plan as one step. With a `message`, the notice offers to
- * undo exactly that step. Answers the step, for an Undo of its own. */
+ * undo exactly that step. Answers the step, for an Undo of its own; none when
+ * the edit changed nothing, which Core records no step for. */
 export async function editPlan(
   mutate: Mutate,
   edit: PlanEdit,
   message?: string,
 ): Promise<number | null> {
+  const { undo: before } = await refreshPlanHistory();
   await mutate({ kind: "editPlan", edit });
   const { undo } = await refreshPlanHistory();
-  if (message && undo !== null)
-    notify.undoable(message, () => void stepPlan(mutate, true, undo));
-  return undo;
+  // Core numbers steps upwards, so the step on top is this edit's only if
+  // it is new; otherwise its Undo would take back an older edit.
+  const step = undo !== before ? undo : null;
+  if (message && step !== null)
+    notify.undoable(message, () => void stepPlan(mutate, true, step));
+  return step;
 }
 
-/** Undo (`back`) or Redo of the plan's last step, or of `step` only. */
+/** Undo (`back`) or Redo of the plan's last step, or of `step` only.
+ * Answers whether Core took it; a refusal is shown as an error. */
 export async function stepPlan(
   mutate: Mutate,
   back: boolean,
   step: number | null = null,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await mutate({ kind: back ? "undoPlanEdit" : "redoPlanEdit", step });
+    return true;
   } catch (error) {
     notify.error(error);
+    return false;
   } finally {
     await refreshPlanHistory();
   }

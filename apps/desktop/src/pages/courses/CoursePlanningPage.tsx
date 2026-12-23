@@ -20,12 +20,7 @@ import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
-import {
-  blockState,
-  PLAN_STATES,
-  usePlanActions,
-  useYearPlan,
-} from "./usePlan";
+import { PLAN_STATES, usePlanActions, useYearPlan } from "./usePlan";
 import { classLabel, DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
@@ -188,7 +183,7 @@ export function CoursePlanningPage({
   const draftActions = (block: Block): BlockAction[] => {
     const courseId = block.courseId ?? block.id;
     if (block.kind !== "course" || !isDraft(courseId)) return [];
-    const now = blockState(block);
+    const now = workspaceView.placements[courseId]?.planState ?? "planned";
     return PLAN_STATES.map(({ state, label, icon }) => ({
       label: t(label),
       icon,

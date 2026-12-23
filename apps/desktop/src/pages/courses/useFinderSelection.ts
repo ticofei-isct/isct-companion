@@ -16,7 +16,8 @@ type Mark = { placed: boolean; saving: boolean; after: number };
 export function useFinderSelection(
   finder: Finder,
   add: (rows: FinderRowView[]) => Promise<unknown>,
-  undo: (courses: FinderCourse[]) => Promise<unknown>,
+  /** Answers whether the add was taken back; a refusal is already shown. */
+  undo: (courses: FinderCourse[]) => Promise<boolean>,
 ) {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Map<string, FinderRowView>>(
@@ -94,9 +95,13 @@ export function useFinderSelection(
     setError("");
     mark(courses, { placed: false, saving: false, after: Infinity });
     try {
-      await undo(courses);
-      mark(courses, { placed: false, saving: false, after: finder.issued() });
-      setLastAdded(null);
+      const undone = await undo(courses);
+      mark(courses, {
+        placed: !undone,
+        saving: false,
+        after: finder.issued(),
+      });
+      if (undone) setLastAdded(null);
     } catch (reason) {
       mark(courses, { placed: true, saving: false, after: finder.issued() });
       setError(errorText(reason));

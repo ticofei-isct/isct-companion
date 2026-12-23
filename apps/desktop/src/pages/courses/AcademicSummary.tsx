@@ -12,6 +12,7 @@ import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
 import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
+import { creditCount } from "../../lib/academic";
 import type { GpaSummary } from "../../lib/model";
 import type {
   PlannedClass,
@@ -26,9 +27,6 @@ const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
 ];
 const fixed = (value: number | undefined, digits: number) =>
   value === undefined ? "—" : value.toFixed(digits);
-/** A course over several quarters counts in halves or thirds of each. */
-const credits = (value: number) =>
-  Number.isInteger(value) ? String(value) : value.toFixed(1);
 const sum = (quarters: QuarterPlan[], pick: (quarter: QuarterPlan) => number) =>
   quarters.reduce((total, quarter) => total + pick(quarter), 0);
 
@@ -80,7 +78,7 @@ export function AcademicSummary({
         {year.length > 0 && (
           <>
             {" · "}
-            {yearLabel} <b>{credits(yearCredits)}</b>
+            {yearLabel} <b>{creditCount(yearCredits)}</b>
           </>
         )}
         {unpaired.length > 0 && (
@@ -146,11 +144,11 @@ export function AcademicSummary({
                         aria-current={quarter.termId === term || undefined}
                       >
                         <span>{quarter.termId.slice(5)}</span>
-                        <b className="num">{credits(quarter.credits)}</b>
+                        <b className="num">{creditCount(quarter.credits)}</b>
                         {quarter.candidates > 0 && (
                           <small>
                             {t("courses.planCredits.candidates", {
-                              credits: credits(quarter.candidateCredits),
+                              credits: creditCount(quarter.candidateCredits),
                             })}
                           </small>
                         )}
@@ -166,11 +164,11 @@ export function AcademicSummary({
                   </ol>
                   <span>
                     {t("courses.planCredits.total", {
-                      credits: credits(yearCredits),
+                      credits: creditCount(yearCredits),
                     })}
                     {candidateCredits > 0 &&
                       ` · ${t("courses.planCredits.candidates", {
-                        credits: credits(candidateCredits),
+                        credits: creditCount(candidateCredits),
                       })}`}
                     {attending > 0 &&
                       ` · ${t("courses.planCredits.attending", {
