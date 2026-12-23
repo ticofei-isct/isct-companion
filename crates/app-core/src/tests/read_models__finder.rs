@@ -302,6 +302,13 @@ fn a_quarter_not_published_yet_is_planned_from_the_year_before() {
     assert_eq!(planned[0]["offeringId"], "202602427");
     assert!(scheduled_courses(&added.workspace, "2026-3Q").is_empty());
 
+    // A search of the other year in between leaves neither year's prepared
+    // context showing the other's plan.
+    let request = json!({"year":2026,"term":"2026-3Q","keys":["3Q"]});
+    let other_year = cache
+        .query(&store, serde_json::from_value(request).unwrap())
+        .unwrap();
+    assert!(other_year.placed_offering_ids.is_empty());
     let after = search();
     assert_eq!(after.placed_offering_ids, ["202602427"]);
     let other = after

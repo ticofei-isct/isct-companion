@@ -519,9 +519,9 @@ export function CourseFinder({
       </div>
 
       <div
-        className="finderResults"
+        className={`finderResults${finder.stale ? " stale" : ""}`}
         ref={resultsRef}
-        aria-busy={firstDownload}
+        aria-busy={firstDownload || finder.stale}
         onClick={() => setOpen(false)}
       >
         {enabled && !view && !error && <Skeleton count={6} />}

@@ -1700,7 +1700,7 @@ describe("the course editor", () => {
  * ------------------------------------------------------------------ */
 
 describe("the year and quarter picker", () => {
-  it("switches cached quarters before saving, coalesces bursts and restores a failed selection", async () => {
+  it("switches cached quarters before saving, saves the one stayed on and restores a failed selection", async () => {
     const workspace = workspaceFixture();
     workspace.terms = TERMS;
     workspace.selectedTerm = "2026-3Q";
@@ -1824,17 +1824,18 @@ describe("the year and quarter picker", () => {
           .click();
         quarter.click();
       });
+      // The last quarter shows at once; none is saved while the person
+      // moves through them, since each save makes every view read again.
       expect(
         core.intents.filter((candidate) => candidate.kind === "selectTerm"),
-      ).toHaveLength(1);
-      // The last quarter is already selected while only the first has saved.
-      expect(core.workspace.selectedTerm).toBe("2025-1Q");
+      ).toHaveLength(0);
+      expect(core.workspace.selectedTerm).toBe("2026-3Q");
       expect(
         host
           .querySelector('[aria-label="2025 2Q"]')
           ?.getAttribute("aria-selected"),
       ).toBe("true");
-      await act(async () => vi.advanceTimersByTimeAsync(100));
+      await act(async () => vi.advanceTimersByTimeAsync(700));
     } finally {
       vi.useRealTimers();
     }
@@ -1850,7 +1851,7 @@ describe("the year and quarter picker", () => {
       core.intents
         .filter((candidate) => candidate.kind === "selectTerm")
         .map((intent) => intent.termId),
-    ).toEqual(["2025-1Q", "2025-2Q"]);
+    ).toEqual(["2025-2Q"]);
     expect(
       host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
         ?.textContent,
@@ -1886,6 +1887,26 @@ describe("the year and quarter picker", () => {
         input: "graph",
         keys: ["2Q", time],
       }),
+    );
+
+    // A quarter condition the person removed is not brought back by the
+    // next quarter.
+    const quarterPill = await required(
+      () =>
+        [...host.querySelectorAll<HTMLButtonElement>(".finderPill")].find(
+          (pill) => pill.textContent?.includes("2Q"),
+        ),
+      "the 2Q condition",
+    );
+    await click(quarterPill);
+    await settled(() =>
+      expect(searched()).toMatchObject({ term: "2025-2Q", keys: [time] }),
+    );
+    await click(
+      host.querySelector<HTMLButtonElement>('[aria-label="2025 1Q"]')!,
+    );
+    await settled(() =>
+      expect(searched()).toMatchObject({ term: "2025-1Q", keys: [time] }),
     );
   }, 60_000);
 });

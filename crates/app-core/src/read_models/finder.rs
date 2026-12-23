@@ -55,17 +55,36 @@ impl Coded for FinderError {
 /// prepared catalog is kept per year, catalog version and syllabus language,
 /// and the personal context per catalog, workspace content and term.
 ///
+/// The planner moves between the quarters of two years (this one and the
+/// next it plans), so both years' catalogs stay prepared, and each quarter's
+/// context while the workspace content is unchanged: going back to a
+/// quarter already searched needs no build.
+///
 /// Queries run concurrently with each other and with commits. Each entry is
 /// built while its lock is held, so queries that miss together build it
 /// once and the later ones reuse it. The two locks are never held together,
 /// and a build reads only pooled store connections, which never wait.
 #[derive(Default)]
 pub(crate) struct FinderCache {
-    catalog: Mutex<Option<CatalogEntry>>,
-    personal: Mutex<Option<PersonalEntry>>,
+    /// The most recently used last.
+    catalog: Mutex<Vec<CatalogEntry>>,
+    /// Entries of one workspace content, the most recently used last.
+    personal: Mutex<Vec<PersonalEntry>>,
 }
 type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
+/// Prepared catalogs kept: the year on screen and the one beside it.
+const CATALOG_YEARS: usize = 2;
+/// Quarter contexts kept: every quarter of both years.
+const PERSONAL_TERMS: usize = 2 * 4;
+
+/// The entry `matches` picks, moved to the end as the most recently used.
+fn reuse<T: Clone>(entries: &mut Vec<T>, matches: impl Fn(&T) -> bool) -> Option<T> {
+    let index = entries.iter().position(matches)?;
+    let entry = entries.remove(index);
+    entries.push(entry.clone());
+    Some(entry)
+}
 impl FinderCache {
     pub(crate) fn query(
         &self,
@@ -182,7 +201,7 @@ impl FinderCache {
         year: u16,
         workspace: &Value,
     ) -> Result<(u64, Arc<FinderCatalog>), FinderError> {
-        let mut entry = self.catalog.guard();
+        let mut entries = self.catalog.guard();
         // Read under the lock, so a query that waited for a build sees that
         // build's version or a newer one. The version is read before the
         // rows: a commit in between moves it again, so newer rows are never
@@ -193,8 +212,8 @@ impl FinderCache {
             [version, store.subject_version(), store.room_table_version()],
             ContentLanguage::of(workspace),
         );
-        if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
-            return Ok((version, catalog.clone()));
+        if let Some((_, catalog)) = reuse(&mut entries, |(k, _)| *k == key) {
+            return Ok((version, catalog));
         }
         let years = store.catalog_years(year)?;
         let offerings = offerings(store, &years)?;
@@ -204,7 +223,13 @@ impl FinderCache {
             store.subject_index()?,
             &Rooms::new(store.room_table()?, key.2),
         ));
-        *entry = Some((key, catalog.clone()));
+        // Another version or language of the same year is never asked for
+        // again.
+        entries.retain(|((y, ..), _)| *y != year);
+        if entries.len() >= CATALOG_YEARS {
+            entries.remove(0);
+        }
+        entries.push((key, catalog.clone()));
         Ok((version, catalog))
     }
     fn personal(
@@ -215,15 +240,23 @@ impl FinderCache {
         term: &str,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
         let key = (content_revision.to_string(), term.to_owned());
-        let mut entry = self.personal.guard();
-        if let Some((_, _, personal)) = entry
-            .as_ref()
-            .filter(|(c, k, _)| Arc::ptr_eq(c, catalog) && *k == key)
-        {
-            return Ok(personal.clone());
+        let mut entries = self.personal.guard();
+        if let Some((_, _, personal)) = reuse(&mut entries, |(c, k, _)| {
+            Arc::ptr_eq(c, catalog) && *k == key
+        }) {
+            return Ok(personal);
         }
         let personal = Arc::new(FinderPersonal::new(workspace, catalog, term)?);
-        *entry = Some((catalog.clone(), key, personal.clone()));
+        // Another content revision is never read again, nor the year's
+        // replaced catalog; their entries would keep old catalogs alive.
+        let year = catalog_year(term).ok();
+        entries.retain(|(c, (revision, t), _)| {
+            *revision == key.0 && (Arc::ptr_eq(c, catalog) || catalog_year(t).ok() != year)
+        });
+        if entries.len() >= PERSONAL_TERMS {
+            entries.remove(0);
+        }
+        entries.push((catalog.clone(), key, personal.clone()));
         Ok(personal)
     }
 }
@@ -258,11 +291,11 @@ fn offerings(store: &DataStore, years: &CatalogYears) -> Result<Vec<Value>, Data
 
 #[cfg(test)]
 impl FinderCache {
-    /// The catalog a search would reuse now, if one is built.
+    /// The catalog last built or reused, if one is built.
     pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
         self.catalog
             .guard()
-            .as_ref()
+            .last()
             .map(|(_, catalog)| catalog.clone())
     }
 }

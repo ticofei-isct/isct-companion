@@ -2210,6 +2210,14 @@ fieldset.sheetCol {
   overflow-y: auto;
   border-top: 1px solid var(--line);
 }
+/* The quarter left's results, dimmed like a disabled control until the new
+   quarter's answer replaces them. */
+.finderResults > * {
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.finderResults.stale > * {
+  opacity: 0.55;
+}
 .finderRow {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;

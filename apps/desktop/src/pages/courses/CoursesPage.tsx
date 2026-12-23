@@ -3,7 +3,7 @@ import { nativeOs } from "../../platform/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
-import { useRef, useLayoutEffect, type ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { Badge, Button, Paper, Tag } from "../../components/ui";
 import {
   useLocalStorage,
@@ -37,6 +37,9 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
+
+/** How long a quarter stays on screen before it is saved as the selected one. */
+const QUARTER_SAVE_DELAY = 700;
 
 /**
  * Timetable on the left, syllabus search on the right. Clicking a course opens
@@ -119,12 +122,15 @@ function CoursesBody({
   /** GPA / credits summary opened from the top toolbar. */
   academic?: ReactNode;
 }) {
-  const lastQuarterClick = useRef(-Infinity);
+  // The quarter shows at once from its cached view; saving it as the
+  // selected quarter waits until the person stays on one. The save is a
+  // settings commit, which every view and the search read again, so saving
+  // each quarter passed through would redo that work on every click.
   const commitTerm = useDebounceCallback(
     useEventCallback((termId: TermId) => {
       void mutate({ kind: "selectTerm", termId }).catch(() => undefined);
     }),
-    100,
+    QUARTER_SAVE_DELAY,
   );
   useLayoutEffect(
     () => () => {
@@ -134,12 +140,7 @@ function CoursesBody({
   );
   const selectTerm = (termId: TermId) => {
     onSelectTerm(termId);
-    const now = performance.now();
-    const first = now - lastQuarterClick.current >= 100;
-    lastQuarterClick.current = now;
     commitTerm(termId);
-    // Flush the first click immediately; debounce the remaining burst.
-    if (first) commitTerm.flush();
   };
   const canEdit = !readOnly;
   const { noteActions, noteEditor } = useCourseNote();

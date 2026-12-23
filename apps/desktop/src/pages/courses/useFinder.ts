@@ -32,6 +32,9 @@ export type Finder = {
   input: string;
   /** The latest page for the current conditions. */
   page?: FinderPage;
+  /** The shown page was searched for another quarter; the new one's is on
+   * its way. */
+  stale: boolean;
   /** Its rows and the pages loaded after it. */
   rows: FinderRowView[];
   error?: string;
@@ -64,6 +67,8 @@ type State = {
   input: string;
   includeIneligible: boolean;
   page?: FinderPage;
+  /** The quarter the shown page was searched for. */
+  pageTerm?: string;
   rows: FinderRowView[];
   shown: number;
   /** Requests sent; a response that is not the latest is dropped. */
@@ -142,8 +147,14 @@ export function useFinder({
     offset: 0,
     limit,
   });
-  const show = (page: FinderPage, sent: number, input: string) => {
+  const show = (
+    page: FinderPage,
+    sent: number,
+    input: string,
+    term: string,
+  ) => {
     s.page = page;
+    s.pageTerm = term;
     s.rows = page.rows;
     s.shown = sent;
     s.error = undefined;
@@ -169,10 +180,11 @@ export function useFinder({
     const input = s.input;
     s.searched = input;
     render();
-    finderQuery(request(limit)).then(
+    const asked = request(limit);
+    finderQuery(asked).then(
       (page) => {
         if (sent === s.sent && generation === s.generation)
-          show(page, sent, input);
+          show(page, sent, input, asked.term);
       },
       (reason) => {
         if (sent === s.sent && generation === s.generation) fail(reason);
@@ -188,10 +200,11 @@ export function useFinder({
       const sent = ++s.sent;
       const input = s.input;
       s.searched = input;
-      const page = await finderQuery({ ...request(), action });
+      const asked = request();
+      const page = await finderQuery({ ...asked, action });
       if (generation !== s.generation) return undefined;
       s.keys = page.keys;
-      if (sent === s.sent) show(page, sent, input);
+      if (sent === s.sent) show(page, sent, input, asked.term);
       return page;
     });
     s.tail = run.catch(() => undefined);
@@ -233,15 +246,20 @@ export function useFinder({
 
   // Another quarter on screen swaps the quarter's own keys for its own and
   // keeps the rest: the other conditions, the text typed and the page shown
-  // until the new one answers.
+  // until the new one answers. Keys the person removed stay removed: with
+  // none of the old quarter's left, the new quarter's are not added.
   const defaultsKey = defaultKeys?.join("\n");
   useEffect(() => {
     if (!defaultKeys || (s.defaults && s.term === term)) return;
     const old = s.defaults ?? [];
     const kept = s.keys.filter((key) => !old.includes(key));
+    const removed = old.length > 0 && kept.length === s.keys.length;
     s.term = term;
     s.defaults = defaultKeys;
-    replace([...defaultKeys.filter((key) => !kept.includes(key)), ...kept]);
+    replace([
+      ...(removed ? [] : defaultKeys.filter((key) => !kept.includes(key))),
+      ...kept,
+    ]);
   }, [term, defaultsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new session searches once it is enabled and its quarter's keys are
@@ -296,6 +314,7 @@ export function useFinder({
     pending: s.pending,
     input: s.input,
     page: s.page,
+    stale: s.page !== undefined && s.pageTerm !== term,
     rows: s.rows,
     error: s.error,
     slots,
