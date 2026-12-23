@@ -58,7 +58,6 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         action,
         offset: 0,
         limit: 100,
-        own_levels: false,
     };
 
     let default = finder(
@@ -641,9 +640,10 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
     }
 }
 
-/// The programme switch keeps a search to the person's own levels: no
-/// graduate course for an undergraduate, no undergraduate one for a
-/// graduate student, and everything while the programme is unknown.
+/// The programme switch, a setting of the device, keeps a search to the
+/// person's own levels: no graduate course for an undergraduate, no
+/// undergraduate one for a graduate student, and everything while the
+/// programme is unknown.
 #[test]
 fn the_programme_switch_keeps_each_to_their_own_levels() {
     let offerings = [
@@ -660,12 +660,14 @@ fn the_programme_switch_keeps_each_to_their_own_levels() {
         })
     };
     let search = |workspace: &Value, own_levels: bool| {
+        let mut workspace = workspace.clone();
+        workspace["settings"]["finderOwnLevels"] = json!(own_levels);
         let request = serde_json::from_value::<FinderRequest>(json!({
-            "year":2026, "term":"2026-3Q", "includeIneligible":true,
-            "ownLevels":own_levels, "limit":10
+            "year":2026, "term":"2026-3Q", "includeIneligible":true, "limit":10
         }))
         .unwrap();
-        let page = finder(workspace, &offerings, request);
+        let page = finder(&workspace, &offerings, request);
+        assert_eq!(page.own_levels, own_levels);
         (page.graduate, ids(&page.rows).join(" "))
     };
     let undergraduate = student("undergraduate");

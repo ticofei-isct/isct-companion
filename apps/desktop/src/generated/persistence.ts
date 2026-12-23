@@ -281,6 +281,11 @@ skippedAppVersion?: string, restoreSchoolPage?: boolean,
  */
 closeWindow?: "ask" | "quit" | "background", showGrades?: boolean, 
 /**
+ * Whether the course finder keeps to the levels of the person's own
+ * programme (undergraduate or graduate); absent reads as off.
+ */
+finderOwnLevels?: boolean, 
+/**
  * Whether this device connects the campus VPN when something uses the
  * campus network (desktop only); absent reads as off.
  */
@@ -1890,12 +1895,7 @@ export type FinderRequest = { year: number, term: string,
 /**
  * Explicitly include courses that cannot be newly added to this term.
  */
-includeIneligible: boolean, 
-/**
- * Only the levels of the person's own programme: no graduate courses
- * for an undergraduate, no undergraduate ones for a graduate student.
- */
-ownLevels: boolean, keys: Array<string>, input: string, action: FinderAction | null, 
+includeIneligible: boolean, keys: Array<string>, input: string, action: FinderAction | null, 
 /**
  * The first matching row to return.
  */
@@ -1932,10 +1932,14 @@ stored: number,
 ineligible: number, 
 /**
  * Whether the person studies for a graduate degree in the term on
- * screen, which `FinderRequest::own_levels` narrows to; none while the
- * study history does not say.
+ * screen; none while the study history does not say.
  */
-graduate: boolean | null, activeSlots: Array<string>, 
+graduate: boolean | null, 
+/**
+ * Whether the list keeps to that programme's levels, as this device's
+ * `settings.finderOwnLevels` says.
+ */
+ownLevels: boolean, activeSlots: Array<string>, 
 /**
  * Catalog offering IDs on the timetable an add would put them on.
  */

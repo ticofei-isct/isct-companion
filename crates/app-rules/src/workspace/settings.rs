@@ -209,6 +209,7 @@ pub fn settings_parts(
         "restoreSchoolPage": settings.get("restoreSchoolPage"),
         "closeWindow": settings.get("closeWindow"),
         "showGrades": settings.get("showGrades"),
+        "finderOwnLevels": settings.get("finderOwnLevels"),
         "campusVpnOnDemand": settings.get("campusVpnOnDemand"),
         "campusVpnPublishers": settings.get("campusVpnPublishers"),
         "siteConsents": settings.get("siteConsents"),

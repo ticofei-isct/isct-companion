@@ -545,6 +545,9 @@ contract!(Settings {
     /// What closing the desktop window does; absent reads as `ask`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"ask\" | \"quit\" | \"background\""))] pub close_window: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub show_grades: Option<bool>,
+    /// Whether the course finder keeps to the levels of the person's own
+    /// programme (undergraduate or graduate); absent reads as off.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub finder_own_levels: Option<bool>,
     /// Whether this device connects the campus VPN when something uses the
     /// campus network (desktop only); absent reads as off.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub campus_vpn_on_demand: Option<bool>,

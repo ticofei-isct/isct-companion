@@ -71,10 +71,6 @@ pub struct FinderRequest {
     /// Explicitly include courses that cannot be newly added to this term.
     #[serde(default)]
     pub include_ineligible: bool,
-    /// Only the levels of the person's own programme: no graduate courses
-    /// for an undergraduate, no undergraduate ones for a graduate student.
-    #[serde(default)]
-    pub own_levels: bool,
     #[serde(default)]
     pub keys: Vec<String>,
     #[serde(default)]
@@ -136,9 +132,11 @@ pub struct FinderPage {
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
     /// Whether the person studies for a graduate degree in the term on
-    /// screen, which `FinderRequest::own_levels` narrows to; none while the
-    /// study history does not say.
+    /// screen; none while the study history does not say.
     pub graduate: Option<bool>,
+    /// Whether the list keeps to that programme's levels, as this device's
+    /// `settings.finderOwnLevels` says.
+    pub own_levels: bool,
     pub active_slots: Vec<String>,
     /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,
@@ -246,7 +244,7 @@ pub fn page(
         .zip(&personal.eligible)
         .filter(|(_, eligible)| request.include_ineligible || **eligible)
         .map(|(course, _)| course)
-        .filter(|course| !request.own_levels || personal.own_level(course))
+        .filter(|course| !personal.own_levels || personal.own_level(course))
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
@@ -353,6 +351,7 @@ pub fn page(
         stored: catalog.courses.len(),
         ineligible: personal.ineligible,
         graduate: personal.graduate,
+        own_levels: personal.own_levels,
         active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
         commit_key,

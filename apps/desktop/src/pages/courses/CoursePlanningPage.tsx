@@ -75,11 +75,13 @@ export function CoursePlanningPage({
   academicIntentOrThrow: typeof workspaceActions.mutate;
 }) {
   const { courseViewTerm, cachedTimetable, setPreviewTerm } = quarter;
-  // The quarter the finder's conditions were made for; switching quarters resets them.
+  // The quarter the open course panels were opened in; another one closes them.
   const [finderTerm, setFinderTerm] = useState<TermId | null>(null);
   const finderCourseTerm = courseViewTerm ?? "2026-1Q";
   const finderYear = Number(finderCourseTerm.slice(0, 4));
-  const finderSession = JSON.stringify([locationKey, finderCourseTerm]);
+  // One search per visit: another quarter keeps it and swaps its quarter.
+  const finderSession = locationKey;
+  const termOverview = cachedTimetable?.overview ?? overview;
   const [activeFinderSession, setActiveFinderSession] = useState<string | null>(
     null,
   );
@@ -92,8 +94,11 @@ export function CoursePlanningPage({
     term: finderCourseTerm,
     session: finderSession,
     enabled: Boolean(overview && active && finderActive),
+    // Core's keys for this quarter, once its view is read.
     defaultKeys:
-      (cachedTimetable?.overview ?? overview)?.defaultFinderKeys ?? [],
+      termOverview?.term === finderCourseTerm
+        ? termOverview.defaultFinderKeys
+        : undefined,
   });
   // A course opened from the Courses timetable, shown over the syllabus panel.
   const [panelCourseId, setPanelCourseId] = useState<string | null>(null);
@@ -145,8 +150,7 @@ export function CoursePlanningPage({
     if (name)
       pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
   };
-  // Start from the quarter being planned ("curr" when it is the current one)
-  // and your own department; remove the department pill to search everywhere.
+  // A result or course opened in one quarter is not the next one's.
   if (finderTerm !== courseTerm) {
     setFinderTerm(courseTerm);
     setPanelCourseId(null);
@@ -397,13 +401,10 @@ export function CoursePlanningPage({
         term={courseTerm}
         overview={workspaceView}
         cachedPlanning={cachedTimetable?.planning}
-        onSelectTerm={(term) => {
-          setPreviewTerm(term);
-          setActiveFinderSession(null);
-        }}
+        // The search stays open and follows the quarter (`useFinder`).
+        onSelectTerm={setPreviewTerm}
         readOnly={readOnly}
         mutate={async (intent) => {
-          if (intent.kind === "selectTerm") setActiveFinderSession(null);
           try {
             return await academicIntentOrThrow(intent);
           } catch (error) {

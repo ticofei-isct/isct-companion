@@ -17,10 +17,12 @@ const MOST = 1000;
 
 /**
  * The finder's one owner, shared by the timetable (slot highlight, placed
- * codes) and the search panel. One state of (keys, input, unavailable shown,
- * own levels only) is one Core request: typing is latest-wins, actions (commit, time toggle,
- * paste) run in order so each starts from the keys Core returned for the
- * previous one, and a key replacement drops the actions still in flight.
+ * codes) and the search panel. One state of (quarter, keys, input,
+ * unavailable shown) is one Core request: typing is latest-wins, actions
+ * (commit, time toggle, paste) run in order so each starts from the keys
+ * Core returned for the previous one, and a key replacement drops the
+ * actions still in flight. Another quarter swaps the quarter's own keys and
+ * keeps the rest.
  */
 export type Finder = {
   /** Core's keys for the current conditions. */
@@ -37,8 +39,6 @@ export type Finder = {
   slots: Set<string>;
   placedOfferingIds: Set<string>;
   includeIneligible: boolean;
-  /** Only the levels of the person's own programme (`ownLevels`). */
-  ownLevels: boolean;
   /** The request number of the shown page; later requests have larger ones. */
   shown: number;
   /** The number of the latest request sent. */
@@ -49,18 +49,20 @@ export type Finder = {
   replace(update: string[] | ((current: string[]) => string[])): void;
   paste(text: string): Promise<FinderPage | undefined>;
   showIneligible(show: boolean): void;
-  showOwnLevels(only: boolean): void;
   loadMore(): void;
 };
 
 type State = {
   identity: string;
+  /** The quarter `defaults` are Core's keys for. */
   term: string;
+  /** The keys that quarter started with, swapped out for the next one's;
+   * none until Core names them. */
+  defaults: string[] | null;
   keys: string[];
   pending: string[];
   input: string;
   includeIneligible: boolean;
-  ownLevels: boolean;
   page?: FinderPage;
   rows: FinderRowView[];
   shown: number;
@@ -72,6 +74,8 @@ type State = {
   tail: Promise<unknown>;
   /** A search waiting for the actions in flight. */
   searchAfter: boolean;
+  /** A search asked for while the finder was off, sent once it is on. */
+  searchWhenEnabled: boolean;
   /** The input of the last search sent, so a repeat is not sent again. */
   searched?: string;
   loadingMore: boolean;
@@ -88,11 +92,12 @@ export function useFinder({
 }: {
   year: number;
   term: string;
-  /** A new session (a route visit, a term) starts with no input or page. */
+  /** A new session (a route visit) starts with no input or page. */
   session: string;
   enabled: boolean;
-  /** The conditions a newly opened term starts with. */
-  defaultKeys: string[];
+  /** Core's keys for the quarter on screen (its quarter); none while its
+   * view is still being read. */
+  defaultKeys: string[] | undefined;
 }): Finder {
   const [, render] = useReducer((count: number) => count + 1, 0);
   const live = useRef({ year, term, enabled });
@@ -106,14 +111,13 @@ export function useFinder({
     if (previous) previous.generation += 1;
     state.current = {
       identity: session,
-      term,
-      keys:
-        previous && previous.term === term ? previous.keys : [...defaultKeys],
+      // The keys stay; the effect below swaps the quarter's own.
+      term: previous?.term ?? term,
+      defaults: previous ? previous.defaults : (defaultKeys ?? null),
+      keys: previous ? previous.keys : [...(defaultKeys ?? [])],
       pending: [],
       input: "",
       includeIneligible: false,
-      // Set once, it holds for every quarter.
-      ownLevels: previous?.ownLevels ?? false,
       rows: [],
       shown: previous?.sent ?? 0,
       sent: previous?.sent ?? 0,
@@ -121,6 +125,7 @@ export function useFinder({
       actions: 0,
       tail: Promise.resolve(),
       searchAfter: false,
+      searchWhenEnabled: false,
       loadingMore: false,
       slots: null,
     };
@@ -134,7 +139,6 @@ export function useFinder({
     keys: s.keys,
     input: s.input,
     includeIneligible: s.includeIneligible,
-    ownLevels: s.ownLevels,
     offset: 0,
     limit,
   });
@@ -154,7 +158,8 @@ export function useFinder({
     render();
   };
   function search(limit = PAGE) {
-    if (!live.current.enabled) return;
+    s.searchWhenEnabled = !live.current.enabled;
+    if (s.searchWhenEnabled) return;
     if (s.actions) {
       s.searchAfter = true;
       return;
@@ -208,18 +213,49 @@ export function useFinder({
       });
     return run;
   }
+  /** New keys, with the actions in flight dropped. */
+  function replace(update: string[] | ((current: string[]) => string[])) {
+    s.keys = typeof update === "function" ? update(s.keys) : update;
+    s.generation += 1;
+    s.actions = 0;
+    s.tail = Promise.resolve();
+    s.pending = [];
+    s.slots = null;
+    s.searchAfter = false;
+    search();
+    render();
+  }
   function commit(key: string) {
     s.input = "";
     s.pending = [...s.pending, key];
     act({ kind: "commit", key }).catch(() => undefined);
   }
 
-  // A new session searches once it is enabled; an action may have started it.
+  // Another quarter on screen swaps the quarter's own keys for its own and
+  // keeps the rest: the other conditions, the text typed and the page shown
+  // until the new one answers.
+  const defaultsKey = defaultKeys?.join("\n");
   useEffect(() => {
-    if (!enabled || started.current === session) return;
-    started.current = session;
-    if (s.sent === s.shown && !s.actions) search();
-  }, [enabled, session]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!defaultKeys || (s.defaults && s.term === term)) return;
+    const old = s.defaults ?? [];
+    const kept = s.keys.filter((key) => !old.includes(key));
+    s.term = term;
+    s.defaults = defaultKeys;
+    replace([...defaultKeys.filter((key) => !kept.includes(key)), ...kept]);
+  }, [term, defaultsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new session searches once it is enabled and its quarter's keys are
+  // known; an action or a quarter's keys may have started it. A search asked
+  // for while the finder was off (another quarter's view being read) is sent
+  // once it is on again.
+  const ready = s.defaults !== null;
+  useEffect(() => {
+    if (!enabled || !ready) return;
+    if (started.current !== session) {
+      started.current = session;
+      if (s.sent === s.shown && !s.actions) search();
+    } else if (s.searchWhenEnabled) search();
+  }, [enabled, ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Committed records the finder reads, or a change to the shown year's
   // catalog, refresh the current page with as many rows as are loaded.
@@ -265,7 +301,6 @@ export function useFinder({
     slots,
     placedOfferingIds: new Set(s.page?.placedOfferingIds ?? []),
     includeIneligible: s.includeIneligible,
-    ownLevels: s.ownLevels,
     shown: s.shown,
     issued: () => s.sent,
     type(value, query = true) {
@@ -287,24 +322,10 @@ export function useFinder({
       // A failure is shown as the finder's error.
       act({ kind: "toggleTime", key, append }).catch(() => undefined);
     },
-    replace(update) {
-      s.keys = typeof update === "function" ? update(s.keys) : update;
-      s.generation += 1;
-      s.actions = 0;
-      s.tail = Promise.resolve();
-      s.pending = [];
-      s.slots = null;
-      s.searchAfter = false;
-      search();
-      render();
-    },
+    replace,
     paste: (text) => act({ kind: "paste", text }),
     showIneligible(show) {
       s.includeIneligible = show;
-      search();
-    },
-    showOwnLevels(only) {
-      s.ownLevels = only;
       search();
     },
     loadMore() {

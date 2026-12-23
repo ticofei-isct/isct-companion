@@ -149,7 +149,6 @@ impl FinderCache {
                 year,
                 term,
                 include_ineligible: false,
-                own_levels: false,
                 keys: overview.default_finder_keys,
                 input: String::new(),
                 action: None,

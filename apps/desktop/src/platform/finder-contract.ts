@@ -3,12 +3,6 @@ import type { FinderRequest as CoreFinderRequest } from "../generated/persistenc
 /** Core fills every omitted field with its default (no conditions, the
  * first page of 100 rows). */
 type Optional =
-  | "includeIneligible"
-  | "ownLevels"
-  | "keys"
-  | "input"
-  | "action"
-  | "offset"
-  | "limit";
+  "includeIneligible" | "keys" | "input" | "action" | "offset" | "limit";
 export type FinderRequest = Omit<CoreFinderRequest, Optional> &
   Partial<Pick<CoreFinderRequest, Optional>>;

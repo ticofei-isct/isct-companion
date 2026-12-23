@@ -139,6 +139,10 @@ pub struct FinderPersonal {
     /// Whether the person studies for a graduate degree in the term on
     /// screen; none while the study history does not say.
     pub(crate) graduate: Option<bool>,
+    /// Only the levels of that programme: no graduate courses for an
+    /// undergraduate, no undergraduate ones for a graduate student. A
+    /// setting of this device, kept until the person turns it off.
+    pub(crate) own_levels: bool,
 }
 impl FinderPersonal {
     pub fn new(workspace: &Value, catalog: &FinderCatalog, term: &str) -> Result<Self, RuleError> {
@@ -211,6 +215,10 @@ impl FinderPersonal {
             elsewhere,
             passed,
             graduate: planned.graduate(),
+            own_levels: workspace
+                .pointer("/settings/finderOwnLevels")
+                .and_then(Value::as_bool)
+                == Some(true),
         })
     }
     /// Whether a catalog row is of the person's own programme: 100 to 300

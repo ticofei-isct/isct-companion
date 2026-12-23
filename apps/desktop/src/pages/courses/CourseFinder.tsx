@@ -6,6 +6,8 @@ import {
   Paper,
   EmptyState,
   Skeleton,
+  Switch,
+  Tooltip,
   UiButton,
 } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +20,7 @@ import type { TermId } from "../../lib/model";
 import type { FinderRowView } from "../../platform/finder-query";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
+import { workspaceActions } from "../../store/workspace";
 import { heldText } from "../../lib/sync-text";
 import i18n, { t } from "../../i18n";
 import type { Finder } from "./useFinder";
@@ -75,7 +78,11 @@ export function CourseFinder({
   // searches what was typed, whatever the list shows.
   const [active, setActive] = useState(-1);
   // The year an add goes to; the clashes shown are still the year on screen's.
-  const [targetYear, setTargetYear] = useState(year);
+  // Another year on screen starts from that year again.
+  const [target, setTarget] = useState({ shown: year, year });
+  const targetYear = target.shown === year ? target.year : year;
+  const setTargetYear = (item: number) =>
+    setTarget({ shown: year, year: item });
   const targetTerm = `${targetYear}${term.slice(4)}` as TermId;
   const {
     error,
@@ -157,6 +164,23 @@ export function CourseFinder({
   // Core says whether the person studies for a graduate degree; while the
   // study history does not say, there is no programme to keep to.
   const graduate = view?.graduate ?? null;
+  // The switch moves when clicked; once Core's page reads the stored
+  // setting, the page says what the list keeps to.
+  const [clickedOwnLevels, setClickedOwnLevels] = useState<boolean | null>(
+    null,
+  );
+  if (clickedOwnLevels !== null && view?.ownLevels === clickedOwnLevels)
+    setClickedOwnLevels(null);
+  const ownLevels = clickedOwnLevels ?? view?.ownLevels ?? false;
+  const keepOwnLevels = (on: boolean) => {
+    setClickedOwnLevels(on);
+    workspaceActions
+      .setSettings({ finderOwnLevels: on })
+      .catch((reason: unknown) => {
+        setClickedOwnLevels(null);
+        setError(errorText(reason));
+      });
+  };
   const live = view?.live ?? "";
   const rows = finder.rows;
   const total = view?.total ?? 0;
@@ -189,7 +213,7 @@ export function CourseFinder({
     term,
     finder.keys,
     showUnavailable,
-    finder.ownLevels,
+    view?.ownLevels,
   ]);
   useEffect(() => {
     resultsRef.current?.scrollTo?.({ top: 0 });
@@ -335,17 +359,19 @@ export function CourseFinder({
             </UiButton>
           )}
           {graduate !== null && (
-            <UiButton
-              type="button"
-              aria-pressed={finder.ownLevels}
-              onClick={() => finder.showOwnLevels(!finder.ownLevels)}
-            >
-              {t(
-                graduate
-                  ? "courses.finder.ownLevels.graduate"
-                  : "courses.finder.ownLevels.undergraduate",
-              )}
-            </UiButton>
+            <Tooltip label={t("courses.finder.ownLevels.hint")}>
+              <span className="finderOwnLevels">
+                <Switch
+                  checked={ownLevels}
+                  onCheckedChange={keepOwnLevels}
+                  label={t(
+                    graduate
+                      ? "courses.finder.ownLevels.graduate"
+                      : "courses.finder.ownLevels.undergraduate",
+                  )}
+                />
+              </span>
+            </Tooltip>
           )}
           {departments.length > 0 && (
             <UiButton

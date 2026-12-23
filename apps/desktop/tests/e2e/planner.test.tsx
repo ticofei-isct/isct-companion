@@ -7,6 +7,7 @@ import {
   click,
   chooseOption,
   courseFor,
+  applySettings,
   mountApp,
   offering,
   overviewFor,
@@ -178,6 +179,7 @@ function finderPage(
     missingCodes: [],
     ineligibleCodes: [],
     graduate: options.graduate ?? null,
+    ownLevels: core.workspace.settings.finderOwnLevels === true,
     catalogVersion: 1,
     contentRevision: `${core.seq}`,
     reads: FINDER_READS,
@@ -993,14 +995,18 @@ describe("course eligibility", () => {
       widened: [hidden],
       eligibility,
     };
-    app = await mountPlanner({ handle: finderHandler(options) });
-    const { host } = app;
+    app = await mountPlanner({
+      handle: finderHandler(options),
+      apply: applySettings,
+    });
+    const { host, core } = app;
     const input = await enablePlanning(app);
-    const ownLevels = "Undergraduate courses only (100–300)";
+    const ownLevels = () =>
+      host.querySelector<HTMLButtonElement>('.finderOwnLevels [role="switch"]');
     await typeInto(input, "gra");
     // While the study history does not say, there is no programme to keep to.
     await settled(() => expect(host.textContent).toContain(eligible.title));
-    expect(buttonByText(host, ownLevels)).toBeUndefined();
+    expect(ownLevels()).toBeNull();
     options.graduate = false;
     await typeInto(input, "graph");
 
@@ -1034,19 +1040,25 @@ describe("course eligibility", () => {
     await settled(() => expect(host.textContent).toContain("Only When Shown"));
     expect(add.disabled).toBe(true);
 
-    // An undergraduate can keep to 100–300 level courses; the next search
-    // asks Core for them alone.
-    const only = await required(
-      () => buttonByText(host, ownLevels),
-      "the own-levels switch",
+    // An undergraduate can keep to 100–300 level courses. The switch turns
+    // on as it is clicked and stays on: this device stores it, and Core's
+    // next page reads it.
+    const only = await required(ownLevels, "the own-levels switch");
+    expect(only.closest(".finderOwnLevels")?.textContent).toBe(
+      "Undergraduate only",
     );
-    expect(only.getAttribute("aria-pressed")).toBe("false");
+    expect(only.getAttribute("aria-checked")).toBe("false");
     await click(only);
-    await settled(() => expect(only.getAttribute("aria-pressed")).toBe("true"));
-    const last = app.core.commands("finder_query").at(-1)!.args.request as {
-      ownLevels?: boolean;
-    };
-    expect(last.ownLevels).toBe(true);
+    expect(only.getAttribute("aria-checked")).toBe("true");
+    await settled(() =>
+      expect(core.workspace.settings.finderOwnLevels).toBe(true),
+    );
+    await settled(() =>
+      expect(core.commands("finder_query").at(-1)!.args.request).toMatchObject({
+        input: "graph",
+      }),
+    );
+    expect(ownLevels()?.getAttribute("aria-checked")).toBe("true");
   }, 60_000);
 
   it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {
@@ -1706,10 +1718,20 @@ describe("the year and quarter picker", () => {
       termId: term,
       title: `Cached ${term}`,
     });
+    const planner = plannerQueries(TERMS);
     app = await mountPlanner({
       workspace,
       queries: {
-        ...plannerQueries(TERMS),
+        ...planner,
+        // Core starts each quarter's search from that quarter.
+        workspaceOverview: (query: unknown, core: FakeCore) => ({
+          ...planner.workspaceOverview(query, core),
+          defaultFinderKeys: [
+            (
+              (query as { term: string }).term || core.workspace.selectedTerm
+            ).slice(5),
+          ],
+        }),
         planningWeek: (query: unknown) =>
           planningWeekFor({
             ...workspace,
@@ -1732,6 +1754,25 @@ describe("the year and quarter picker", () => {
       },
     });
     const { host, core } = app;
+    const searched = () =>
+      core.commands("finder_query").at(-1)?.args.request as
+        | {
+            term: string;
+            keys: string[];
+            input: string;
+            action?: FinderAction | null;
+          }
+        | undefined;
+    const input = await enablePlanning(app);
+    await typeInto(input, "graph");
+    await clickSlot(app, 0, true);
+    await settled(() =>
+      expect(searched()).toMatchObject({
+        keys: ["3Q"],
+        action: { kind: "toggleTime" },
+      }),
+    );
+    const { key: time } = searched()!.action as { key: string };
 
     const expanded = await required(
       () => host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear"),
@@ -1836,5 +1877,16 @@ describe("the year and quarter picker", () => {
       ).toBe("true"),
     );
     expect(timetableTitles(host)).toContain("Cached 2025-2Q");
+    // The search went along: what was typed and the time picked stay, and
+    // only the quarter's own condition followed the quarter.
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe("graph");
+    await settled(() =>
+      expect(searched()).toMatchObject({
+        term: "2025-2Q",
+        input: "graph",
+        keys: ["2Q", time],
+      }),
+    );
   }, 60_000);
 });
