@@ -55,6 +55,7 @@ function CoursesBody({
   openEvent,
   addTerm,
   addRequired,
+  history,
   openClashes,
   side,
   panel,
@@ -89,6 +90,8 @@ function CoursesBody({
   addTerm: () => void;
   /** Opens the department's required courses to add. */
   addRequired: () => void;
+  /** Undo and Redo over the plan's edits. */
+  history?: ReactNode;
   /** Shows the year's clashes over the search panel. */
   openClashes: () => void;
   /** The syllabus search panel. */
@@ -212,6 +215,7 @@ function CoursesBody({
                 : t("courses.refreshTimetable")}
             </Button>
           )}
+          {canEdit && history}
           {canEdit && (
             <UiButton className="button" onClick={addRequired}>
               {t("courses.required.open")}

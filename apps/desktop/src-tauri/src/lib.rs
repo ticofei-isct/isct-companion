@@ -454,6 +454,7 @@ pub fn run() {
             commands::read_models::clash_groups,
             commands::read_models::prepare_finder,
             commands::workspace::commit,
+            commands::workspace::plan_history,
             commands::workspace::run_scheduled_task,
             commands::reset::reset,
             commands::reset::reset_preview,

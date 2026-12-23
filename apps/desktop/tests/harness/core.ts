@@ -288,6 +288,11 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
         return idleSync();
       case "sync_hint":
         return null;
+      case "plan_history": {
+        // Core numbers each plan edit; the latest is the one Undo takes back.
+        const steps = intents.filter((i) => i.kind === "editPlan").length;
+        return { undo: steps || null, redo: null };
+      }
       default:
         return null;
     }

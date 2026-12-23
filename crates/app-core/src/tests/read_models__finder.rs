@@ -264,9 +264,11 @@ fn a_quarter_not_published_yet_is_planned_from_the_year_before() {
 
     let added = mutate(
         &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2027-3Q".into(),
-            offerings: vec![science("202602427")],
+        WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Add {
+                term_id: "2027-3Q".into(),
+                offerings: vec![science("202602427")],
+            },
         },
     );
     let planned = scheduled_courses(&added.workspace, "2027-3Q");
@@ -635,9 +637,11 @@ fn planned_year(name: &str, offerings: &[Value], planned: &[&str]) -> (DataStore
         .filter(|row| planned.contains(&text(row, "id")));
     mutate(
         &WorkspaceService::new(store.clone()),
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-1Q".into(),
-            offerings: chosen.cloned().collect(),
+        WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Add {
+                term_id: "2026-1Q".into(),
+                offerings: chosen.cloned().collect(),
+            },
         },
     );
     (store, FinderCache::default())
@@ -760,9 +764,11 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .to_owned();
     mutate(
         &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2027-1Q".into(),
-            offerings: vec![offerings[2].clone()],
+        WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Add {
+                term_id: "2027-1Q".into(),
+                offerings: vec![offerings[2].clone()],
+            },
         },
     );
     let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();

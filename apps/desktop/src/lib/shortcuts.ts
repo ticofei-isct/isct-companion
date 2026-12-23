@@ -46,3 +46,17 @@ export const shortcutPage = (
   const page = railPageOrder[index];
   return page && available.includes(page) ? page : undefined;
 };
+
+/** Undo or Redo for a key press, by the platform's own keys: the primary
+ * modifier with Z, with Shift for Redo, and Ctrl+Y on Windows. */
+export const historyShortcut = (
+  event: ShortcutKey,
+  os: NativeOs | undefined,
+): "undo" | "redo" | undefined => {
+  const primary = os === "windows" ? event.ctrlKey : event.metaKey;
+  if (!primary || event.altKey) return undefined;
+  const key = event.key.toLowerCase();
+  if (key === "z") return event.shiftKey ? "redo" : "undo";
+  if (key === "y" && os === "windows" && !event.shiftKey) return "redo";
+  return undefined;
+};

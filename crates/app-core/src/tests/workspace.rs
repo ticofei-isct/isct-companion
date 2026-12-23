@@ -52,23 +52,27 @@ fn settings_patch(fields: Value) -> WorkspaceIntent {
 }
 
 fn add_courses(term: &str, offerings: Vec<Value>) -> WorkspaceIntent {
-    WorkspaceIntent::AddCatalogCourses {
-        term_id: term.into(),
-        offerings,
+    WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Add {
+            term_id: term.into(),
+            offerings,
+        },
     }
 }
 
-fn undo_courses(term: &str, offerings: &[&str]) -> WorkspaceIntent {
-    WorkspaceIntent::UndoCatalogCourses {
-        term_id: term.into(),
-        offering_ids: offerings.iter().map(|id| (*id).to_owned()).collect(),
+/// Takes back the plan step Undo now names, and no other.
+fn undo_step(service: &WorkspaceService) -> WorkspaceIntent {
+    WorkspaceIntent::UndoPlanEdit {
+        step: service.plan_history().undo,
     }
 }
 
 fn remove_plan(term: &str, course: &str) -> WorkspaceIntent {
-    WorkspaceIntent::RemoveCatalogPlans {
-        course_ids: vec![course.into()],
-        term_id: term.into(),
+    WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Remove {
+            course_ids: vec![course.into()],
+            term_id: term.into(),
+        },
     }
 }
 
@@ -920,7 +924,10 @@ pub(crate) fn mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> Rea
 }
 
 fn try_mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> Result<ReadBack, DataError> {
-    if let WorkspaceIntent::AddCatalogCourses { offerings, .. } = &intent {
+    if let WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Add { offerings, .. },
+    } = &intent
+    {
         service.store.catalog_upsert_offerings(offerings).unwrap();
     }
     service.apply(intent)
@@ -1655,11 +1662,13 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
         .as_str()
         .unwrap()
         .to_owned();
-    let replace = |offering: &str, to: &str| WorkspaceIntent::ReplaceCatalogPlan {
-        course_id: course_id.clone(),
-        term_id: "2026-4Q".into(),
-        offering_id: offering.into(),
-        to_term_id: to.into(),
+    let replace = |offering: &str, to: &str| WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Replace {
+            course_id: course_id.clone(),
+            term_id: "2026-4Q".into(),
+            offering_id: offering.into(),
+            to_term_id: to.into(),
+        },
     };
     let planned = |workspace: &Value| -> Vec<String> {
         let mut plans: Vec<_> = rows(workspace, "planItems")
@@ -1698,7 +1707,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     let moved = run(&service, replace("202630020", "2027-4Q")).unwrap();
     assert_eq!(planned(&moved), ["2027-3Q 202630020", "2027-4Q 202630020"]);
     assert_eq!(notes(&moved), ["202630020 ask first"]);
-    let undone = run(&service, undo_courses("2027-4Q", &["202630020"])).unwrap();
+    let undone = run(&service, undo_step(&service)).unwrap();
     assert_eq!(planned(&undone), before);
 
     // Another class takes the note along, and undo gives it back.
@@ -1708,9 +1717,20 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
         ["2026-3Q 202630021", "2026-4Q 202630021"]
     );
     assert_eq!(notes(&changed), ["202630021 ask first"]);
-    let undone = run(&service, undo_courses("2026-4Q", &["202630021"])).unwrap();
+    let undone = run(&service, undo_step(&service)).unwrap();
     assert_eq!(planned(&undone), before);
     assert_eq!(notes(&undone), ["202630020 ask first"]);
+    // Redo brings the class back with its note; Undo then goes back step by
+    // step, past the add.
+    let redo = WorkspaceIntent::RedoPlanEdit { step: None };
+    let redone = run(&service, redo).unwrap();
+    assert_eq!(planned(&redone), ["2026-3Q 202630021", "2026-4Q 202630021"]);
+    assert_eq!(notes(&redone), ["202630021 ask first"]);
+    let back = || WorkspaceIntent::UndoPlanEdit { step: None };
+    assert_eq!(planned(&run(&service, back()).unwrap()), before);
+    assert!(planned(&run(&service, back()).unwrap()).is_empty());
+    assert_eq!(service.plan_history().undo, None);
+    run(&service, WorkspaceIntent::RedoPlanEdit { step: None }).unwrap();
 
     // A class the catalog does not hold takes nothing off.
     assert!(service.apply(replace("202699999", "2026-4Q")).is_err());
@@ -1773,7 +1793,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
 
     // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
     // one.
-    let undo = || undo_courses("2026-3Q", &["202630020"]);
+    let step = service.plan_history().undo;
+    let undo = || WorkspaceIntent::UndoPlanEdit { step };
     let undone = run(&service, undo()).unwrap();
     assert_eq!(live_plans(&undone), before);
     assert!(matches!(
@@ -1890,10 +1911,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     );
     assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
-    let undone = mutate(
-        &service,
-        undo_courses("2026-3Q", &["202630010", "202630020"]),
-    );
+    let undone = mutate(&service, undo_step(&service));
     assert_eq!(live_plans(&undone.workspace), before_batch);
 
     let backup = backup::BackupService::new(service.store.clone());
@@ -1908,6 +1926,13 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         service.apply(undo()),
         Err(DataError::InvalidInput(_))
     ));
+    // The restore changed what the last add placed: Undo leaves the restored
+    // plan alone and keeps no step to go back to.
+    assert!(matches!(
+        service.apply(WorkspaceIntent::UndoPlanEdit { step: None }),
+        Err(DataError::Conflict(_))
+    ));
+    assert_eq!(service.plan_history().undo, None);
     assert_eq!(
         live_plans(&service.read_back().unwrap().workspace),
         before_batch
@@ -2072,7 +2097,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
         let (finished_tx, finished_rx) = mpsc::channel();
         let current = &service;
         let undo = scope.spawn(move || {
-            let result = current.commit(undo_courses("2026-3Q", &["202630010"]));
+            let result = current.commit(WorkspaceIntent::UndoPlanEdit { step: None });
             finished_tx.send(()).unwrap();
             result
         });
@@ -2326,6 +2351,10 @@ fn a_course_note_shows_on_every_class_until_it_is_emptied() {
         note_of(&service.read_back().unwrap()),
         Some(json!("bring the laptop"))
     );
+    mutate(&service, remove_plan("2027-3Q", id));
+    // Undo puts the last plan back, note and all.
+    let undone = mutate(&service, undo_step(&service));
+    assert_eq!(note_of(&undone), Some(json!("bring the laptop")));
     mutate(&service, remove_plan("2027-3Q", id));
     mutate(&service, add_courses("2026-3Q", vec![offering]));
     assert_eq!(notes(&service.read_back().unwrap()), vec![None; 4]);

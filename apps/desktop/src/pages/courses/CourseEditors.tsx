@@ -11,6 +11,7 @@ import { tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
 import { courseEditors, useCourseEditors } from "../../store/course-editors";
+import { editPlan } from "../../store/plan-edits";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseEditor, EventEditor, TermDialog } from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
@@ -122,26 +123,23 @@ export function CourseEditors({
           onDelete={
             editorCourse && (placement?.owned || canRemovePlan)
               ? async () => {
-                  await academicIntentOrThrow(
-                    placement?.owned
-                      ? {
-                          kind: "deleteCourseBatch",
-                          courses: [editedRow(editorCourse)],
-                        }
-                      : {
-                          kind: "removeCatalogPlans",
-                          courseIds: [editorCourse.id],
-                          termId: courseEditor.term,
-                        },
-                  );
+                  if (placement?.owned) {
+                    await academicIntentOrThrow({
+                      kind: "deleteCourseBatch",
+                      courses: [editedRow(editorCourse)],
+                    });
+                    notify.info(t("app.courseDeleted"));
+                  } else
+                    await editPlan(
+                      academicIntentOrThrow,
+                      {
+                        kind: "remove",
+                        courseIds: [editorCourse.id],
+                        termId: courseEditor.term,
+                      },
+                      t("courses.coursePlanRemoved"),
+                    );
                   courseEditors.editCourse(null);
-                  notify.info(
-                    t(
-                      placement?.owned
-                        ? "app.courseDeleted"
-                        : "courses.coursePlanRemoved",
-                    ),
-                  );
                 }
               : undefined
           }

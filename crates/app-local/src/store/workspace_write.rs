@@ -2,14 +2,27 @@
 use super::catalog_store::{catalog_offering_in, catalog_years_in};
 use super::*;
 use app_rules::workspace::{course_ids, dates::Term};
+use std::cell::RefCell;
 
 pub(super) fn put_user_record_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    table: &str,
+    value: Value,
+    actor: &str,
+    expected_rev: Option<u64>,
+) -> Result<Value, DataError> {
+    put_user_record_change(transaction, table, value, actor, expected_rev).map(|(stored, _)| stored)
+}
+
+/// Saves a user record and answers it as stored, with the stored row it
+/// replaced (`None` when it is new).
+fn put_user_record_change(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     mut value: Value,
     actor: &str,
     expected_rev: Option<u64>,
-) -> Result<Value, DataError> {
+) -> Result<(Value, Option<Value>), DataError> {
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
     }
@@ -101,13 +114,11 @@ pub(super) fn put_user_record_in_transaction(
     )?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    match previous {
-        Some(old) if !changed => Ok(old),
-        _ => {
-            upsert_row(transaction, table, &value, true)?;
-            Ok(value)
-        }
+    if let Some(old) = previous.as_ref().filter(|_| !changed) {
+        return Ok((old.clone(), previous));
     }
+    upsert_row(transaction, table, &value, true)?;
+    Ok((value, previous))
 }
 
 fn device_id(transaction: &rusqlite::Transaction<'_>, actor: &str) -> Result<String, DataError> {
@@ -116,13 +127,14 @@ fn device_id(transaction: &rusqlite::Transaction<'_>, actor: &str) -> Result<Str
         .unwrap_or_else(|| actor.to_owned()))
 }
 
-pub(super) fn delete_user_record_in_transaction(
+/// Deletes a user record and answers its tombstone with the row it was.
+pub(super) fn delete_user_record_change(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     id: &str,
     actor: &str,
     expected_rev: Option<u64>,
-) -> Result<Option<Value>, DataError> {
+) -> Result<Option<(Value, Value)>, DataError> {
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
     }
@@ -165,7 +177,7 @@ pub(super) fn delete_user_record_in_transaction(
         &device,
     )?;
     upsert_row(transaction, table, &value, true)?;
-    Ok(Some(value))
+    Ok(Some((value, previous)))
 }
 
 #[cfg(feature = "agent")]
@@ -186,10 +198,74 @@ impl From<DataError> for AgentWriteError {
 /// provides revision-checked persistence inside one IMMEDIATE transaction.
 pub struct WorkspaceWrite<'transaction, 'connection> {
     pub(super) transaction: &'transaction rusqlite::Transaction<'connection>,
-    pub(super) actor: &'static str,
+    actor: &'static str,
+    /// Every row this write changed, in order, for an intent that can be
+    /// taken back.
+    journal: RefCell<Vec<RowChange>>,
+}
+
+/// One user row a workspace write changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowChange {
+    pub table: String,
+    pub id: String,
+    /// As stored before; `None` when the write made it.
+    pub before: Option<Value>,
+    /// As stored after; a deleted row is its tombstone.
+    pub after: Value,
+}
+
+impl<'transaction, 'connection> WorkspaceWrite<'transaction, 'connection> {
+    pub(super) fn new(
+        transaction: &'transaction rusqlite::Transaction<'connection>,
+        actor: &'static str,
+    ) -> Self {
+        Self {
+            transaction,
+            actor,
+            journal: RefCell::default(),
+        }
+    }
 }
 
 impl WorkspaceWrite<'_, '_> {
+    /// Where the journal stands now, to read what follows with `changes_since`.
+    pub fn journal_mark(&self) -> usize {
+        self.journal.borrow().len()
+    }
+
+    /// The rows changed since `mark`, in the order they were written.
+    pub fn changes_since(&self, mark: usize) -> Vec<RowChange> {
+        self.journal.borrow().get(mark..).unwrap_or_default().to_vec()
+    }
+
+    fn record(&self, table: &str, after: &Value, before: Option<Value>) {
+        if before.as_ref() == Some(after) {
+            return;
+        }
+        let id = after["id"].as_str().unwrap_or_default().to_owned();
+        self.journal.borrow_mut().push(RowChange {
+            table: table.to_owned(),
+            id,
+            before,
+            after: after.clone(),
+        });
+    }
+
+    /// One stored row of a user table, deleted or not.
+    pub fn row(&self, table: &str, id: &str) -> Result<Option<Value>, DataError> {
+        if !DataStore::user_table(table) {
+            return Err("table is not user-owned".into());
+        }
+        let raw: Option<String> = self
+            .transaction
+            .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
+    }
+
     /// The internal course id of a catalog offering (`course_keys`).
     pub fn offering_course_id(
         &self,
@@ -205,7 +281,10 @@ impl WorkspaceWrite<'_, '_> {
         value: Value,
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
-        put_user_record_in_transaction(self.transaction, table, value, self.actor, expected_rev)
+        let (stored, before) =
+            put_user_record_change(self.transaction, table, value, self.actor, expected_rev)?;
+        self.record(table, &stored, before);
+        Ok(stored)
     }
 
     pub fn delete(
@@ -214,7 +293,12 @@ impl WorkspaceWrite<'_, '_> {
         id: &str,
         expected_rev: Option<u64>,
     ) -> Result<Option<Value>, DataError> {
-        delete_user_record_in_transaction(self.transaction, table, id, self.actor, expected_rev)
+        let deleted =
+            delete_user_record_change(self.transaction, table, id, self.actor, expected_rev)?;
+        Ok(deleted.map(|(tombstone, before)| {
+            self.record(table, &tombstone, Some(before));
+            tombstone
+        }))
     }
 
     /// Every stored row of a user table, deleted ones included.

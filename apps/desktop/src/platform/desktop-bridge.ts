@@ -13,6 +13,7 @@ import type {
   ClashGroups,
   ClashGroupsRequest,
   FinderPage,
+  PlanHistoryState,
   RequiredCourses,
   RequiredCoursesRequest,
   SchoolPageAvailability,
@@ -284,6 +285,8 @@ export interface DesktopBridge
   requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
   /** The clashes of a year with the ways out of each. */
   clashGroups(request: ClashGroupsRequest): Promise<ClashGroups>;
+  /** What the planner's Undo and Redo would act on now. */
+  planHistory(): Promise<PlanHistoryState>;
   /** Builds the finder's catalog ahead of the first search. */
   prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
@@ -395,6 +398,7 @@ export function createTauriDesktopBridge(
     finderQuery: (request) => result("finder_query", { request }),
     requiredCourses: (request) => result("required_courses", { request }),
     clashGroups: (request) => result("clash_groups", { request }),
+    planHistory: () => result("plan_history"),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),

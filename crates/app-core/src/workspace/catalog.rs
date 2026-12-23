@@ -8,22 +8,8 @@ use app_rules::{
     },
 };
 
-#[derive(Clone)]
-pub(crate) struct CatalogAddReceipt {
-    term_id: String,
-    offering_ids: Vec<String>,
-    /// The plan rows it added or brought back.
-    added: Vec<Value>,
-    /// The plan rows it took off, as they were left.
-    removed: Vec<Value>,
-    /// Each course whose note it changed, with the note before.
-    notes: Vec<(String, Value)>,
-    #[cfg(feature = "agent")]
-    pub(crate) placements: Vec<CatalogPlacement>,
-}
-
-#[cfg(feature = "agent")]
-#[derive(Clone)]
+/// Where a catalog add planned one course in one quarter.
+#[cfg_attr(not(feature = "agent"), allow(dead_code))]
 pub(crate) struct CatalogPlacement {
     pub(crate) course_id: String,
     pub(crate) plan_id: String,
@@ -35,7 +21,7 @@ pub(super) fn add_catalog_courses(
     current: &Value,
     term_id: &str,
     offerings: Vec<Value>,
-) -> Result<CatalogAddReceipt, DataError> {
+) -> Result<(), DataError> {
     let offerings = offerings
         .iter()
         .map(|submitted| {
@@ -45,7 +31,7 @@ pub(super) fn add_catalog_courses(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    plan_catalog_courses(write, current, term_id, offerings)
+    plan_catalog_courses(write, current, term_id, offerings).map(|_| ())
 }
 
 /// Takes the draft of `course_id` out of the year of `term_id` and plans
@@ -56,11 +42,11 @@ pub(super) fn replace_catalog_plan(
     current: &Value,
     (course_id, term_id): (&str, &str),
     (offering_id, to_term_id): (&str, &str),
-) -> Result<CatalogAddReceipt, DataError> {
+) -> Result<(), DataError> {
     let note = note_of(write, current, course_id)?;
     let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
     let offerings = vec![serde_json::json!({ "id": offering_id })];
-    let mut receipt = add_catalog_courses(write, current, to_term_id, offerings)?;
+    add_catalog_courses(write, current, to_term_id, offerings)?;
     let offering = write
         .catalog_row(offering_id)?
         .ok_or("the catalog offering was not found")?;
@@ -68,14 +54,11 @@ pub(super) fn replace_catalog_plan(
     if class != course_id {
         if note.is_string() && note_of(write, current, &class)?.is_null() {
             set_note(write, current, &class, note)?;
-            receipt.notes.push((class, Value::Null));
         }
         // The class it left keeps no note of its own once nothing plans it.
-        let cleared = forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
-        receipt.notes.extend(cleared);
+        forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
     }
-    receipt.removed = removed;
-    Ok(receipt)
+    Ok(())
 }
 
 /// The academic year an offering belongs to (its catalog's, else the year it
@@ -100,7 +83,7 @@ pub(crate) fn plan_catalog_courses(
     current: &Value,
     term_id: &str,
     offerings: Vec<Value>,
-) -> Result<CatalogAddReceipt, DataError> {
+) -> Result<Vec<CatalogPlacement>, DataError> {
     let plan_year = validate_term(term_id)?.year;
     let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
     for offering in &offerings {
@@ -113,18 +96,10 @@ pub(crate) fn plan_catalog_courses(
         }
     }
     let language = ContentLanguage::of(current);
-    let mut offering_ids = offerings
-        .iter()
-        .map(|offering| string(offering, "id").map(str::to_string))
-        .collect::<Result<Vec<_>, _>>()?;
-    offering_ids.sort();
-    offering_ids.dedup();
-    // Work with persisted plan rows so receipt checks keep the record's own
+    // Work with persisted plan rows so a later Undo keeps the record's own
     // identity and revision even when its course is projected to another id.
     let mut descriptions = write.rows("manual_courses")?;
     let mut plans = write.rows("plan_items")?;
-    let mut added = Vec::new();
-    #[cfg(feature = "agent")]
     let mut placements = Vec::new();
     for offering in offerings {
         let offering_id = string(&offering, "id")?;
@@ -180,10 +155,8 @@ pub(crate) fn plan_catalog_courses(
                     )?,
                 };
                 plans.retain(|row| row["id"] != plan_id);
-                plans.push(row.clone());
-                added.push(row);
+                plans.push(row);
             }
-            #[cfg(feature = "agent")]
             placements.push(CatalogPlacement {
                 course_id: course_id.clone(),
                 plan_id,
@@ -191,15 +164,7 @@ pub(crate) fn plan_catalog_courses(
             });
         }
     }
-    Ok(CatalogAddReceipt {
-        term_id: term_id.into(),
-        offering_ids,
-        added,
-        removed: Vec::new(),
-        notes: Vec::new(),
-        #[cfg(feature = "agent")]
-        placements,
-    })
+    Ok(placements)
 }
 
 /// Delete every observed draft named by this action, including copies from
@@ -222,35 +187,4 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
     write
         .delete("plan_items", string(plan, "id")?, revision(plan))?
         .ok_or_else(|| DataError::storage("the catalog plan was not found"))
-}
-
-/// Reverses the last `AddCatalogCourses` of this session, provided its
-/// affected plans still match the add's result.
-pub(super) fn undo_catalog_courses(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    term_id: &str,
-    mut offering_ids: Vec<String>,
-    receipt: Option<CatalogAddReceipt>,
-) -> Result<(), DataError> {
-    validate_term(term_id)?;
-    offering_ids.sort();
-    offering_ids.dedup();
-    let receipt = receipt
-        .filter(|receipt| receipt.term_id == term_id && receipt.offering_ids == offering_ids)
-        .ok_or_else(|| "this add can no longer be undone".to_string())?;
-    let plans = write.rows("plan_items")?;
-    let unchanged = |row: &Value| plans.contains(row);
-    if !receipt.added.iter().chain(&receipt.removed).all(unchanged) {
-        return Err("this add can no longer be undone".into());
-    }
-    remove_catalog_plans(write, &receipt.added)?;
-    for row in receipt.removed {
-        let expected = revision(&row);
-        write.put("plan_items", row, expected)?;
-    }
-    for (course_id, note) in receipt.notes.into_iter().rev() {
-        set_note(write, current, &course_id, note)?;
-    }
-    Ok(())
 }

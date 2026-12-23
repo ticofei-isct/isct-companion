@@ -246,6 +246,24 @@ function recordedIntent<K extends WorkspaceIntent["kind"]>(
   return intent as Extract<WorkspaceIntent, { kind: K }>;
 }
 
+type PlanEdit = Extract<WorkspaceIntent, { kind: "editPlan" }>["edit"];
+/** The plan edits of `kind` the planner committed, in order. */
+function planEdits<K extends PlanEdit["kind"]>(
+  core: FakeCore,
+  kind: K,
+): Extract<PlanEdit, { kind: K }>[] {
+  return core.intents.flatMap((intent) =>
+    intent.kind === "editPlan" && intent.edit.kind === kind
+      ? [intent.edit as Extract<PlanEdit, { kind: K }>]
+      : [],
+  );
+}
+function recordedEdit<K extends PlanEdit["kind"]>(core: FakeCore, kind: K) {
+  const edit = planEdits(core, kind)[0];
+  if (!edit) throw new Error(`no ${kind} plan edit was recorded`);
+  return edit;
+}
+
 /* ------------------------------------------------------------------ *
  * Fixtures.
  * ------------------------------------------------------------------ */
@@ -627,8 +645,8 @@ describe("the course planner", () => {
         elsewhere: { [eligible.id]: ["2026-4Q"] },
       }),
       apply: (intent, core) => {
-        if (intent.kind === "addCatalogCourses") {
-          const rows = (intent.offerings as FinderCourse[]).map((row) =>
+        if (intent.kind === "editPlan" && intent.edit.kind === "add") {
+          const rows = (intent.edit.offerings as FinderCourse[]).map((row) =>
             courseFor(row),
           );
           core.publish(
@@ -669,7 +687,7 @@ describe("the course planner", () => {
     await settled(() =>
       expect(timetableTitles(host)).toEqual(["Graph Algorithms"]),
     );
-    const intent = recordedIntent(core, "addCatalogCourses");
+    const intent = recordedEdit(core, "add");
     expect(intent.termId).toBe("2026-3Q");
     expect((intent.offerings as FinderCourse[]).map((row) => row.id)).toEqual([
       eligible.id,
@@ -680,6 +698,36 @@ describe("the course planner", () => {
     // Core puts it in its own quarter, which is not the one on screen.
     await settled(() =>
       expect(document.body.textContent).toContain("Added to 2026 4Q"),
+    );
+
+    // Undo steps back through the plan's edits, from the toolbar or the
+    // platform's keys; a text field keeps the keys for its own text.
+    const steps = () =>
+      core.intents.filter((intent) => intent.kind === "undoPlanEdit");
+    const pressUndo = (target: Element) =>
+      act(async () => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "z",
+            metaKey: true,
+            bubbles: true,
+          }),
+        );
+      });
+    await pressUndo(input);
+    expect(steps()).toEqual([]);
+    await click(
+      await required(
+        () => host.querySelector<HTMLButtonElement>('[aria-label="Undo"]'),
+        "the toolbar's Undo",
+      ),
+    );
+    await pressUndo(document.body);
+    await settled(() =>
+      expect(steps()).toEqual([
+        { kind: "undoPlanEdit", step: null },
+        { kind: "undoPlanEdit", step: null },
+      ]),
     );
   }, 60_000);
 
@@ -859,8 +907,8 @@ describe("course eligibility", () => {
     app = await mountPlanner({
       handle: finderHandler({ courses: [eligible] }, (command, args) => {
         if (command === "commit") {
-          const intent = args.intent as { kind: string };
-          if (intent.kind === "addCatalogCourses")
+          const intent = args.intent as WorkspaceIntent;
+          if (intent.kind === "editPlan" && intent.edit.kind === "add")
             throw new Error("write failed");
         }
         return undefined;
@@ -1166,7 +1214,7 @@ describe("a clashing course", () => {
     expect(menuItem("2027 3Q")?.textContent).toContain("Clashes with Club");
     await click(menuItem("2028 3Q · no conflict")!);
     await settled(() =>
-      expect(recordedIntent(core, "replaceCatalogPlan")).toMatchObject({
+      expect(recordedEdit(core, "replace")).toMatchObject({
         courseId: sectioned.id,
         termId: FALLBACK,
         offeringId: sectioned.offeringId,
@@ -1183,7 +1231,7 @@ describe("a clashing course", () => {
     expect(notice()?.textContent).toContain("10:45–12:25");
 
     await click(button("Remove")!);
-    expect(recordedIntent(core, "removeCatalogPlans")).toMatchObject({
+    expect(recordedEdit(core, "remove")).toMatchObject({
       courseIds: [sectioned.id],
     });
     expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
@@ -1203,8 +1251,7 @@ describe("a clashing course", () => {
       () => panel()?.querySelector<HTMLElement>(".coursePanelFoot"),
       "the panel's actions",
     );
-    const moves = () =>
-      core.intents.filter((intent) => intent.kind === "replaceCatalogPlan");
+    const moves = () => planEdits(core, "replace");
     await click(
       await required(
         () => buttonByText(foot, "Move to another year"),
@@ -1305,9 +1352,9 @@ describe("required courses", () => {
     );
     await click(buttonByText(dialog, "Add 1 courses")!);
     await settled(() =>
-      expect(recordedIntent(core, "addCatalogCourses").offerings).toMatchObject(
-        [{ id: second.id }],
-      ),
+      expect(recordedEdit(core, "add").offerings).toMatchObject([
+        { id: second.id },
+      ]),
     );
     // The year's clashes come up next, here none.
     await settled(() =>

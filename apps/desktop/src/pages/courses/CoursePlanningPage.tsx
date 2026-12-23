@@ -12,13 +12,15 @@ import { t } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel, useYearClashes, type ClashChoice } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
+import { PlanHistoryButtons } from "./PlanHistoryButtons";
+import { editPlan, stepPlan } from "../../store/plan-edits";
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
@@ -166,44 +168,39 @@ export function CoursePlanningPage({
   const panelMove = useYearClashes(courseTerm, canMove).value?.moves[
     panelCourse?.id ?? ""
   ];
-  const undoAdd = (termId: string, offeringIds: string[]) =>
-    academicIntentOrThrow({ kind: "undoCatalogCourses", termId, offeringIds });
-  const offerUndo = (message: string, termId: string, offeringIds: string[]) =>
-    notify.undoable(
-      message,
-      () => void undoAdd(termId, offeringIds).catch(notify.error),
-    );
   const addRequiredCourses = async (rows: FinderRowView[]) => {
-    await academicIntentOrThrow({
-      kind: "addCatalogCourses",
-      termId: courseTerm,
-      offerings: rows.map((row) => row.course),
-    });
-    offerUndo(
+    await editPlan(
+      academicIntentOrThrow,
+      {
+        kind: "add",
+        termId: courseTerm,
+        offerings: rows.map((row) => row.course),
+      },
       t("courses.required.added", { count: rows.length }),
-      courseTerm,
-      rows.map((row) => row.course.id),
     );
     // They land in every quarter; the clashes among them show in one list.
     setPanelCourseId(null);
     setClashesOpen(true);
   };
-  /** One undoable write: the draft leaves its year and comes back in the
+  /** One undoable step: the draft leaves its year and comes back in the
    * class `offeringId` of `toTermId`. */
-  const replaceDraft = async (
+  const replaceDraft = (
     { courseId, termId }: { courseId: string; termId: string },
     { offeringId, toTermId }: { offeringId: string; toTermId: string },
     message: string,
-  ) => {
-    await academicIntentOrThrow({
-      kind: "replaceCatalogPlan",
-      courseId,
-      termId,
-      offeringId,
-      toTermId,
-    });
-    offerUndo(message, toTermId, [offeringId]);
-  };
+  ) =>
+    editPlan(
+      academicIntentOrThrow,
+      { kind: "replace", courseId, termId, offeringId, toTermId },
+      message,
+    );
+  /** One undoable step: the course's drafts leave the year of `termId`. */
+  const removeDraft = (courseId: string, termId: string) =>
+    editPlan(
+      academicIntentOrThrow,
+      { kind: "remove", courseIds: [courseId], termId },
+      t("courses.coursePlanRemoved"),
+    );
   const moveDraft = (
     courseId: string,
     title: string,
@@ -220,12 +217,7 @@ export function CoursePlanningPage({
     if (!courseId || !draftTerm) return;
     setResolving(true);
     try {
-      if (choice.kind === "remove")
-        await academicIntentOrThrow({
-          kind: "removeCatalogPlans",
-          courseIds: [courseId],
-          termId: draftTerm,
-        });
+      if (choice.kind === "remove") await removeDraft(courseId, draftTerm);
       else if (choice.kind === "class")
         await replaceDraft(
           { courseId, termId: draftTerm },
@@ -239,9 +231,11 @@ export function CoursePlanningPage({
       setResolving(false);
     }
   };
+  // The finder's own Undo takes back its last add, and only that.
+  const finderStep = useRef<number | null>(null);
   const addFinderCourses = async (rows: FinderRowView[]) => {
-    await academicIntentOrThrow({
-      kind: "addCatalogCourses",
+    finderStep.current = await editPlan(academicIntentOrThrow, {
+      kind: "add",
       termId: courseTerm,
       offerings: rows.map((row) => row.course),
     });
@@ -259,11 +253,7 @@ export function CoursePlanningPage({
   };
   const removePlan = async (courseId: string) => {
     try {
-      await academicIntentOrThrow({
-        kind: "removeCatalogPlans",
-        courseIds: [courseId],
-        termId: courseTerm,
-      });
+      await removeDraft(courseId, courseTerm);
       setPanelCourseId((shown) => (shown === courseId ? null : shown));
     } catch (error) {
       notify.error(error);
@@ -359,11 +349,8 @@ export function CoursePlanningPage({
             activeId={offeringPanel?.course.id}
             readOnly={readOnly}
             add={addFinderCourses}
-            undo={(rows) =>
-              undoAdd(
-                courseTerm,
-                rows.map((row) => row.id),
-              )
+            undo={() =>
+              stepPlan(academicIntentOrThrow, true, finderStep.current)
             }
             manual={
               readOnly
@@ -504,6 +491,14 @@ export function CoursePlanningPage({
         intensiveActive={finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
         addRequired={() => setAddingRequired(true)}
+        history={
+          readOnly ? undefined : (
+            <PlanHistoryButtons
+              active={active}
+              mutate={academicIntentOrThrow}
+            />
+          )
+        }
         openClashes={() => {
           setPanelCourseId(null);
           setClashesOpen(true);

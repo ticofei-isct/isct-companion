@@ -1,6 +1,6 @@
 use crate::CommandError;
 use crate::{core_ports, require_local_main, run_data_command};
-use app_core::workspace::{WorkspaceCommit, WorkspaceIntent};
+use app_core::workspace::{PlanHistoryState, WorkspaceCommit, WorkspaceIntent};
 
 /// Applies one intent and answers what it changed; the window queries again
 /// what reads those changes.
@@ -22,6 +22,16 @@ pub(crate) async fn commit(
         );
     }
     Ok(commit)
+}
+
+/// What Undo and Redo in the planner would act on now.
+#[tauri::command]
+pub(crate) fn plan_history(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<PlanHistoryState, CommandError> {
+    require_local_main(&webview)?;
+    Ok(core_ports::core(&app).workspace.plan_history())
 }
 
 #[tauri::command]

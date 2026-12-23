@@ -73,22 +73,20 @@ impl Tool for PlanAdd {
                         quarters.join(", ")
                     )));
                 }
-                let receipt = crate::workspace::plan_catalog_courses(
+                let placements = crate::workspace::plan_catalog_courses(
                     write,
                     latest_workspace,
                     term,
                     vec![offering],
                 )?;
-                let placement = receipt
-                    .placements
+                let placement = placements
                     .iter()
                     .find(|placement| placement.term_id == term)
                     .ok_or_else(|| DataError::storage("the requested term was not planned"))?;
                 Ok(PlanAdded {
                     course_id: placement.course_id.clone(),
                     plan_item_id: Some(placement.plan_id.clone()),
-                    terms: receipt
-                        .placements
+                    terms: placements
                         .into_iter()
                         .map(|placement| placement.term_id)
                         .collect(),
