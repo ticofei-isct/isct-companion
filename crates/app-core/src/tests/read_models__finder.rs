@@ -3,6 +3,7 @@ use app_local::{
     ingest::subscriptions,
     test_support::{isct_data, offering, science},
 };
+use app_rules::schedule::course_scope::PlanState;
 use app_rules::{
     finder::{FinderAction, FinderClash, FinderRowView, RowStanding, Suggestion},
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
@@ -57,6 +58,7 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         action,
         offset: 0,
         limit: 100,
+        own_levels: false,
     };
 
     let default = finder(
@@ -639,6 +641,48 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
     }
 }
 
+/// The programme switch keeps a search to the person's own levels: no
+/// graduate course for an undergraduate, no undergraduate one for a
+/// graduate student, and everything while the programme is unknown.
+#[test]
+fn the_programme_switch_keeps_each_to_their_own_levels() {
+    let offerings = [
+        class("202600021", "TSE.A201", "3Q", Some((1, [1, 2]))),
+        class("202600022", "TSE.C401", "3Q", Some((2, [1, 2]))),
+    ];
+    let student = |stage: &str| {
+        json!({
+            "currentTerm":"2026-3Q",
+            "academicProfile":{"admissionYear":2025,"studyEnrollments":[{
+                "stage":stage,"entryKind":"regular","entryGrade":1,"admittedTerm":"2025-1Q"
+            }]},
+            "settings":{}, "courses":[], "memberships":[], "planItems":[]
+        })
+    };
+    let search = |workspace: &Value, own_levels: bool| {
+        let request = serde_json::from_value::<FinderRequest>(json!({
+            "year":2026, "term":"2026-3Q", "includeIneligible":true,
+            "ownLevels":own_levels, "limit":10
+        }))
+        .unwrap();
+        let page = finder(workspace, &offerings, request);
+        (page.graduate, ids(&page.rows).join(" "))
+    };
+    let undergraduate = student("undergraduate");
+    assert_eq!(search(&undergraduate, false).1, "202600021 202600022");
+    assert_eq!(
+        search(&undergraduate, true),
+        (Some(false), "202600021".into())
+    );
+    assert_eq!(
+        search(&student("master"), true),
+        (Some(true), "202600022".into())
+    );
+    let unknown =
+        json!({"currentTerm":"2026-3Q","settings":{},"courses":[],"memberships":[],"planItems":[]});
+    assert_eq!(search(&unknown, true), (None, "202600021 202600022".into()));
+}
+
 /// A stored offering as another class: its id, code, quarter and slot.
 fn class(id: &str, code: &str, quarter: &str, slot: Option<(u8, [u8; 2])>) -> Value {
     let mut row = science("202602427");
@@ -654,27 +698,55 @@ fn class(id: &str, code: &str, quarter: &str, slot: Option<(u8, [u8; 2])>) -> Va
 
 /// A store holding `offerings`, with the drafts of `planned` in 2026.
 fn planned_year(name: &str, offerings: &[Value], planned: &[&str]) -> (DataStore, FinderCache) {
-    use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
     let store = app_local::test_support::data(name);
     store.catalog_upsert_offerings(offerings).unwrap();
     let chosen = offerings
         .iter()
         .filter(|row| planned.contains(&text(row, "id")));
-    mutate(
-        &WorkspaceService::new(store.clone()),
-        WorkspaceIntent::EditPlan {
-            edit: crate::workspace::PlanEdit::Add {
-                term_id: "2026-1Q".into(),
-                offerings: chosen.cloned().collect(),
-            },
-        },
-    );
+    plan(&store, "2026-1Q", chosen.cloned().collect());
     (store, FinderCache::default())
 }
 
-/// A wellness practical's class is half its credit: alone it earns nothing
-/// and is flagged, two classes in a year earn its one credit between them,
-/// and the group's lecture stays a whole credit in one quarter.
+/// Plans `offerings` from `term` as chosen. A quarter that has begun by
+/// today would take them as attended instead (`PlanState::new_in`).
+fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
+    use crate::workspace::{tests::mutate, PlanEdit, WorkspaceIntent, WorkspaceService};
+    let service = WorkspaceService::new(store.clone());
+    let ids: Vec<_> = offerings
+        .iter()
+        .map(|row| text(row, "id").to_owned())
+        .collect();
+    mutate(
+        &service,
+        WorkspaceIntent::EditPlan {
+            edit: PlanEdit::Add {
+                term_id: term.into(),
+                offerings,
+            },
+        },
+    );
+    let workspace = service.read_back().unwrap().workspace;
+    for plan in workspace["planItems"].as_array().unwrap() {
+        if plan["deletedAt"].is_null() && ids.iter().any(|id| plan["offeringId"] == id.as_str()) {
+            mutate(
+                &service,
+                WorkspaceIntent::EditPlan {
+                    edit: PlanEdit::Mark {
+                        course_id: text(plan, "courseId").to_owned(),
+                        term_id: text(plan, "termId").to_owned(),
+                        state: PlanState::Planned,
+                    },
+                },
+            );
+        }
+    }
+}
+
+/// A wellness practical's class is half a credit: any two of a year make
+/// one, whatever their names, one alone earns nothing and is flagged, and
+/// the group's lecture stays a whole credit in one quarter. A class
+/// attended without registering earns nothing, and a new draft of a quarter
+/// that has begun starts as one.
 #[test]
 fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     use crate::workspace::{tests::mutate, PlanEdit, WorkspaceIntent, WorkspaceService};
@@ -686,7 +758,8 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     let practical = json!({"lecture":0.0,"exercise":0.0,"lab":1.0});
     let offerings = [
         wellness("202600011", "LAW.W121-02", "1Q", practical.clone()),
-        wellness("202600012", "LAW.W121-15", "2Q", practical),
+        // Another practical's class pairs it all the same.
+        wellness("202600012", "LAW.W221-15", "2Q", practical),
         wellness(
             "202600013",
             "LAW.W101-08",
@@ -699,22 +772,49 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     let alone = cache.year_plan(&store, request()).unwrap();
     let credits = |plan: &YearPlan| [plan.quarters[0].credits, plan.quarters[1].credits];
     assert_eq!(credits(&alone), [0.0, 1.0]);
-    assert_eq!(alone.unpaired.len(), 1);
-    assert_eq!(alone.unpaired[0].code, "LAW.W121");
-    assert_eq!(alone.unpaired[0].classes[0].term_id, "2026-1Q");
+    let unpaired: Vec<_> = alone
+        .unpaired
+        .iter()
+        .map(|class| class.term_id.as_str())
+        .collect();
+    assert_eq!(unpaired, ["2026-1Q"]);
 
-    mutate(
-        &WorkspaceService::new(store.clone()),
-        WorkspaceIntent::EditPlan {
-            edit: PlanEdit::Add {
-                term_id: "2026-2Q".into(),
-                offerings: vec![offerings[1].clone()],
-            },
-        },
-    );
+    plan(&store, "2026-2Q", vec![offerings[1].clone()]);
     let paired = cache.year_plan(&store, request()).unwrap();
     assert_eq!(credits(&paired), [0.5, 1.5]);
     assert!(paired.unpaired.is_empty());
+
+    // The lecture attended without registering earns nothing, and stays on
+    // the timetable as a class held.
+    let service = WorkspaceService::new(store.clone());
+    let workspace = service.read_back().unwrap().workspace;
+    let lecture = workspace["planItems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plan| plan["offeringId"] == "202600013" && plan["deletedAt"].is_null())
+        .unwrap()["courseId"]
+        .clone();
+    mutate(
+        &service,
+        WorkspaceIntent::EditPlan {
+            edit: PlanEdit::Mark {
+                course_id: lecture.as_str().unwrap().to_owned(),
+                term_id: "2026-2Q".into(),
+                state: PlanState::Attending,
+            },
+        },
+    );
+    let attended = cache.year_plan(&store, request()).unwrap();
+    assert_eq!(credits(&attended), [0.5, 0.5]);
+    assert_eq!(attended.quarters[1].attending, 1);
+
+    // A draft starts as attended in a quarter that has begun, and as a plan
+    // in a later one.
+    let workspace = service.read_back().unwrap().workspace;
+    let today = workspace["currentTerm"].as_str().unwrap().to_owned();
+    assert_eq!(PlanState::new_in(&workspace, &today), PlanState::Attending);
+    assert_eq!(PlanState::new_in(&workspace, "2099-1Q"), PlanState::Planned);
 }
 
 #[test]
@@ -787,6 +887,14 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
             "TSE.A206 notOffered - false",
         ]
     );
+    // The rest of the level's table is the person's to choose among: listed
+    // with its mark, never added unasked.
+    let electives: Vec<_> = found
+        .electives
+        .iter()
+        .map(|course| (course.code.as_str(), course.recommended, course.suggested))
+        .collect();
+    assert_eq!(electives, [("TSE.A207", true, false)]);
 }
 
 #[test]
@@ -913,14 +1021,14 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
             .find(|row| row["offeringId"] == offering && row["deletedAt"].is_null());
         plan.unwrap()["courseId"].as_str().unwrap().to_owned()
     };
-    let mark = |candidate: bool| WorkspaceIntent::EditPlan {
+    let mark = |state| WorkspaceIntent::EditPlan {
         edit: crate::workspace::PlanEdit::Mark {
             course_id: course_of("202600005"),
             term_id: "2026-2Q".into(),
-            candidate,
+            state,
         },
     };
-    mutate(&service, mark(true));
+    mutate(&service, mark(PlanState::Candidate));
     let plan = cache.year_plan(&store, second()).unwrap();
     let after = &plan.quarters[1];
     assert_eq!(plan.groups.len(), 1, "only the 1Q clash is left");
@@ -937,7 +1045,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .map(|clash| clash.candidate)
         .collect();
     assert_eq!(clashes, [true]);
-    mutate(&service, mark(false));
+    mutate(&service, mark(PlanState::Planned));
     assert_eq!(cache.year_plan(&store, second()).unwrap().groups.len(), 2);
 }
 

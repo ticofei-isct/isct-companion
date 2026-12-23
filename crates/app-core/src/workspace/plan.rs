@@ -4,6 +4,7 @@
 
 use super::*;
 use app_local::store::RowChange;
+use app_rules::schedule::course_scope::PlanState;
 use app_rules::workspace::records::content_value;
 
 /// One change to the draft plan.
@@ -28,18 +29,19 @@ pub enum PlanEdit {
         term_id: String,
     },
     /// Swaps a draft for another class of it, or for the same class in the
-    /// year of `to_term_id`. A candidate stays one.
+    /// year of `to_term_id`. It keeps its state: a candidate stays one.
     Replace {
         course_id: String,
         term_id: String,
         offering_id: String,
         to_term_id: String,
     },
-    /// Keeps a draft as a candidate in the year of `term_id`, or chooses it.
+    /// Chooses a draft in the year of `term_id`, keeps it as a candidate, or
+    /// marks it attended without registering.
     Mark {
         course_id: String,
         term_id: String,
-        candidate: bool,
+        state: PlanState,
     },
 }
 
@@ -138,8 +140,8 @@ pub(super) fn edit_plan(
         PlanEdit::Mark {
             course_id,
             term_id,
-            candidate,
-        } => mark_course_plans(write, current, &course_id, &term_id, candidate)?,
+            state,
+        } => mark_course_plans(write, current, &course_id, &term_id, state)?,
     }
     history.push(collapse(write.changes_since(mark)));
     Ok(())

@@ -5,6 +5,7 @@ import {
   Modal,
   SegmentedControl,
   Select,
+  Tag,
   UiButton,
 } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
@@ -19,6 +20,7 @@ import { classLabel, clashText, scheduleText } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { requiredCourses } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
+import { OfficialLink } from "./CoursePanel";
 
 type Choice = { on?: boolean; classId?: string };
 
@@ -45,16 +47,21 @@ const statusText = (course: RequiredCourse) =>
       ? ""
       : t(STATUS[course.status]);
 
-/** A department's required courses, added to the year on screen at once. Core
- * picks the classes and leaves out what is passed or planned. */
+/** A department's required courses, added to the year on screen at once, and
+ * the rest of its table to choose among. Core picks the classes and leaves
+ * out what is passed or planned; an elective waits for the person's tick. */
 export function RequiredCoursesDialog({
   term,
   close,
   add,
+  openWeb,
 }: {
   term: TermId;
   close: () => void;
   add: (rows: FinderRowView[]) => Promise<unknown>;
+  /** Opens the department's study guide, which states the credits it asks
+   * for. */
+  openWeb: (url: string) => void;
 }) {
   const [department, setDepartment] = useState<string | null>(null);
   const [level, setLevel] = useState<number | null>(null);
@@ -81,7 +88,8 @@ export function RequiredCoursesDialog({
     );
   const included = (course: RequiredCourse) =>
     course.status === "open" && (choices[course.code]?.on ?? course.suggested);
-  const rows = (view?.courses ?? [])
+  // Core lists a subject once: an elective is never also required.
+  const rows = [...(view?.courses ?? []), ...(view?.electives ?? [])]
     .filter(included)
     .flatMap((course) => chosenClass(course) ?? []);
   const submit = async () => {
@@ -94,6 +102,55 @@ export function RequiredCoursesDialog({
       setError(errorText(reason));
       setSaving(false);
     }
+  };
+  /** One course of either list: ticked to add, with the class to add. */
+  const item = (course: RequiredCourse) => {
+    const row = chosenClass(course);
+    const title = row?.course.title ?? course.title;
+    return (
+      <li key={course.code}>
+        <Checkbox
+          checked={included(course)}
+          disabled={course.status !== "open" || saving}
+          onCheckedChange={(on) => choose(course.code, { on: on === true })}
+          label={
+            course.recommended ? (
+              <>
+                {title}{" "}
+                <Tag tone="accent">{t("courses.required.recommended")}</Tag>
+              </>
+            ) : (
+              title
+            )
+          }
+          description={[
+            course.code,
+            row && row.course.quarters.join(" "),
+            row && scheduleText(row.course),
+            statusText(course),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+        {course.status === "open" && course.classes.length > 1 && (
+          <Select
+            aria-label={t("courses.required.class", {
+              title: course.title,
+            })}
+            value={row?.course.id ?? null}
+            disabled={saving}
+            onChange={(classId) => choose(course.code, { classId })}
+            data={course.classes.map(({ course: entry }) => ({
+              value: entry.id,
+              label: classLabel(entry),
+            }))}
+          />
+        )}
+        {course.status === "open" && row && row.clashes.length > 0 && (
+          <small className="requiredClash">{clashText(row.clashes)}</small>
+        )}
+      </li>
+    );
   };
   return (
     <Modal
@@ -141,50 +198,32 @@ export function RequiredCoursesDialog({
               : t("courses.required.chooseDepartment")}
           </p>
         )}
-        <ul aria-busy={query.pending}>
-          {view?.courses.map((course) => {
-            const row = chosenClass(course);
-            return (
-              <li key={course.code}>
-                <Checkbox
-                  checked={included(course)}
-                  disabled={course.status !== "open" || saving}
-                  onCheckedChange={(on) =>
-                    choose(course.code, { on: on === true })
-                  }
-                  label={row?.course.title ?? course.title}
-                  description={[
-                    course.code,
-                    row && row.course.quarters.join(" "),
-                    row && scheduleText(row.course),
-                    statusText(course),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-                {course.status === "open" && course.classes.length > 1 && (
-                  <Select
-                    aria-label={t("courses.required.class", {
-                      title: course.title,
-                    })}
-                    value={row?.course.id ?? null}
-                    disabled={saving}
-                    onChange={(classId) => choose(course.code, { classId })}
-                    data={course.classes.map(({ course: item }) => ({
-                      value: item.id,
-                      label: classLabel(item),
-                    }))}
+        <ul aria-busy={query.pending}>{view?.courses.map(item)}</ul>
+        {view && view.electives.length > 0 && (
+          <section className="requiredElectives">
+            <h3>{t("courses.required.electives")}</h3>
+            <p className="requiredNote">
+              {t("courses.required.electivesHint")}
+            </p>
+            <p className="requiredNote">
+              {t("courses.required.electiveCredits", {
+                passed: view.electivePassed,
+                planned: view.electivePlanned,
+              })}
+              {view.guide && (
+                <>
+                  {" · "}
+                  <OfficialLink
+                    url={view.guide}
+                    label={t("courses.required.guide")}
+                    openWeb={openWeb}
                   />
-                )}
-                {course.status === "open" && row && row.clashes.length > 0 && (
-                  <small className="requiredClash">
-                    {clashText(row.clashes)}
-                  </small>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </>
+              )}
+            </p>
+            <ul aria-busy={query.pending}>{view.electives.map(item)}</ul>
+          </section>
+        )}
         <div className="sheetActions">
           <UiButton type="button" className="button" onClick={close}>
             {t("common.cancel")}

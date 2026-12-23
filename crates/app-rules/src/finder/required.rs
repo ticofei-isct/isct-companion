@@ -4,9 +4,9 @@ use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::matching::IndexedCourse;
-use crate::finder::personal::{study_guide_rows, weekly, FinderPersonal};
+use crate::finder::personal::{chosen_department, study_guide_rows, weekly, FinderPersonal};
 use crate::schedule::course_scope::course_terms;
-use crate::schedule::credits::passed;
+use crate::schedule::credits::{passed, total_credits};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
 use crate::workspace::changes::WorkspaceChange;
@@ -34,7 +34,8 @@ pub struct RequiredCoursesRequest {
     pub level: Option<u16>,
 }
 
-/// The study guide's required courses of one department and level.
+/// The study guide's courses of one department and level: the required ones,
+/// and the rest of its table, which the person chooses among.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +46,15 @@ pub struct RequiredCourses {
     pub levels: Vec<u16>,
     pub level: Option<u16>,
     pub courses: Vec<RequiredCourse>,
+    /// The table's other courses (選択科目). The guide asks for a number of
+    /// credits from the whole table, not for each of them, and states it only
+    /// in its PDF.
+    pub electives: Vec<RequiredCourse>,
+    /// The credits of `electives` passed, and planned from now on.
+    pub elective_passed: f64,
+    pub elective_planned: f64,
+    /// The department's study guide, which states how many credits it asks for.
+    pub guide: Option<String>,
     pub reads: Vec<WorkspaceChange>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
@@ -64,8 +74,11 @@ pub struct RequiredCourse {
     /// The class that clashes least.
     pub picked: Option<String>,
     /// Added unless the person says otherwise. A thesis or seminar without a
-    /// weekly time is theirs to choose.
+    /// weekly time is theirs to choose, and so is every elective.
     pub suggested: bool,
+    /// The guide recommends it (○).
+    pub recommended: bool,
+    pub credits: f64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -121,17 +134,26 @@ pub fn required_courses(
         .or(own)
         .filter(|id| !id.is_empty())
         .map(str::to_owned);
-    // One subject once, though the guide may list it in two groups.
+    // One subject once, though the guide may list it in two groups; a
+    // subject required in one is required.
     let mut required = BTreeMap::new();
+    let mut electives = BTreeMap::new();
     if let Some(department) = &department {
         for row in study_guide_rows(workspace, Some(department)) {
             if text(row, "mark") == "required" {
                 required.insert(text(row, "code"), row);
+            } else {
+                electives.insert(text(row, "code"), row);
             }
         }
     }
+    electives.retain(|code, _| !required.contains_key(code));
     let level_of = |row: &Value| row["level"].as_u64().and_then(|n| u16::try_from(n).ok());
-    let levels: BTreeSet<_> = required.values().filter_map(|row| level_of(row)).collect();
+    let levels: BTreeSet<_> = required
+        .values()
+        .chain(electives.values())
+        .filter_map(|row| level_of(row))
+        .collect();
     let studied = workspace
         .pointer("/academicProfile/admissionYear")
         .and_then(Value::as_i64)
@@ -143,6 +165,7 @@ pub fn required_courses(
         .filter(|level| levels.contains(level))
         .or_else(|| levels.first().copied());
     required.retain(|_, row| level_of(row) == level);
+    electives.retain(|_, row| level_of(row) == level);
 
     // What is already over does not count as planned: a failed course is
     // open again.
@@ -151,8 +174,7 @@ pub fn required_courses(
         current if !current.is_empty() && current < first.as_str() => current,
         _ => first.as_str(),
     };
-    let mut courses = Vec::new();
-    for (code, row) in required {
+    let course = |code: &str, row: &Value| {
         let subjects = catalog.subjects_of(code);
         let same = |other: &Value| {
             let named = catalog.subjects_of(text(other, "code"));
@@ -190,7 +212,7 @@ pub fn required_courses(
             || pick(row.get("title"), catalog.language).unwrap_or_default(),
             |class| text(&class.course, "title"),
         );
-        courses.push((
+        (
             RequiredCourse {
                 code: code.to_owned(),
                 title: title.to_owned(),
@@ -202,10 +224,16 @@ pub fn required_courses(
                     .collect(),
                 picked: None,
                 suggested: false,
+                recommended: text(row, "mark") == "recommended",
+                credits: total_credits(row),
             },
             allowed,
-        ));
-    }
+        )
+    };
+    let mut courses: Vec<_> = required
+        .into_iter()
+        .map(|(code, row)| course(code, row))
+        .collect();
     let open: Vec<_> = courses
         .iter()
         .enumerate()
@@ -219,12 +247,57 @@ pub fn required_courses(
         course.picked = Some(text(class, "id").to_owned());
         course.suggested = weekly(class).next().is_some();
     }
+    // An elective is weighed against the timetable alone: the person takes
+    // some of them, not all.
+    let electives: Vec<_> = electives
+        .into_iter()
+        .map(|(code, row)| {
+            let (mut course, classes) = course(code, row);
+            if course.status == RequiredStatus::Open {
+                let open = [(0, classes.as_slice(), course.classes.as_slice())];
+                course.picked = least_clashing(&open, catalog.language.code())
+                    .first()
+                    .and_then(|(_, class)| classes.get(*class))
+                    .map(|class| text(&class.course, "id").to_owned());
+            }
+            course
+        })
+        .collect();
+    let sum = |status: RequiredStatus| {
+        electives
+            .iter()
+            .filter(|course| course.status == status)
+            .map(|course| course.credits)
+            .sum::<f64>()
+    };
+    let guide = department.as_deref().and_then(|department| {
+        let admission = workspace
+            .pointer("/academicProfile/admissionYear")
+            .and_then(Value::as_i64);
+        array(workspace, "departments")
+            .iter()
+            .filter(|row| visible(row))
+            .filter(|row| admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year)))
+            .find(|row| {
+                text(row, "id")
+                    .rsplit(':')
+                    .next()
+                    .is_some_and(|id| chosen_department(id, department))
+            })
+            .map(|row| text(row, "guidePdf"))
+            .filter(|url| !url.is_empty())
+            .map(str::to_owned)
+    });
     Ok(RequiredCourses {
         departments,
         department,
         levels: levels.into_iter().collect(),
         level,
         courses: courses.into_iter().map(|(course, _)| course).collect(),
+        elective_passed: sum(RequiredStatus::Passed),
+        elective_planned: sum(RequiredStatus::Planned),
+        electives,
+        guide,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })

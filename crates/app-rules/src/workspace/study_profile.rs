@@ -435,6 +435,16 @@ impl PlannedTerm {
         }
     }
 
+    /// Whether the person studies for a graduate degree in the planned
+    /// term; none while the study history does not say.
+    pub(crate) fn graduate(&self) -> Option<bool> {
+        match self.basis.as_ref().ok()?.enrollment.stage {
+            StudyStage::Undergraduate => Some(false),
+            StudyStage::Master | StudyStage::Professional | StudyStage::Doctoral => Some(true),
+            StudyStage::Unknown => None,
+        }
+    }
+
     fn basis(workspace: &Value, term_id: &str) -> Result<Basis, CourseEligibility> {
         let Some(planned_term) = term_key(term_id) else {
             return Err(CourseEligibility::unknown(

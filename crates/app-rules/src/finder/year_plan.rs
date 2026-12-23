@@ -11,7 +11,7 @@ use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
 use crate::schedule::course_scope::planned_courses;
-use crate::schedule::credits::planned_credits;
+use crate::schedule::credits::{planned_credits, PlannedClass};
 use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
@@ -39,8 +39,9 @@ pub struct YearPlanRequest {
 pub struct YearPlan {
     /// 1Q to 4Q.
     pub quarters: Vec<QuarterPlan>,
-    /// Wellness practicals chosen an odd number of times this year.
-    pub unpaired: Vec<UnpairedPractical>,
+    /// The year's wellness practical classes when there is an odd number of
+    /// them: any two make a credit, and the one left over earns nothing.
+    pub unpaired: Vec<PlannedClass>,
     /// The years of study a course can be planned into, this one among them,
     /// none already over.
     pub years: Vec<i32>,
@@ -53,41 +54,21 @@ pub struct YearPlan {
 }
 
 /// What a quarter's plan adds up to: a subject counts its credits once a
-/// year, in equal parts in each quarter it meets in, and a wellness
-/// practical's class only once paired (`schedule::credits::planned_credits`).
+/// year, in equal parts in each quarter it meets in, a wellness practical's
+/// class only once paired, and a class attended without registering nothing
+/// (`schedule::credits::planned_credits`).
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct QuarterPlan {
     pub term_id: String,
-    /// Of the courses chosen: registered, or drafts that are not candidates.
+    /// Of the courses chosen: registered, or drafts that are chosen.
     pub credits: f64,
     /// What the candidates would add.
     pub candidate_credits: f64,
     pub candidates: u32,
-}
-
-/// A ウェルネス科目 practical (ウェルネス実習, 生涯スポーツ実習, …) chosen an
-/// odd number of times this year. A class of one quarter is half its credit
-/// and the school grants none for a half alone, so the class left over earns
-/// nothing until another pairs it.
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct UnpairedPractical {
-    /// The subject's code, without the class: `LAW.W121`.
-    pub code: String,
-    /// Its classes this year, in quarter order.
-    pub classes: Vec<PlannedClass>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct PlannedClass {
-    pub course_id: String,
-    pub title: String,
-    pub term_id: String,
+    /// Classes attended without registering.
+    pub attending: u32,
 }
 
 /// The courses and events that meet at once, with every slot they do so in.
@@ -258,24 +239,10 @@ pub fn year_plan(
                 credits: planned.chosen,
                 candidate_credits: planned.candidate,
                 candidates: planned.candidates,
+                attending: planned.attending,
             })
             .collect(),
-        unpaired: credits
-            .unpaired
-            .into_iter()
-            .map(|practical| UnpairedPractical {
-                code: practical.code,
-                classes: practical
-                    .classes
-                    .into_iter()
-                    .map(|class| PlannedClass {
-                        course_id: class.course_id,
-                        title: class.title,
-                        term_id: class.term_id,
-                    })
-                    .collect(),
-            })
-            .collect(),
+        unpaired: credits.unpaired,
         years: study_years(workspace, year)
             .filter(|planned| *planned >= now.min(year))
             .collect(),

@@ -83,9 +83,13 @@ pub struct Occurrence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<bool>,
     /// A planned class the person keeps as a candidate: drawn fainter, and
-    /// it makes no clash (`course_scope::candidate_courses`).
+    /// it makes no clash (`course_scope::PlanState::Candidate`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<bool>,
+    /// A class the person attends without registering it: a real class, so
+    /// not `planned`, but it earns no credit (`PlanState::Attending`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attending: Option<bool>,
     /// An exam block the user marked as a quiz (小テスト) held in class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiz: Option<bool>,

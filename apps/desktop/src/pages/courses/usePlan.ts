@@ -1,7 +1,14 @@
 import { useRef, useState } from "react";
 import { notify } from "../../components/notifications/notify";
-import { t } from "../../i18n";
-import type { PlanEdit, PlanMove, YearPlan } from "../../generated/persistence";
+import { t, type MessageKey } from "../../i18n";
+import { CircleCheck, CircleDashed, Eye, type LucideIcon } from "lucide-react";
+import type {
+  PlanEdit,
+  PlanMove,
+  PlanState,
+  YearPlan,
+} from "../../generated/persistence";
+import { scheduleText } from "../../lib/course-query";
 import { yearPlan, type FinderRowView } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
@@ -20,6 +27,62 @@ export function useYearPlan(term: string, enabled = true) {
     enabled,
   );
 }
+
+/** A draft's states, in the order offered: chosen for the plan, kept as a
+ * candidate, attended without registering. `label` names the action that
+ * sets it, `short` the state itself, `done` what the notice says. */
+export const PLAN_STATES = [
+  {
+    state: "planned",
+    label: "timetable.markChosen",
+    short: "timetable.planned",
+    done: "courses.candidateChosen",
+    icon: CircleCheck,
+  },
+  {
+    state: "candidate",
+    label: "timetable.markCandidate",
+    short: "timetable.candidate",
+    done: "courses.candidateMarked",
+    icon: CircleDashed,
+  },
+  {
+    state: "attending",
+    label: "timetable.markAttending",
+    short: "timetable.attending",
+    done: "courses.attendingMarked",
+    icon: Eye,
+  },
+] as const satisfies readonly {
+  state: PlanState;
+  label: MessageKey;
+  short: MessageKey;
+  done: MessageKey;
+  icon: LucideIcon;
+}[];
+
+/** The state Core drew a timetable block of a draft in. */
+export const blockState = (block: {
+  candidate?: boolean | null;
+  attending?: boolean | null;
+}): PlanState =>
+  block.attending ? "attending" : block.candidate ? "candidate" : "planned";
+
+/** What an add put where: each course with the year, quarters and times it
+ * landed in, so one added by mistake can be found. */
+const addedText = (rows: FinderRowView[], termId: string) => {
+  const year = termId.slice(0, 4);
+  const [row] = rows;
+  return rows.length === 1 && row
+    ? t("courses.addedOne", {
+        title: row.course.title,
+        where: `${year} ${row.course.quarters.join("·")} ${scheduleText(row.course)}`,
+      })
+    : t("courses.addedMany", {
+        count: rows.length,
+        titles: rows.map((item) => item.course.title).join("、"),
+      });
+};
 
 /** What the year's clashes ask for: another class or another year, or no
  * plan. */
@@ -73,24 +136,10 @@ export function usePlanActions(
     /** Plans the rows in `termId` (the quarter on screen unless another
      * year is chosen); each lands in its own quarters of that year. */
     add: async (rows: FinderRowView[], termId = term) => {
-      finderStep.current = await step({
-        kind: "add",
-        termId,
-        offerings: rows.map((row) => row.course),
-      });
-      // These do not show on the timetable on screen.
-      const elsewhere = new Set(
-        termId === term ? rows.flatMap((row) => row.elsewhere) : [termId],
+      finderStep.current = await step(
+        { kind: "add", termId, offerings: rows.map((row) => row.course) },
+        addedText(rows, termId),
       );
-      if (elsewhere.size)
-        notify.info(
-          t("courses.addedToTaughtQuarters", {
-            terms: [...elsewhere]
-              .sort()
-              .map((item) => item.replace("-", " "))
-              .join(" / "),
-          }),
-        );
     },
     undoAdd: () => stepPlan(mutate, true, finderStep.current),
     addRequired: (rows: FinderRowView[]) =>
@@ -139,12 +188,10 @@ export function usePlanActions(
         },
         t("courses.clashGroups.classChanged", { title, to }),
       ),
-    mark: (courseId: string, title: string, candidate: boolean) =>
+    mark: (courseId: string, title: string, state: PlanState) =>
       run(
-        { kind: "mark", courseId, termId: term, candidate },
-        t(candidate ? "courses.candidateMarked" : "courses.candidateChosen", {
-          title,
-        }),
+        { kind: "mark", courseId, termId: term, state },
+        t(PLAN_STATES.find((item) => item.state === state)!.done, { title }),
       ),
     resolve: (choice: ClashChoice) => {
       const { courseId, title } = choice;

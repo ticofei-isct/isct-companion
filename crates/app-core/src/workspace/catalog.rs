@@ -1,6 +1,7 @@
 use super::*;
 use app_rules::{
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
+    schedule::course_scope::PlanState,
     text::locale::ContentLanguage,
     workspace::{
         records::string,
@@ -51,8 +52,8 @@ pub(super) fn replace_catalog_plan(
         .catalog_row(offering_id)?
         .ok_or("the catalog offering was not found")?;
     let (_, class) = offering_course(write, &offering, validate_term(to_term_id)?.year)?;
-    if removed.iter().any(|plan| plan["state"] == "candidate") {
-        mark_new_plans(write, offering_id, &to_term_id[..5])?;
+    if let Some(state) = removed.first().map(PlanState::of) {
+        mark_new_plans(write, offering_id, &to_term_id[..5], state)?;
     }
     if class != course_id {
         if note.is_string() && note_of(write, current, &class)?.is_null() {
@@ -64,11 +65,12 @@ pub(super) fn replace_catalog_plan(
     Ok(())
 }
 
-/// Keeps the plans of `offering_id` in `year` ("2027-") as candidates.
+/// Gives the plans of `offering_id` in `year` ("2027-") the state `state`.
 fn mark_new_plans(
     write: &WorkspaceWrite<'_, '_>,
     offering_id: &str,
     year: &str,
+    state: PlanState,
 ) -> Result<(), DataError> {
     for mut plan in write.rows("plan_items")?.into_iter().filter(|row| {
         is_live(row)
@@ -76,9 +78,10 @@ fn mark_new_plans(
             && row["termId"]
                 .as_str()
                 .is_some_and(|term| term.starts_with(year))
+            && row["state"] != state.stored()
     }) {
         let expected = revision(&plan);
-        plan["state"] = json!("candidate");
+        plan["state"] = json!(state.stored());
         write.put("plan_items", plan, expected)?;
     }
     Ok(())
@@ -167,16 +170,18 @@ pub(crate) fn plan_catalog_courses(
                 None => format!("catalog-plan:{plan_term}:{offering_id}"),
             };
             if existing.is_none() {
+                let state = PlanState::new_in(current, &plan_term).stored();
                 let row = match plans.iter().find(|row| row["id"] == plan_id) {
                     Some(removed) => {
                         let mut revived = removed.clone();
                         revived["courseId"] = json!(course_id);
+                        revived["state"] = json!(state);
                         write.put("plan_items", revived, revision(removed))?
                     }
                     None => write.put(
                         "plan_items",
                         json!({"id":plan_id,"kind":"plan-item","termId":plan_term,
-                            "courseId":course_id,"offeringId":offering_id,"state":"planned"}),
+                            "courseId":course_id,"offeringId":offering_id,"state":state}),
                         Some(0),
                     )?,
                 };

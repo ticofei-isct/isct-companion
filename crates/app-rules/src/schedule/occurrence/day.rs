@@ -7,6 +7,7 @@ use super::sessions::{weekly_session, CourseSessions};
 use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
+use crate::schedule::course_scope::PlanState;
 use crate::schedule::exams::ExamView;
 use crate::workspace::periods::canonical_clock;
 use crate::workspace::records::{array, text};
@@ -48,13 +49,17 @@ impl CourseSessions<'_> {
         );
         for block in &mut blocks {
             block.term_id = Some(self.term.into());
-            block.planned = self.only_planned(block).then_some(true);
-            block.candidate = (block.planned == Some(true)
-                && block
-                    .course_id
-                    .as_deref()
-                    .is_some_and(|id| self.candidates.contains(id)))
-            .then_some(true);
+            let state = self.only_planned(block).then(|| {
+                let id = block.course_id.as_deref().unwrap_or_default();
+                self.states.get(id).copied().unwrap_or_default()
+            });
+            // A class attended without registering is held all the same: it
+            // is drawn as one, with its own mark.
+            block.planned = state
+                .is_some_and(|state| state != PlanState::Attending)
+                .then_some(true);
+            block.candidate = (state == Some(PlanState::Candidate)).then_some(true);
+            block.attending = (state == Some(PlanState::Attending)).then_some(true);
             block.note = self.note_of(block);
         }
         for exam in &mut blocks[classes..] {
@@ -201,6 +206,7 @@ fn published_block(exam: &ExamView, include_cancelled: bool) -> Option<Occurrenc
         alternation: None,
         planned: None,
         candidate: None,
+        attending: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
         usual_room: None,

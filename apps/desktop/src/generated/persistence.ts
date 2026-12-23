@@ -919,9 +919,14 @@ alternation: Alternation | null,
 planned?: boolean | null, 
 /**
  * A planned class the person keeps as a candidate: drawn fainter, and
- * it makes no clash (`course_scope::candidate_courses`).
+ * it makes no clash (`course_scope::PlanState::Candidate`).
  */
 candidate?: boolean | null, 
+/**
+ * A class the person attends without registering it: a real class, so
+ * not `planned`, but it earns no credit (`PlanState::Attending`).
+ */
+attending?: boolean | null, 
 /**
  * An exam block the user marked as a quiz (小テスト) held in class.
  */
@@ -1683,9 +1688,10 @@ export type CourseTimetableControl = { "kind": "manual", visible: boolean, } | {
 
 export type CoursePlacementActions = { canRemovePlan: boolean, 
 /**
- * A draft kept as a candidate (`candidate_courses`).
+ * What the draft is to the person; none for a course the school or the
+ * LMS places.
  */
-candidate: boolean, 
+planState: PlanState | null, 
 /**
  * The person made this course: every field is theirs to edit, and it can
  * be deleted. The school sets the rest of any other course.
@@ -1696,6 +1702,8 @@ owned: boolean, timetable: CourseTimetableControl | null,
  * own year had none: its times and rooms are that year's.
  */
 borrowedYear: number | null, };
+
+export type PlanState = "planned" | "candidate" | "attending";
 
 export type WorkspaceOverview = { term: string, currentTerm: string, selectedTerm: string, todayTerm: string, coursesTerm: string, range: QuarterRange | null, courses: unknown[], 
 /**
@@ -1799,7 +1807,7 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  */
 ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
-export type PlanEdit = { "kind": "add", termId: string, offerings: unknown[], } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, candidate: boolean, };
+export type PlanEdit = { "kind": "add", termId: string, offerings: unknown[], } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, };
 
 export type PlanHistoryState = { undo: number | null, redo: number | null, };
 
@@ -1882,7 +1890,12 @@ export type FinderRequest = { year: number, term: string,
 /**
  * Explicitly include courses that cannot be newly added to this term.
  */
-includeIneligible: boolean, keys: Array<string>, input: string, action: FinderAction | null, 
+includeIneligible: boolean, 
+/**
+ * Only the levels of the person's own programme: no graduate courses
+ * for an undergraduate, no undergraduate ones for a graduate student.
+ */
+ownLevels: boolean, keys: Array<string>, input: string, action: FinderAction | null, 
 /**
  * The first matching row to return.
  */
@@ -1916,7 +1929,13 @@ stored: number,
 /**
  * Stored rows this study profile cannot newly plan.
  */
-ineligible: number, activeSlots: Array<string>, 
+ineligible: number, 
+/**
+ * Whether the person studies for a graduate degree in the term on
+ * screen, which `FinderRequest::own_levels` narrows to; none while the
+ * study history does not say.
+ */
+graduate: boolean | null, activeSlots: Array<string>, 
 /**
  * Catalog offering IDs on the timetable an add would put them on.
  */
@@ -1950,7 +1969,21 @@ export type RequiredCourses = {
 /**
  * The departments the person's admission year has a study guide for.
  */
-departments: Array<FinderDepartment>, department: string | null, levels: Array<number>, level: number | null, courses: Array<RequiredCourse>, reads: Array<WorkspaceChange>, seq: number, };
+departments: Array<FinderDepartment>, department: string | null, levels: Array<number>, level: number | null, courses: Array<RequiredCourse>, 
+/**
+ * The table's other courses (選択科目). The guide asks for a number of
+ * credits from the whole table, not for each of them, and states it only
+ * in its PDF.
+ */
+electives: Array<RequiredCourse>, 
+/**
+ * The credits of `electives` passed, and planned from now on.
+ */
+electivePassed: number, electivePlanned: number, 
+/**
+ * The department's study guide, which states how many credits it asks for.
+ */
+guide: string | null, reads: Array<WorkspaceChange>, seq: number, };
 
 export type RequiredCourse = { code: string, title: string, status: RequiredStatus, 
 /**
@@ -1967,9 +2000,13 @@ classes: Array<FinderRowView>,
 picked: string | null, 
 /**
  * Added unless the person says otherwise. A thesis or seminar without a
- * weekly time is theirs to choose.
+ * weekly time is theirs to choose, and so is every elective.
  */
-suggested: boolean, };
+suggested: boolean, 
+/**
+ * The guide recommends it (○).
+ */
+recommended: boolean, credits: number, };
 
 export type RequiredStatus = "open" | "passed" | "planned" | "ineligible" | "notOffered";
 
@@ -1986,9 +2023,10 @@ export type YearPlan = {
  */
 quarters: Array<QuarterPlan>, 
 /**
- * Wellness practicals chosen an odd number of times this year.
+ * The year's wellness practical classes when there is an odd number of
+ * them: any two make a credit, and the one left over earns nothing.
  */
-unpaired: Array<UnpairedPractical>, 
+unpaired: Array<PlannedClass>, 
 /**
  * The years of study a course can be planned into, this one among them,
  * none already over.
@@ -2001,23 +2039,17 @@ moves: { [key in string]: PlanMove }, reads: Array<WorkspaceChange>, seq: number
 
 export type QuarterPlan = { termId: string, 
 /**
- * Of the courses chosen: registered, or drafts that are not candidates.
+ * Of the courses chosen: registered, or drafts that are chosen.
  */
 credits: number, 
 /**
  * What the candidates would add.
  */
-candidateCredits: number, candidates: number, };
-
-export type UnpairedPractical = { 
+candidateCredits: number, candidates: number, 
 /**
- * The subject's code, without the class: `LAW.W121`.
+ * Classes attended without registering.
  */
-code: string, 
-/**
- * Its classes this year, in quarter order.
- */
-classes: Array<PlannedClass>, };
+attending: number, };
 
 export type PlannedClass = { courseId: string, title: string, termId: string, };
 

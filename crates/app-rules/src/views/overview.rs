@@ -6,7 +6,6 @@ use crate::schedule::credits::declared_term_credits;
 use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
-use crate::school::departments::department_key;
 use crate::workspace::colors::display_color;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text, visible};
@@ -137,17 +136,13 @@ pub(crate) fn workspace_overview(
             .get(usize::from(selected.quarter).wrapping_sub(1))
             .map_or(0.0, |planned| planned.chosen)
     });
-    let mut default_finder_keys = vec![if selected == current {
+    // The quarter alone: a search reaches every department, and the person
+    // names one when they want it.
+    let default_finder_keys = vec![if selected == current {
         "curr".into()
     } else {
         format!("{}Q", selected.quarter)
     }];
-    let department_id = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str);
-    if let Some(key) = department_id.and_then(department_key) {
-        default_finder_keys.push(key);
-    }
     Ok(WorkspaceOverview {
         term: term.clone(),
         today_term: current_term.clone(),

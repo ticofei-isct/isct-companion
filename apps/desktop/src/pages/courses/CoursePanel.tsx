@@ -1,4 +1,11 @@
-import { Button, Menu, Paper, Tooltip } from "../../components/ui";
+import {
+  Button,
+  Menu,
+  Paper,
+  SegmentedControl,
+  Tooltip,
+} from "../../components/ui";
+import { PLAN_STATES } from "./usePlan";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { openExternalUrl } from "../../platform/external-url";
@@ -20,6 +27,7 @@ import type {
   FinderClash,
   FinderRowView,
   PlanMove,
+  PlanState,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
@@ -87,7 +95,7 @@ export function PlanningPanel({
 }
 
 /** Opens in the app's Web page; the ↗ next to it opens the system browser. */
-function OfficialLink({
+export function OfficialLink({
   url,
   label,
   openWeb,
@@ -190,11 +198,11 @@ export function ClassMenu({
 export type DraftActions = {
   /** Its other classes and the years it can move to; none until read. */
   move?: PlanMove;
-  candidate: boolean;
+  state: PlanState;
   busy: boolean;
   changeClass: (course: FinderCourse) => void;
   moveTo: (termId: string) => void;
-  mark: (candidate: boolean) => void;
+  mark: (state: PlanState) => void;
   remove: () => void;
 };
 
@@ -331,20 +339,20 @@ export function CoursePanel({
                     />
                   </>
                 )}
-                <Tooltip label={t("courses.candidateHint")}>
-                  <Button
+                <Tooltip
+                  label={`${t("courses.candidateHint")} · ${t("courses.attendingHint")}`}
+                >
+                  <SegmentedControl
                     size="xs"
-                    variant="light"
+                    aria-label={t("courses.planState")}
                     disabled={draft.busy}
-                    aria-pressed={draft.candidate}
-                    onClick={() => draft.mark(!draft.candidate)}
-                  >
-                    {t(
-                      draft.candidate
-                        ? "timetable.markChosen"
-                        : "timetable.markCandidate",
-                    )}
-                  </Button>
+                    value={draft.state}
+                    onChange={(state) => draft.mark(state as PlanState)}
+                    data={PLAN_STATES.map(({ state, short }) => ({
+                      value: state,
+                      label: t(short),
+                    }))}
+                  />
                 </Tooltip>
                 <Button
                   size="xs"

@@ -20,9 +20,13 @@ import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
-import { usePlanActions, useYearPlan } from "./usePlan";
+import {
+  blockState,
+  PLAN_STATES,
+  usePlanActions,
+  useYearPlan,
+} from "./usePlan";
 import { classLabel, DAYS as FINDER_DAYS } from "../../lib/course-query";
-import { CircleCheck, CircleDashed } from "lucide-react";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
@@ -175,20 +179,18 @@ export function CoursePlanningPage({
     isDraft(courseId)
       ? () => plan.remove(courseId, courseTerm, closePanel(courseId))
       : undefined;
-  /** The right-click entry that keeps a draft as a candidate, or chooses it. */
+  /** The right-click entries that choose a draft, keep it as a candidate or
+   * mark it attended without registering; the one it is now is checked. */
   const draftActions = (block: Block): BlockAction[] => {
     const courseId = block.courseId ?? block.id;
     if (block.kind !== "course" || !isDraft(courseId)) return [];
-    const candidate = Boolean(block.candidate);
-    return [
-      {
-        label: t(
-          candidate ? "timetable.markChosen" : "timetable.markCandidate",
-        ),
-        icon: candidate ? CircleCheck : CircleDashed,
-        run: () => plan.mark(courseId, block.title, !candidate),
-      },
-    ];
+    const now = blockState(block);
+    return PLAN_STATES.map(({ state, label, icon }) => ({
+      label: t(label),
+      icon,
+      current: state === now,
+      run: () => plan.mark(courseId, block.title, state),
+    }));
   };
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
@@ -313,7 +315,7 @@ export function CoursePlanningPage({
                 isDraft(panelCourse.id)
                   ? {
                       move: year?.moves[panelCourse.id],
-                      candidate: Boolean(panelPlacement?.candidate),
+                      state: panelPlacement?.planState ?? "planned",
                       busy: plan.busy,
                       changeClass: (course) => {
                         const move = year?.moves[panelCourse.id];
@@ -337,8 +339,8 @@ export function CoursePlanningPage({
                             closePanel(panelCourse.id),
                           );
                       },
-                      mark: (candidate) =>
-                        plan.mark(panelCourse.id, panelCourse.title, candidate),
+                      mark: (state) =>
+                        plan.mark(panelCourse.id, panelCourse.title, state),
                       remove: () =>
                         plan.remove(
                           panelCourse.id,
@@ -474,6 +476,7 @@ export function CoursePlanningPage({
           term={courseTerm}
           close={() => setAddingRequired(false)}
           add={addRequiredCourses}
+          openWeb={openWeb}
         />
       )}
     </div>

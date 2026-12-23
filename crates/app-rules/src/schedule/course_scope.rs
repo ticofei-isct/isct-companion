@@ -32,14 +32,59 @@ pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str>
         .collect()
 }
 
-/// The planned courses of `term` the person keeps as candidates: on the
-/// timetable to weigh, but not yet chosen, so they add no credits and make
-/// no clash of their own.
-pub fn candidate_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
+/// What a draft is to the person: chosen for the plan, still being weighed,
+/// or a class they sit in on without registering it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum PlanState {
+    /// Chosen: its credits count towards the plan.
+    #[default]
+    Planned,
+    /// On the timetable to weigh, not chosen yet: it adds no credits and
+    /// makes no clash of its own.
+    Candidate,
+    /// Attended without registering: a real class, which earns no credit.
+    Attending,
+}
+
+impl PlanState {
+    /// The state a plan item records; an unknown or missing one is chosen.
+    pub fn of(row: &Value) -> Self {
+        match text(row, "state") {
+            Some("candidate") => Self::Candidate,
+            Some("attending") => Self::Attending,
+            _ => Self::Planned,
+        }
+    }
+
+    pub fn stored(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Candidate => "candidate",
+            Self::Attending => "attending",
+        }
+    }
+
+    /// The state a new draft of `term` starts in. A quarter that has begun
+    /// is past registering for, so a class added to it is one the person
+    /// sits in on; a later quarter's is a plan.
+    pub fn new_in(workspace: &Value, term: &str) -> Self {
+        match text(workspace, "currentTerm") {
+            Some(current) if !current.is_empty() && term <= current => Self::Attending,
+            _ => Self::Planned,
+        }
+    }
+}
+
+/// The planned courses of `term` that are not simply chosen, by their state.
+pub fn plan_states<'a>(workspace: &'a Value, term: &str) -> HashMap<&'a str, PlanState> {
     array(workspace, "planItems")
         .iter()
-        .filter(|row| visible(row) && row["termId"] == term && row["state"] == "candidate")
-        .filter_map(|row| text(row, "courseId"))
+        .filter(|row| visible(row) && row["termId"] == term)
+        .filter_map(|row| Some((text(row, "courseId")?, PlanState::of(row))))
+        .filter(|(_, state)| *state != PlanState::Planned)
         .collect()
 }
 
@@ -49,7 +94,7 @@ pub(crate) fn placement_actions(
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
     let planned = planned_courses(workspace, term);
-    let candidates = candidate_courses(workspace, term);
+    let states = plan_states(workspace, term);
     let mut manual = HashSet::new();
     let mut lms = HashMap::new();
     let lms_placements = current_lms_placements(workspace);
@@ -88,7 +133,9 @@ pub(crate) fn placement_actions(
                 id.into(),
                 CoursePlacementActions {
                     can_remove_plan: planned.contains(id),
-                    candidate: candidates.contains(id),
+                    plan_state: planned
+                        .contains(id)
+                        .then(|| states.get(id).copied().unwrap_or_default()),
                     owned,
                     timetable,
                     borrowed_year: planned
@@ -254,8 +301,9 @@ pub enum CourseTimetableControl {
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
-    /// A draft kept as a candidate (`candidate_courses`).
-    pub candidate: bool,
+    /// What the draft is to the person; none for a course the school or the
+    /// LMS places.
+    pub plan_state: Option<PlanState>,
     /// The person made this course: every field is theirs to edit, and it can
     /// be deleted. The school sets the rest of any other course.
     pub owned: bool,

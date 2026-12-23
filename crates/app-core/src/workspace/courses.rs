@@ -175,14 +175,14 @@ pub(super) fn remove_course_plans_from_term(
     )
 }
 
-/// Keeps a course's drafts in the year of `term_id` as candidates, or makes
-/// them chosen again, from a quarter that has one.
+/// Gives a course's drafts in the year of `term_id` the state `state`, from
+/// a quarter that has one.
 pub(super) fn mark_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_id: &str,
     term_id: &str,
-    candidate: bool,
+    state: app_rules::schedule::course_scope::PlanState,
 ) -> Result<(), DataError> {
     validate_term(term_id)?;
     let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
@@ -192,7 +192,7 @@ pub(super) fn mark_course_plans(
         ));
     }
     let year = &term_id[..5];
-    let state = if candidate { "candidate" } else { "planned" };
+    let state = state.stored();
     for plan in rows(current, "planItems")?.filter(|row| {
         is_live(row)
             && row["courseId"] == course_id

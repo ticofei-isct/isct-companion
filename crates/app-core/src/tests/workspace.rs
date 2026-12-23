@@ -1,5 +1,6 @@
 use super::*;
 use app_local::{backup, store, test_support};
+use app_rules::schedule::course_scope::PlanState;
 
 /// What a test reads back around a write: every workspace field
 /// (`DataStore::load_reads`) and the commit sequence, which moves only when a
@@ -1738,11 +1739,11 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
 
     // A candidate stays one in another class, and keeping it as one is a
     // step of its own that Undo takes back.
-    let mark = |candidate| WorkspaceIntent::EditPlan {
+    let mark = |state| WorkspaceIntent::EditPlan {
         edit: PlanEdit::Mark {
             course_id: course_id.clone(),
             term_id: "2026-4Q".into(),
-            candidate,
+            state,
         },
     };
     let states = |workspace: &Value| -> Vec<String> {
@@ -1752,8 +1753,11 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
             .map(|plan| plan["state"].as_str().unwrap().to_owned())
             .collect()
     };
+    // A new draft starts chosen or attended, as its quarter has begun by
+    // today or not (`PlanState::new_in`).
+    let first = states(&service.read_back().unwrap().workspace);
     assert_eq!(
-        states(&run(&service, mark(true)).unwrap()),
+        states(&run(&service, mark(PlanState::Candidate)).unwrap()),
         ["candidate"; 2]
     );
     let changed = run(&service, replace("202630021", "2026-4Q")).unwrap();
@@ -1762,10 +1766,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
         states(&run(&service, undo_step(&service)).unwrap()),
         ["candidate"; 2]
     );
-    assert_eq!(
-        states(&run(&service, undo_step(&service)).unwrap()),
-        ["planned"; 2]
-    );
+    assert_eq!(states(&run(&service, undo_step(&service)).unwrap()), first);
 
     // A class the catalog does not hold takes nothing off.
     assert!(service.apply(replace("202699999", "2026-4Q")).is_err());

@@ -149,6 +149,7 @@ impl FinderCache {
                 year,
                 term,
                 include_ineligible: false,
+                own_levels: false,
                 keys: overview.default_finder_keys,
                 input: String::new(),
                 action: None,
@@ -229,10 +230,11 @@ impl FinderCache {
 }
 
 /// The workspace fields a finder answer is computed from: what its reads feed,
-/// and the study guide's courses, which only the finder computes from.
+/// and the study guide's departments and courses, which only the finder
+/// computes from.
 fn finder_fields() -> BTreeSet<&'static str> {
     let mut fields = loaded_fields(FINDER_READS.iter().copied());
-    fields.insert("recommendedCourses");
+    fields.extend(["departments", "recommendedCourses"]);
     fields
 }
 

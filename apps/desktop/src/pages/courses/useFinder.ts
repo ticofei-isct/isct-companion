@@ -17,8 +17,8 @@ const MOST = 1000;
 
 /**
  * The finder's one owner, shared by the timetable (slot highlight, placed
- * codes) and the search panel. One state of (keys, input, unavailable shown)
- * is one Core request: typing is latest-wins, actions (commit, time toggle,
+ * codes) and the search panel. One state of (keys, input, unavailable shown,
+ * own levels only) is one Core request: typing is latest-wins, actions (commit, time toggle,
  * paste) run in order so each starts from the keys Core returned for the
  * previous one, and a key replacement drops the actions still in flight.
  */
@@ -37,6 +37,8 @@ export type Finder = {
   slots: Set<string>;
   placedOfferingIds: Set<string>;
   includeIneligible: boolean;
+  /** Only the levels of the person's own programme (`ownLevels`). */
+  ownLevels: boolean;
   /** The request number of the shown page; later requests have larger ones. */
   shown: number;
   /** The number of the latest request sent. */
@@ -47,6 +49,7 @@ export type Finder = {
   replace(update: string[] | ((current: string[]) => string[])): void;
   paste(text: string): Promise<FinderPage | undefined>;
   showIneligible(show: boolean): void;
+  showOwnLevels(only: boolean): void;
   loadMore(): void;
 };
 
@@ -57,6 +60,7 @@ type State = {
   pending: string[];
   input: string;
   includeIneligible: boolean;
+  ownLevels: boolean;
   page?: FinderPage;
   rows: FinderRowView[];
   shown: number;
@@ -108,6 +112,8 @@ export function useFinder({
       pending: [],
       input: "",
       includeIneligible: false,
+      // Set once, it holds for every quarter.
+      ownLevels: previous?.ownLevels ?? false,
       rows: [],
       shown: previous?.sent ?? 0,
       sent: previous?.sent ?? 0,
@@ -128,6 +134,7 @@ export function useFinder({
     keys: s.keys,
     input: s.input,
     includeIneligible: s.includeIneligible,
+    ownLevels: s.ownLevels,
     offset: 0,
     limit,
   });
@@ -258,6 +265,7 @@ export function useFinder({
     slots,
     placedOfferingIds: new Set(s.page?.placedOfferingIds ?? []),
     includeIneligible: s.includeIneligible,
+    ownLevels: s.ownLevels,
     shown: s.shown,
     issued: () => s.sent,
     type(value, query = true) {
@@ -293,6 +301,10 @@ export function useFinder({
     paste: (text) => act({ kind: "paste", text }),
     showIneligible(show) {
       s.includeIneligible = show;
+      search();
+    },
+    showOwnLevels(only) {
+      s.ownLevels = only;
       search();
     },
     loadMore() {

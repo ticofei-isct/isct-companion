@@ -138,8 +138,9 @@ extension WeekGrid {
     func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
         let planned = block.planned == true
         // A candidate is still being weighed on the desktop: dashed and
-        // fainter, so the chosen plan reads first.
-        let candidate = planned && block.candidate == true
+        // fainter, so the chosen plan reads first, in a year that is all
+        // plan as well.
+        let candidate = block.candidate == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
         let quiz = exam && block.quiz == true
@@ -242,6 +243,9 @@ extension WeekGrid {
     private func footer(_ block: Occurrence, planned: Bool, candidate: Bool, cancelled: Bool, snapped: Bool) -> some View {
         if candidate {
             Text(t("timetable.candidate"))
+        } else if block.attending == true {
+            // Attended without registering: held, earning no credit.
+            Text(t("timetable.attending"))
         } else if planned {
             Text(t("timetable.planned"))
         } else if cancelled {

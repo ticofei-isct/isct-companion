@@ -342,6 +342,9 @@ pub(super) struct Occurrence {
     /// A planned course the person keeps as a candidate, not yet chosen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) candidate: bool,
+    /// A class the person attends without registering it; it earns no credit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) attending: bool,
     /// It overlaps another class or exam.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub conflict: bool,
@@ -383,6 +386,7 @@ impl From<occurrence::Occurrence> for Occurrence {
             alternation,
             planned,
             candidate,
+            attending,
             quiz,
             source_changed,
             usual_room,
@@ -411,6 +415,7 @@ impl From<occurrence::Occurrence> for Occurrence {
             usual_room,
             planned: planned == Some(true),
             candidate: candidate == Some(true),
+            attending: attending == Some(true),
             conflict: conflict == Some(true),
             conflict_with: conflict_with.unwrap_or_default(),
             alternation: alternation.map(Alternation::from),

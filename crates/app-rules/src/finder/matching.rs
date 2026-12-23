@@ -94,7 +94,7 @@ fn searchable(course: &Value) -> String {
             .join(" "),
     )
 }
-fn course_level(course: &Value) -> Option<u64> {
+pub(crate) fn course_level(course: &Value) -> Option<u64> {
     let (_, code) = text(course, "code").split_once('.')?;
     let digit = code.chars().nth(1)?.to_digit(10)?;
     (digit != 0).then_some(u64::from(digit) * 100)

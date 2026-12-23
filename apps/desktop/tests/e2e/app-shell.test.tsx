@@ -191,6 +191,7 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   pasted: [],
   missingCodes: [],
   ineligibleCodes: [],
+  graduate: null,
   catalogVersion: 0,
   contentRevision: "",
   reads: FINDER_READS,

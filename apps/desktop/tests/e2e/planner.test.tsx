@@ -65,6 +65,8 @@ type FinderOptions = {
   elsewhere?: Record<string, string[]>;
   /** The catalog's year, when it is not the asked one's. */
   catalogYears?: FinderPage["catalogYears"];
+  /** Whether the person studies for a graduate degree; unknown when unset. */
+  graduate?: boolean;
 };
 
 function factorFor(key: string): Factor {
@@ -175,6 +177,7 @@ function finderPage(
     pasted: [],
     missingCodes: [],
     ineligibleCodes: [],
+    graduate: options.graduate ?? null,
     catalogVersion: 1,
     contentRevision: `${core.seq}`,
     reads: FINDER_READS,
@@ -721,9 +724,12 @@ describe("the course planner", () => {
     await settled(() =>
       expect(host.querySelector(".finderRow")?.textContent).toContain("Added"),
     );
-    // Core puts it in its own quarter, which is not the one on screen.
+    // The notice says what went where, so a course added by mistake can be
+    // found: the year, its quarters and its times.
     await settled(() =>
-      expect(document.body.textContent).toContain("Added to 2026 4Q"),
+      expect(document.body.textContent).toContain(
+        "Added Graph Algorithms · 2026 3Q 火7-8",
+      ),
     );
 
     // Undo steps back through the plan's edits, from the toolbar or the
@@ -982,15 +988,20 @@ describe("course eligibility", () => {
         reason: "undergraduateFirstYearUpperLevel",
       },
     };
-    app = await mountPlanner({
-      handle: finderHandler({
-        courses: [eligible],
-        widened: [hidden],
-        eligibility,
-      }),
-    });
+    const options: FinderOptions = {
+      courses: [eligible],
+      widened: [hidden],
+      eligibility,
+    };
+    app = await mountPlanner({ handle: finderHandler(options) });
     const { host } = app;
     const input = await enablePlanning(app);
+    const ownLevels = "Undergraduate courses only (100–300)";
+    await typeInto(input, "gra");
+    // While the study history does not say, there is no programme to keep to.
+    await settled(() => expect(host.textContent).toContain(eligible.title));
+    expect(buttonByText(host, ownLevels)).toBeUndefined();
+    options.graduate = false;
     await typeInto(input, "graph");
 
     const checkbox = await required(
@@ -1022,6 +1033,20 @@ describe("course eligibility", () => {
     );
     await settled(() => expect(host.textContent).toContain("Only When Shown"));
     expect(add.disabled).toBe(true);
+
+    // An undergraduate can keep to 100–300 level courses; the next search
+    // asks Core for them alone.
+    const only = await required(
+      () => buttonByText(host, ownLevels),
+      "the own-levels switch",
+    );
+    expect(only.getAttribute("aria-pressed")).toBe("false");
+    await click(only);
+    await settled(() => expect(only.getAttribute("aria-pressed")).toBe("true"));
+    const last = app.core.commands("finder_query").at(-1)!.args.request as {
+      ownLevels?: boolean;
+    };
+    expect(last.ownLevels).toBe(true);
   }, 60_000);
 
   it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {
@@ -1199,14 +1224,9 @@ describe("a clashing course", () => {
               // A wellness practical alone in its year earns nothing.
               unpaired: [
                 {
-                  code: "LAW.W121",
-                  classes: [
-                    {
-                      courseId: "wellness",
-                      title: "Wellness Exercise A2",
-                      termId: "2026-1Q",
-                    },
-                  ],
+                  courseId: "wellness",
+                  title: "Wellness Exercise A2",
+                  termId: "2026-1Q",
                 },
               ],
               reads: FINDER_READS,
@@ -1235,7 +1255,7 @@ describe("a clashing course", () => {
     );
     expect(unpaired.textContent).toBe("PE class without a pair");
     expect(unpaired.title).toBe(
-      "LAW.W121 this year: 1Q Wellness Exercise A2. One class has no pair.",
+      "Wellness practicals this year: 1Q Wellness Exercise A2. An odd number, so one earns nothing.",
     );
     const panel = () => host.querySelector(".coursesSide .coursePanel");
     const notice = () => panel()?.querySelector(".coursePanelConflict");
@@ -1300,7 +1320,8 @@ describe("a clashing course", () => {
       () => panel()?.querySelector<HTMLElement>(".coursePanelFoot"),
       "the panel's actions",
     );
-    // Changing class and keeping it as a candidate sit in the same row.
+    // Changing class and what the draft is (chosen, a candidate, attended)
+    // sit in the same row.
     await click(
       await required(
         () => buttonByText(foot, "Change class"),
@@ -1314,12 +1335,12 @@ describe("a clashing course", () => {
       offeringId: alternative.id,
       toTermId: FALLBACK,
     });
-    await click(buttonByText(foot, "Keep as a candidate")!);
+    await click(buttonByText(foot, "Candidate")!);
     await settled(() =>
       expect(recordedEdit(core, "mark")).toMatchObject({
         courseId: sectioned.id,
         termId: FALLBACK,
-        candidate: true,
+        state: "candidate",
       }),
     );
     const moves = () => planEdits(core, "replace");
@@ -1366,6 +1387,12 @@ describe("required courses", () => {
       credits: 2,
     });
     const second = { ...clashing, id: "202600010", code: "CSC.T999-02" };
+    const elective = {
+      ...eligible,
+      id: "202600011",
+      code: "CSC.T353",
+      title: "Elective Lecture",
+    };
     const course = (code: string, title: string, rest: object) => ({
       code,
       title,
@@ -1374,6 +1401,8 @@ describe("required courses", () => {
       classes: [],
       picked: null,
       suggested: false,
+      recommended: false,
+      credits: 2,
       ...rest,
     });
     app = await mountPlanner({
@@ -1396,6 +1425,18 @@ describe("required courses", () => {
                 }),
                 course("CSC.T001", "Done Already", { status: "passed" }),
               ],
+              // The rest of the table waits for a tick.
+              electives: [
+                course("CSC.T353", elective.title, {
+                  classes: [row(elective)],
+                  picked: elective.id,
+                  recommended: true,
+                }),
+              ],
+              electivePassed: 4,
+              electivePlanned: 0,
+              guide:
+                "https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/27-17.pdf",
               reads: FINDER_READS,
               seq: core.seq,
             }
@@ -1421,10 +1462,23 @@ describe("required courses", () => {
       )!,
       second.id,
     );
-    await click(buttonByText(dialog, "Add 1 courses")!);
+    const electives = dialog.querySelector<HTMLElement>(".requiredElectives")!;
+    expect(electives.textContent).toContain(
+      "Electives (the rest of the table)",
+    );
+    expect(electives.textContent).toContain(
+      "Electives at this level: 4 credits passed, 0 planned",
+    );
+    expect(buttonByText(electives, "Study guide")).toBeTruthy();
+    expect(electives.querySelector(".uiTag")?.textContent).toBe("Recommended");
+    const tick = electives.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(tick.getAttribute("aria-checked")).toBe("false");
+    await click(tick);
+    await click(buttonByText(dialog, "Add 2 courses")!);
     await settled(() =>
       expect(recordedEdit(core, "add").offerings).toMatchObject([
         { id: second.id },
+        { id: elective.id },
       ]),
     );
     // The year's clashes come up next, here none.

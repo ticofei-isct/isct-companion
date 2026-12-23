@@ -71,6 +71,10 @@ pub struct FinderRequest {
     /// Explicitly include courses that cannot be newly added to this term.
     #[serde(default)]
     pub include_ineligible: bool,
+    /// Only the levels of the person's own programme: no graduate courses
+    /// for an undergraduate, no undergraduate ones for a graduate student.
+    #[serde(default)]
+    pub own_levels: bool,
     #[serde(default)]
     pub keys: Vec<String>,
     #[serde(default)]
@@ -131,6 +135,10 @@ pub struct FinderPage {
     pub stored: usize,
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
+    /// Whether the person studies for a graduate degree in the term on
+    /// screen, which `FinderRequest::own_levels` narrows to; none while the
+    /// study history does not say.
+    pub graduate: Option<bool>,
     pub active_slots: Vec<String>,
     /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,
@@ -238,6 +246,7 @@ pub fn page(
         .zip(&personal.eligible)
         .filter(|(_, eligible)| request.include_ineligible || **eligible)
         .map(|(course, _)| course)
+        .filter(|course| !request.own_levels || personal.own_level(course))
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
@@ -343,6 +352,7 @@ pub fn page(
         catalog_years: catalog.years,
         stored: catalog.courses.len(),
         ineligible: personal.ineligible,
+        graduate: personal.graduate,
         active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
         commit_key,
@@ -384,8 +394,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         YearPlanRequest::decl(cfg),
         YearPlan::decl(cfg),
         year_plan::QuarterPlan::decl(cfg),
-        year_plan::UnpairedPractical::decl(cfg),
-        year_plan::PlannedClass::decl(cfg),
+        crate::schedule::credits::PlannedClass::decl(cfg),
         year_plan::ClashGroup::decl(cfg),
         year_plan::ClashSlot::decl(cfg),
         year_plan::ClashMember::decl(cfg),

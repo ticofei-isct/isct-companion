@@ -14,9 +14,9 @@ import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { GpaSummary } from "../../lib/model";
 import type {
+  PlannedClass,
   QuarterPlan,
   SchoolPageAvailability,
-  UnpairedPractical,
 } from "../../generated/persistence";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
@@ -50,8 +50,9 @@ export function AcademicSummary({
   term: string;
   /** Core's year plan, quarter by quarter; empty until read. */
   year?: QuarterPlan[];
-  /** Wellness practicals the year's plan leaves without a pair. */
-  unpaired?: UnpairedPractical[];
+  /** The year's wellness practical classes when one is left without a
+   * pair; empty when they pair. */
+  unpaired?: PlannedClass[];
   progress?: PageProgress;
   availability?: SchoolPageAvailability;
   refresh?: () => void;
@@ -66,14 +67,12 @@ export function AcademicSummary({
   const yearLabel = t("courses.planCredits.label", { year: term.slice(0, 4) });
   const yearCredits = sum(year, (quarter) => quarter.credits);
   const candidateCredits = sum(year, (quarter) => quarter.candidateCredits);
-  const unpairedText = unpaired.map((practical) =>
-    t("courses.planCredits.unpaired", {
-      code: practical.code,
-      classes: practical.classes
-        .map((item) => `${item.termId.slice(5)} ${item.title}`)
-        .join(" · "),
-    }),
-  );
+  const attending = sum(year, (quarter) => quarter.attending);
+  const unpairedText = t("courses.planCredits.unpaired", {
+    classes: unpaired
+      .map((item) => `${item.termId.slice(5)} ${item.title}`)
+      .join(" · "),
+  });
   return (
     <div className="academicSummaryTrigger">
       <span className="academicQuarterLabel">
@@ -90,7 +89,7 @@ export function AcademicSummary({
             <Tag
               tone="warn"
               component="button"
-              title={unpairedText.join("\n")}
+              title={unpairedText}
               onClick={() => setOpened(true)}
             >
               {t("courses.planCredits.unpairedTag")}
@@ -155,6 +154,13 @@ export function AcademicSummary({
                             })}
                           </small>
                         )}
+                        {quarter.attending > 0 && (
+                          <small>
+                            {t("courses.planCredits.attending", {
+                              count: quarter.attending,
+                            })}
+                          </small>
+                        )}
                       </li>
                     ))}
                   </ol>
@@ -166,6 +172,10 @@ export function AcademicSummary({
                       ` · ${t("courses.planCredits.candidates", {
                         credits: credits(candidateCredits),
                       })}`}
+                    {attending > 0 &&
+                      ` · ${t("courses.planCredits.attending", {
+                        count: attending,
+                      })}`}
                   </span>
                   {unpaired.length > 0 && (
                     <Alert
@@ -173,9 +183,7 @@ export function AcademicSummary({
                       role="status"
                       title={t("courses.planCredits.unpairedTag")}
                     >
-                      {unpairedText.map((line) => (
-                        <div key={line}>{line}</div>
-                      ))}
+                      <div>{unpairedText}</div>
                       <small>{t("courses.planCredits.unpairedHint")}</small>
                     </Alert>
                   )}

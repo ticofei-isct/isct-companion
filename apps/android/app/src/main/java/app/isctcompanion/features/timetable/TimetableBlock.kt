@@ -98,8 +98,8 @@ internal fun Block(
     val laneWidth = (columnWidth - laneGap * 2 - laneGap * (lanes - 1)) / lanes
     val planned = block.planned == true
     // A candidate is still being weighed on the desktop: dashed and fainter,
-    // so the chosen plan reads first.
-    val candidate = planned && block.candidate == true
+    // so the chosen plan reads first, in a year that is all plan as well.
+    val candidate = block.candidate == true
     val cancelled = block.cancelled == true
     val exam = block.kind == OccurrenceKind.EXAM && !cancelled
     val quiz = exam && block.quiz == true
@@ -211,6 +211,8 @@ internal fun Block(
             if (lanes == 1) {
                 val line = when {
                     candidate -> t("timetable.candidate")
+                    // Attended without registering: held, earning no credit.
+                    block.attending == true -> t("timetable.attending")
                     planned -> t("timetable.planned")
                     cancelled -> t("common.noClass")
                     snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"

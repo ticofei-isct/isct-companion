@@ -73,8 +73,11 @@ export type Block = {
   usualRoom?: string | null;
   /** A course only planned for the block's quarter: drawn as an outline. */
   planned?: boolean | null;
-  /** A planned course kept as a candidate: a dashed, fainter outline. */
+  /** A planned course kept as a candidate: a dashed, fainter outline and a
+   * tag before its title. */
   candidate?: boolean | null;
+  /** A class attended without registering: held like any other, tagged. */
+  attending?: boolean | null;
   /** Core's place for the block on the period grid (`GridSlot`). */
   grid?: GridSlot | null;
   /** Core's current mark for the session menu; absent when it takes none. */
@@ -330,6 +333,7 @@ export function WeekTimetable({
               const summary = [
                 block.title,
                 block.candidate && t("timetable.candidate"),
+                block.attending && t("timetable.attending"),
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
@@ -344,6 +348,16 @@ export function WeekTimetable({
               // none nested inside it.
               const sourceChanged = block.sourceChanged && (
                 <span className="ttSourceChanged">!</span>
+              );
+              // What a draft is says so before its title, as an exam does.
+              const state = (block.candidate || block.attending) && (
+                <span className="ttExamTag ttStateTag">
+                  {t(
+                    block.candidate
+                      ? "timetable.candidate"
+                      : "timetable.attending",
+                  )}
+                </span>
               );
               const button = (
                 <UiButton
@@ -411,6 +425,7 @@ export function WeekTimetable({
                   ) : (
                     <b>
                       {sourceChanged}
+                      {state}
                       {block.title}
                     </b>
                   )}
