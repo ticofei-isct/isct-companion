@@ -180,6 +180,7 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   total: 0,
   offset: 0,
   rows: [],
+  standings: [],
   catalogYears: [2026, 2026, 2026, 2026],
   stored: 0,
   ineligible: 0,

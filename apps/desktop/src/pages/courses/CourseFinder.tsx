@@ -1,112 +1,34 @@
 import { errorText } from "../../lib/error-text";
-import { SearchX, Check, ChevronRight, X } from "lucide-react";
+import { SearchX, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  Checkbox,
   Menu,
   Paper,
   EmptyState,
   Skeleton,
+  UiButton,
 } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
-
-import { UiButton } from "../../components/ui";
 import {
   LOCAL_TYPES,
-  clashText,
-  scheduleText,
-  type Condition,
   type FinderCourse,
   type Suggestion,
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
-import type {
-  CourseEligibility,
-  RowStanding,
-} from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { heldText } from "../../lib/sync-text";
-import i18n, { t, type MessageKey } from "../../i18n";
+import i18n, { t } from "../../i18n";
 import type { Finder } from "./useFinder";
-import { unavailable, useFinderSelection } from "./useFinderSelection";
-
-/** Core names the official filter groups in English; this table gives each
- * name its catalog key and leaves any other name as Core wrote it. */
-const GROUP_NAMES: Record<string, MessageKey> = {
-  "Course level": "courses.finder.group.level",
-  Quarter: "common.quarter",
-  "Day / delivery": "courses.finder.group.delivery",
-  "Starting period": "courses.finder.group.start",
-  "Course category": "courses.finder.group.category",
-  "Requirement category": "courses.finder.group.requirement",
-  "Teaching language": "courses.finder.group.language",
-  "Official recommendations": "courses.finder.group.recommended",
-  "Other official filters": "courses.finder.group.other",
-};
-const groupName = (name: string) =>
-  GROUP_NAMES[name] ? t(GROUP_NAMES[name]) : name;
-
-const TAG: Partial<Record<Condition["type"], MessageKey>> = {
-  quarter: "common.quarter",
-  time: "courses.time",
-  code: "courses.code",
-  dept: "settings.main.department",
-  level: "courses.level",
-  format: "courses.format",
-  lang: "common.language",
-  kind: "courses.type",
-  credits: "courses.credits",
-};
-
-function Highlight({ text, query }: { text: string; query: string }) {
-  const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{text.slice(index, index + query.length)}</mark>
-      {text.slice(index + query.length)}
-    </>
-  );
-}
-
-function eligibilityLabel(eligibility: CourseEligibility | undefined) {
-  switch (eligibility?.reason) {
-    case "undergraduateFirstYearUpperLevel":
-      return t("courses.notAvailableToRegularFirst");
-    case "masterFirstSemesterHumanitiesUpperLevel":
-      return t("courses.availableToMastersStudentsFrom");
-    case "graduateCourseApprovalRequired":
-      return t("courses.courseApprovalAfterTheResearch");
-    case "leadershipWorkshopGradeRequired":
-      return t("courses.aLeadershipWorkshopGradeOf");
-    case "doctoralFirstSemesterGenerallyRestricted":
-      return t("courses.generallyUnavailableDuringTheFirst");
-    case "doctoralFirstSemesterRestricted":
-      return t("courses.notAvailableDuringTheFirst");
-    case "separateApplicationRequired":
-      return t("courses.aSeparateCourseApplicationMust");
-    case "ruleYearUnsupported":
-      return t("courses.thisRuleIsNotYet");
-    default:
-      return undefined;
-  }
-}
-const unavailableLabel = (row: FinderRowView) =>
-  row.standing === "passed"
-    ? t("courses.finder.passedHint")
-    : (eligibilityLabel(row.eligibility) ??
-      t("courses.notAvailableForThisStudy"));
-const STANDING: Record<RowStanding, MessageKey> = {
-  open: "courses.finder.standing.open",
-  clash: "courses.finder.standing.clash",
-  placed: "courses.finder.standing.placed",
-  passed: "courses.finder.standing.passed",
-  ineligible: "courses.finder.standing.ineligible",
-};
+import { useFinderSelection } from "./useFinderSelection";
+import {
+  FinderResultRow,
+  FinderSuggestions,
+  STANDING,
+  TAG,
+  pillLabel,
+} from "./FinderParts";
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -374,14 +296,6 @@ export function CourseFinder({
       .catch((reason) => setError(errorText(reason)));
   };
 
-  const pillLabel = (c: Condition) =>
-    c.type === "code" ||
-    c.type === "time" ||
-    c.type === "level" ||
-    c.type === "dept" ||
-    c.type === "quarter"
-      ? c.label
-      : groupName(c.label);
   const filteredByText = live
     ? `· ${t("courses.finder.contains")} “${live}”`
     : "";
@@ -519,134 +433,14 @@ export function CourseFinder({
           />
         </div>
         {open && suggestions.length > 0 && (
-          <div
-            className="finderSuggestions"
-            id="course-finder-suggestions"
-            role="listbox"
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            {suggestions.map((s, i) => {
-              const head = {
-                category: t("courses.filterCategories"),
-                condition: input.trim()
-                  ? t("courses.conditions")
-                  : t("courses.common"),
-                course: t("common.courses"),
-                text: t("courses.search"),
-              }[s.kind];
-              const prev = suggestions[i - 1];
-              const showHead = !prev || prev.kind !== s.kind;
-              const query = input.replace(/^!/, "").trim();
-              return (
-                <div
-                  key={`${s.kind}-${s.kind === "course" ? s.row.course.id : s.key}`}
-                >
-                  {showHead && <div className="finderHead">{head}</div>}
-                  <div
-                    id={`course-finder-s${i}`}
-                    role="option"
-                    aria-selected={i === active}
-                    className={
-                      s.kind === "course" && s.outside
-                        ? "finderSuggestion outside"
-                        : "finderSuggestion"
-                    }
-                    // Pointing only highlights; Enter keeps to the keys'
-                    // pick, so a resting pointer never changes what it does.
-                    onClick={() => apply(s)}
-                  >
-                    {s.kind === "category" && (
-                      <>
-                        <span>{groupName(s.label)}</span>
-                        <ChevronRight
-                          size={12}
-                          strokeWidth={1.75}
-                          aria-hidden
-                        />
-                      </>
-                    )}
-                    {s.kind === "condition" && (
-                      <>
-                        <span>
-                          {s.condition.exclude ? (
-                            <b>{t("courses.not")}</b>
-                          ) : TAG[s.condition.type] ? (
-                            <b>{t(TAG[s.condition.type]!)}</b>
-                          ) : null}
-                          <Highlight
-                            text={pillLabel(s.condition)}
-                            query={query}
-                          />
-                        </span>
-                        {s.count >= 0 && (
-                          <small className={s.count ? "" : "zero"}>
-                            {s.count}
-                          </small>
-                        )}
-                      </>
-                    )}
-                    {s.kind === "course" && (
-                      <>
-                        <span>
-                          {selected.has(s.row.course.id) && (
-                            <Check
-                              className="finderCheck"
-                              size={12}
-                              strokeWidth={1.75}
-                              aria-hidden
-                            />
-                          )}
-                          <Highlight text={s.row.course.title} query={query} />
-                          <em>
-                            <Highlight text={s.row.course.code} query={query} />{" "}
-                            · {scheduleText(s.row.course)} ·{" "}
-                            {s.row.course.quarters.join(" ")}
-                          </em>
-                        </span>
-                        <small>
-                          {placed(s.row)
-                            ? t("courses.onTimetable")
-                            : selected.has(s.row.course.id)
-                              ? t("courses.selected")
-                              : s.outside
-                                ? t("courses.finder.outsideFilters")
-                                : t("courses.enterToSelect")}
-                        </small>
-                      </>
-                    )}
-                    {s.kind === "text" && (
-                      <>
-                        <span>
-                          {s.key.startsWith("!")
-                            ? `${t("courses.not")} “${query}”`
-                            : `${t("courses.searchFor")} “${query}”`}
-                        </span>
-                        {s.count >= 0 && (
-                          <small className={s.count ? "" : "zero"}>
-                            {s.count}
-                          </small>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <div className="finderKeys">
-              <span>
-                <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
-              </span>
-              <span>
-                <kbd>↵</kbd> {t("courses.finder.hintEnter")}
-              </span>
-              <span>
-                <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
-              </span>
-              <span>
-                <kbd>!</kbd> {t("courses.finder.hintExclude")}
-              </span>
-            </div>
-          </div>
+          <FinderSuggestions
+            suggestions={suggestions}
+            active={active}
+            input={input}
+            selected={selected}
+            placed={placed}
+            apply={apply}
+          />
         )}
       </div>
 
@@ -705,15 +499,8 @@ export function CourseFinder({
         >
           {virtualRows.getVirtualItems().map((virtualRow) => {
             const row = rows[virtualRow.index];
-            const { course, matched } = row;
+            const { course } = row;
             const isPlaced = placed(row);
-            const isSaving = saving(row);
-            const blocked = unavailable(row);
-            const eligibilityNote = eligibilityLabel(row.eligibility);
-            const eligibilityUnknown =
-              row.eligibility?.status === "unknown" && Boolean(eligibilityNote);
-            const rec = row.recommended;
-            const clashes = isPlaced ? [] : row.clashes;
             // Core lists the rows by how they stand; each group opens with
             // its name and count.
             const group =
@@ -739,80 +526,20 @@ export function CourseFinder({
                     {t(STANDING[group.standing])} <small>{group.count}</small>
                   </div>
                 )}
-                <div
-                  className={`finderRow${isPlaced ? " placed" : ""}${row.standing === "passed" ? " passed" : ""}${activeId === course.id ? " active" : ""}`}
-                >
-                  <Checkbox
-                    id={`finder-${course.id}`}
-                    aria-label={t("courses.select")}
-                    checked={selected.has(course.id)}
-                    disabled={isPlaced || blocked || readOnly}
-                    title={blocked ? unavailableLabel(row) : undefined}
-                    onCheckedChange={() => toggle(row)}
-                  />
-                  <button
-                    type="button"
-                    className="finderMain"
-                    onClick={() => openCourse?.(row)}
-                  >
-                    <b>
-                      <Highlight text={course.title} query={live} />
-                    </b>
-                    <small>
-                      <code>{course.code}</code> · {scheduleText(course)} ·{" "}
-                      {course.quarters.join(" ")}
-                      {course.year !== year &&
-                        ` · ${t("courses.syllabusOfYear", { year: course.year })}`}
-                      {` · ${creditText(course.credits, t)}`}
-                      {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
-                    </small>
-                    <span className="finderBadges">
-                      {rec && (
-                        <i className="rec">
-                          {rec.group}
-                          {rec.mark === "required"
-                            ? " ◎"
-                            : rec.mark
-                              ? " ○"
-                              : ` ${t("syncStatus.source.kyomu")}`}
-                        </i>
-                      )}
-                      {clashes.length > 0 && (
-                        <i
-                          className={
-                            row.standing === "clash" ? "clash" : "eventClash"
-                          }
-                        >
-                          {clashText(clashes)}
-                        </i>
-                      )}
-                      {blocked && (
-                        <i className="clash">{unavailableLabel(row)}</i>
-                      )}
-                      {eligibilityUnknown && (
-                        <i className="eligibilityUnknown">{eligibilityNote}</i>
-                      )}
-                    </span>
-                  </button>
-                  {isPlaced ? (
-                    <i
-                      className={`finderPlaced${isSaving ? " saving" : ""}`}
-                      aria-busy={isSaving}
-                    >
-                      {isSaving ? t("courses.addedSaving") : t("courses.added")}
-                    </i>
-                  ) : (
-                    <UiButton
-                      type="button"
-                      className="finderAdd"
-                      disabled={readOnly || mutating || blocked}
-                      title={blocked ? unavailableLabel(row) : undefined}
-                      onClick={() => void addCourses([row])}
-                    >
-                      {t("common.add")}
-                    </UiButton>
-                  )}
-                </div>
+                <FinderResultRow
+                  row={row}
+                  year={year}
+                  live={live}
+                  active={activeId === course.id}
+                  selected={selected.has(course.id)}
+                  placed={isPlaced}
+                  saving={saving(row)}
+                  disabled={readOnly}
+                  busy={mutating}
+                  toggle={() => toggle(row)}
+                  open={() => openCourse?.(row)}
+                  add={() => void addCourses([row])}
+                />
               </div>
             );
           })}

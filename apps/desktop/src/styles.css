@@ -511,16 +511,17 @@ summary,
 /* A course only planned for the quarter is intent, not a booked class: an
    outline in the course colour, no fill. */
 .ttBlock.planned {
+  --planned-line: color-mix(in srgb, var(--course) 45%, var(--surface));
+  --planned-width: 1.5px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1.5px
-    color-mix(in srgb, var(--course) 45%, var(--surface));
+  box-shadow: inset 0 0 0 var(--planned-width) var(--planned-line);
 }
-/* A candidate is still being weighed: the outline dashed and the block
-   fainter, so the chosen plan reads first. */
+/* A candidate is still being weighed: the same outline dashed (a shadow
+   cannot be) and the block fainter, so the chosen plan reads first. */
 .ttBlock.planned.candidate {
   box-shadow: none;
-  outline: 1.5px dashed color-mix(in srgb, var(--course) 45%, var(--surface));
-  outline-offset: -1.5px;
+  outline: var(--planned-width) dashed var(--planned-line);
+  outline-offset: calc(-1 * var(--planned-width));
   opacity: var(--course-candidate);
 }
 /* An exam is the one deeper fill, a quiz a class's fill; neither is ringed
