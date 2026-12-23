@@ -177,14 +177,15 @@ pub(super) fn remove_course_plans_from_term(
 
 /// A course taken out of the plan forgets its note once nothing places it any
 /// more, so planning it again starts without the old note. A plan in another
-/// year, or a registration, keeps it.
+/// year, or a registration, keeps it. Answers each note it cleared, as it was.
 pub(super) fn forget_unplaced_notes(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
     removed: &[Value],
-) -> Result<(), DataError> {
+) -> Result<Vec<(String, Value)>, DataError> {
     let removed: HashSet<_> = removed.iter().filter_map(|row| row["id"].as_str()).collect();
+    let mut cleared = Vec::new();
     for course_id in course_ids {
         let placed = rows(current, "planItems")?
             .chain(rows(current, "memberships")?)
@@ -193,14 +194,56 @@ pub(super) fn forget_unplaced_notes(
                     && row["courseId"] == course_id.as_str()
                     && row["id"].as_str().is_none_or(|id| !removed.contains(id))
             });
-        let Some(course) = visible_row(current, "courses", course_id) else {
-            continue;
-        };
-        if !placed && course["overrides"]["note"].is_string() {
-            put_course_override(write, course, [("note", Value::Null)])?;
+        let note = note_of(write, current, course_id)?;
+        if !placed && note.is_string() {
+            set_note(write, current, course_id, Value::Null)?;
+            cleared.push((course_id.clone(), note));
         }
     }
-    Ok(())
+    Ok(cleared)
+}
+
+/// The course as an override edits it: as the workspace shows it, else, for
+/// one no plan shows any more, its stored personal changes alone.
+fn overridable_course(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+) -> Result<Value, DataError> {
+    if let Some(course) = visible_row(current, "courses", course_id) {
+        return Ok(course.clone());
+    }
+    let mut overrides = write
+        .rows("course_overrides")?
+        .into_iter()
+        .find(|row| is_live(row) && row["courseId"] == course_id)
+        .unwrap_or_else(|| json!({}));
+    if let Some(fields) = overrides.as_object_mut() {
+        for meta in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
+            fields.remove(meta);
+        }
+    }
+    Ok(json!({ "id": course_id, "overrides": overrides }))
+}
+
+/// The person's note on a course, or null.
+pub(super) fn note_of(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+) -> Result<Value, DataError> {
+    let course = overridable_course(write, current, course_id)?;
+    Ok(course["overrides"]["note"].clone())
+}
+
+pub(super) fn set_note(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    note: Value,
+) -> Result<(), DataError> {
+    let course = overridable_course(write, current, course_id)?;
+    put_course_override(write, &course, [("note", note)])
 }
 
 fn remove_course_plans(

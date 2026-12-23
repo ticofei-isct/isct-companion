@@ -661,7 +661,7 @@ fn apply_intent(
             term_id,
         } => {
             let removed = remove_course_plans_from_term(write, current, &course_ids, &term_id)?;
-            forget_unplaced_notes(write, current, &course_ids, &removed)
+            forget_unplaced_notes(write, current, &course_ids, &removed).map(|_| ())
         }
         WorkspaceIntent::SetCourseOnTimetable {
             course_id,
@@ -693,7 +693,7 @@ fn apply_intent(
             offering_ids,
         } => {
             let receipt = undo.catalog.take();
-            undo_catalog_courses(write, &term_id, offering_ids, receipt)
+            undo_catalog_courses(write, current, &term_id, offering_ids, receipt)
         }
         WorkspaceIntent::SaveEvent {
             draft,

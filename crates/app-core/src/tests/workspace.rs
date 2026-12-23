@@ -1674,19 +1674,43 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
         plans
     };
     let before = ["2026-3Q 202630020", "2026-4Q 202630020"];
+    // The note of each planned class, by offering.
+    let notes = |workspace: &Value| -> Vec<String> {
+        let mut found: Vec<_> = rows(workspace, "courses")
+            .unwrap()
+            .filter(|course| is_live(course) && course["overrides"]["note"].is_string())
+            .map(|course| {
+                let field = |name: &str| course[name].as_str().unwrap_or_default().to_owned();
+                format!("{} {}", field("offeringId"), course["overrides"]["note"].as_str().unwrap())
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    mutate(
+        &service,
+        WorkspaceIntent::SetTimetableNote {
+            course_id: course_id.clone(),
+            note: "ask first".into(),
+        },
+    );
 
     let moved = run(&service, replace("202630020", "2027-4Q")).unwrap();
     assert_eq!(planned(&moved), ["2027-3Q 202630020", "2027-4Q 202630020"]);
+    assert_eq!(notes(&moved), ["202630020 ask first"]);
     let undone = run(&service, undo_courses("2027-4Q", &["202630020"])).unwrap();
     assert_eq!(planned(&undone), before);
 
+    // Another class takes the note along, and undo gives it back.
     let changed = run(&service, replace("202630021", "2026-4Q")).unwrap();
     assert_eq!(
         planned(&changed),
         ["2026-3Q 202630021", "2026-4Q 202630021"]
     );
+    assert_eq!(notes(&changed), ["202630021 ask first"]);
     let undone = run(&service, undo_courses("2026-4Q", &["202630021"])).unwrap();
     assert_eq!(planned(&undone), before);
+    assert_eq!(notes(&undone), ["202630020 ask first"]);
 
     // A class the catalog does not hold takes nothing off.
     assert!(service.apply(replace("202699999", "2026-4Q")).is_err());

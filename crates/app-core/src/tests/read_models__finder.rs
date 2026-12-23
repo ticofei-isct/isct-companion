@@ -749,11 +749,17 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     assert_eq!(classes[0]["course"]["id"], "202600002");
     assert_eq!(classes[0]["clashes"], json!([]));
 
-    // Every draft of the year can move a year on, clash or not, and says what
-    // it would meet there: TSE.A202 is planned in 2027 on the same Monday.
+    // Every draft of the year can move to another year, clash or not, and
+    // says what it would meet there: TSE.A202 is planned in 2027 on the same
+    // Monday.
     use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
+    let service = WorkspaceService::new(store.clone());
+    let today = service.read_back().unwrap().workspace["currentTerm"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     mutate(
-        &WorkspaceService::new(store.clone()),
+        &service,
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2027-1Q".into(),
             offerings: vec![offerings[2].clone()],
@@ -763,30 +769,46 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     let moves = cache.clash_groups(&store, request).unwrap().moves;
     let mut moving: Vec<_> = moves
         .values()
-        .map(|row| {
-            let clashes = row.clashes.as_ref().unwrap();
-            let titles: Vec<_> = clashes.iter().map(|clash| clash.title.as_str()).collect();
-            format!(
-                "{} {}→{} {}",
-                row.offering_id,
-                row.draft_term,
-                row.next_term,
-                titles.join(",")
-            )
+        .flat_map(|row| {
+            row.targets.iter().map(|target| {
+                let clashes = target.clashes.as_ref().unwrap();
+                let titles: Vec<_> = clashes
+                    .iter()
+                    .map(|clash| format!("{} {}", clash.term_id.as_deref().unwrap(), clash.title))
+                    .collect();
+                format!(
+                    "{} {}→{} {}",
+                    row.offering_id,
+                    row.draft_term,
+                    target.term_id,
+                    titles.join(",")
+                )
+            })
         })
         .collect();
     moving.sort();
-    let title = &offerings[2]["title"]["en"];
+    let title = offerings[2]["title"]["en"].as_str().unwrap();
+    // Each draft can go to its quarter of every other year of study, here up
+    // to two past its own when the admission year is unknown, and none that
+    // is over by today.
+    let target = |line: &String| line.split(['→', ' ']).nth(2).unwrap().to_owned();
     assert_eq!(
         moving,
         [
             // Monday 1–2 in 2027-1Q holds TSE.A202.
-            format!("202600001 2026-1Q→2027-1Q {}", title.as_str().unwrap()),
+            format!("202600001 2026-1Q→2027-1Q 2027-1Q {title}"),
+            "202600001 2026-1Q→2028-1Q ".to_owned(),
             // Its own draft a year later is no clash.
             "202600003 2026-1Q→2027-1Q ".to_owned(),
+            "202600003 2026-1Q→2028-1Q ".to_owned(),
             "202600004 2026-2Q→2027-2Q ".to_owned(),
+            "202600004 2026-2Q→2028-2Q ".to_owned(),
             "202600005 2026-2Q→2027-2Q ".to_owned(),
+            "202600005 2026-2Q→2028-2Q ".to_owned(),
         ]
+        .into_iter()
+        .filter(|line| target(line) >= today)
+        .collect::<Vec<_>>()
     );
 }
 

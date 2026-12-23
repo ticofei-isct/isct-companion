@@ -10,12 +10,12 @@ import { classLabel, clashText, DAYS } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { clashGroups } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
-import { MoveToNextYear, PlanningPanel } from "./CoursePanel";
+import { MoveDraft, PlanningPanel } from "./CoursePanel";
 
 /** What the panel asks for: another class or another year, or no plan. */
 export type ClashChoice =
   | { kind: "class"; member: ClashMember; offeringId: string; to: string }
-  | { kind: "move"; member: ClashMember; move: PlanMove }
+  | { kind: "move"; member: ClashMember; move: PlanMove; to: string }
   | { kind: "remove"; member: ClashMember };
 
 /** The year's clashes and where each draft of it moves, one read for the
@@ -96,10 +96,10 @@ function Member({
             </Menu>
           )}
           {move && (
-            <MoveToNextYear
+            <MoveDraft
               move={move}
               busy={busy}
-              run={() => choose({ kind: "move", member, move })}
+              run={(to) => choose({ kind: "move", member, move, to })}
             />
           )}
           <Button

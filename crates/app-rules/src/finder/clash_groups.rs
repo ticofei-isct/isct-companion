@@ -14,6 +14,7 @@ use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
+use crate::workspace::study_profile::{catalog_course_eligibility, CourseEligibilityStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,17 +54,25 @@ pub struct ClashGroup {
     pub inseparable: Vec<[String; 2]>,
 }
 
-/// A draft taken out of its year and planned in the same quarter a year
-/// later, and what it would clash with there.
+/// A draft and the quarters it can move to: the same quarter of the other
+/// years of study still ahead.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PlanMove {
     pub draft_term: String,
-    pub next_term: String,
     pub offering_id: String,
-    /// None when the year's catalog no longer has the offering, so its times
-    /// are unknown.
+    /// Earliest first.
+    pub targets: Vec<MoveTarget>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MoveTarget {
+    pub term_id: String,
+    /// What it would clash with there, each with its quarter. None when the
+    /// catalog no longer has the offering, so its times are unknown.
     pub clashes: Option<Vec<FinderClash>>,
 }
 
@@ -195,22 +204,40 @@ pub fn clash_groups(
     })
 }
 
+/// The years a draft can move to: from the current one to the last year of
+/// a four-year degree from admission, or two years past the draft's own
+/// when the admission year is unknown.
+fn study_years(workspace: &Value, draft_year: i32) -> std::ops::RangeInclusive<i32> {
+    let now = Term::parse(text(workspace, "currentTerm")).map_or(draft_year, |term| term.year);
+    let last = workspace["academicProfile"]["admissionYear"]
+        .as_i64()
+        .and_then(|year| i32::try_from(year).ok())
+        .map_or(draft_year + 2, |admitted| admitted + 3);
+    now.min(draft_year)..=last.max(draft_year + 1)
+}
+
 /// The year's drafts, each from the quarter on screen when it is planned
-/// there. A year later the timetable of that year answers the clashes.
+/// there, with the quarters it can move to and what it would meet in each.
 fn moves(
     workspace: &Value,
     catalog: &FinderCatalog,
     term: &str,
 ) -> Result<BTreeMap<String, PlanMove>, RuleError> {
-    let later = |term: &str| {
-        Term::parse(term).map(|term| format!("{}-{}Q", term.year + 1, term.quarter))
-    };
-    let year = format!("{}-", Term::parse(term)?.year);
-    let next_year = later(term)?;
-    let ahead = Timetable::new(workspace, &next_year)?;
+    let year = Term::parse(term)?.year;
+    let prefix = format!("{year}-");
+    let today = text(workspace, "currentTerm");
+    let years: Vec<i32> = study_years(workspace, year).filter(|y| *y != year).collect();
+    // One timetable per year, read from its first quarter: it answers for
+    // every quarter of that year.
+    let first_quarters: Vec<String> = years.iter().map(|y| format!("{y}-1Q")).collect();
+    let tables = years
+        .iter()
+        .zip(&first_quarters)
+        .map(|(year, term)| Ok((*year, Timetable::new(workspace, term)?)))
+        .collect::<Result<BTreeMap<_, _>, RuleError>>()?;
     let mut drafts: Vec<_> = array(workspace, "planItems")
         .iter()
-        .filter(|row| visible(row) && text(row, "termId").starts_with(&year))
+        .filter(|row| visible(row) && text(row, "termId").starts_with(&prefix))
         .collect();
     drafts.sort_by_key(|row| text(row, "termId") != term);
     let mut moves = BTreeMap::new();
@@ -222,15 +249,39 @@ fn moves(
         let offering = catalog
             .courses
             .iter()
-            .find(|c| text(&c.course, "id") == offering_id);
+            .find(|c| text(&c.course, "id") == offering_id)
+            .map(|c| c.course.as_ref());
         let draft_term = text(row, "termId");
+        let quarter = Term::parse(draft_term)?.quarter;
+        let targets = tables
+            .iter()
+            .zip(&first_quarters)
+            .map(|((year, table), own)| (format!("{year}-{quarter}Q"), table, own))
+            // Quarters already over are not planned any more.
+            .filter(|(target, _, _)| today.is_empty() || target.as_str() >= today)
+            .filter(|(target, _, _)| {
+                offering.is_none_or(|offering| {
+                    catalog_course_eligibility(workspace, target, offering).status
+                        != CourseEligibilityStatus::Ineligible
+                })
+            })
+            .map(|(term_id, table, own)| {
+                let clashes = offering.map(|offering| {
+                    let mut found = table.clashes(offering);
+                    for clash in &mut found {
+                        clash.term_id.get_or_insert_with(|| own.clone());
+                    }
+                    found
+                });
+                MoveTarget { term_id, clashes }
+            })
+            .collect();
         moves.insert(
             course_id.to_owned(),
             PlanMove {
                 draft_term: draft_term.to_owned(),
-                next_term: later(draft_term)?,
                 offering_id: offering_id.to_owned(),
-                clashes: offering.map(|c| ahead.clashes(&c.course)),
+                targets,
             },
         );
     }

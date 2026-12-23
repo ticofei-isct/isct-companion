@@ -231,6 +231,12 @@ function pills(host: HTMLElement): string[] {
 }
 
 /** The intent the scripted host accepted, narrowed to the kind asked for. */
+/** The open menu's entry whose text starts with `text`. */
+const menuItem = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.startsWith(text),
+  );
+
 function recordedIntent<K extends WorkspaceIntent["kind"]>(
   core: FakeCore,
   kind: K,
@@ -1103,9 +1109,16 @@ describe("a clashing course", () => {
               moves: {
                 [sectioned.id]: {
                   draftTerm: FALLBACK,
-                  nextTerm: "2027-3Q",
                   offeringId: sectioned.offeringId,
-                  clashes: [{ courseId: null, title: "Club", termId: null }],
+                  targets: [
+                    {
+                      termId: "2027-3Q",
+                      clashes: [
+                        { courseId: null, title: "Club", termId: null },
+                      ],
+                    },
+                    { termId: "2028-3Q", clashes: [] },
+                  ],
                 },
               },
               reads: FINDER_READS,
@@ -1148,14 +1161,16 @@ describe("a clashing course", () => {
     );
     expect(list.textContent).toContain("Take them in different years.");
     expect(list.textContent).toContain("Already registered.");
-    expect(list.textContent).toContain("Clashes with Club");
-    await click(buttonByText(list, "Move to 2027 3Q")!);
+    // The person picks the year; each says what it would clash with there.
+    await click(buttonByText(list, "Move to another year")!);
+    expect(menuItem("2027 3Q")?.textContent).toContain("Clashes with Club");
+    await click(menuItem("2028 3Q · no conflict")!);
     await settled(() =>
       expect(recordedIntent(core, "replaceCatalogPlan")).toMatchObject({
         courseId: sectioned.id,
         termId: FALLBACK,
         offeringId: sectioned.offeringId,
-        toTermId: "2027-3Q",
+        toTermId: "2028-3Q",
       }),
     );
     await click(buttonByText(list, eligibleCourse.title)!);
@@ -1183,17 +1198,20 @@ describe("a clashing course", () => {
     );
     expect(notice()?.textContent).toContain("Graph Algorithms");
     expect(button("Remove")).toBeUndefined();
-    // The draft moves a year on from its own panel too, not only from the
-    // clash list, with what it would meet there beside the button.
+    // The draft moves from its own panel too, not only from the clash list.
     const foot = await required(
-      () =>
-        panel()?.querySelector<HTMLElement>(".coursePanelFoot .moveToNextYear"),
-      "the move to the next year",
+      () => panel()?.querySelector<HTMLElement>(".coursePanelFoot"),
+      "the panel's actions",
     );
-    expect(foot.textContent).toContain("Clashes with Club");
     const moves = () =>
       core.intents.filter((intent) => intent.kind === "replaceCatalogPlan");
-    await click(buttonByText(foot, "Move to 2027 3Q")!);
+    await click(
+      await required(
+        () => buttonByText(foot, "Move to another year"),
+        "the move menu",
+      ),
+    );
+    await click(menuItem("2027 3Q")!);
     await settled(() => expect(moves()).toHaveLength(2));
     expect(moves()[1]).toMatchObject({
       courseId: sectioned.id,

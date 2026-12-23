@@ -1979,10 +1979,16 @@ draftTerm: string | null,
  */
 classes: Array<FinderRowView>, };
 
-export type PlanMove = { draftTerm: string, nextTerm: string, offeringId: string, 
+export type PlanMove = { draftTerm: string, offeringId: string, 
 /**
- * None when the year's catalog no longer has the offering, so its times
- * are unknown.
+ * Earliest first.
+ */
+targets: Array<MoveTarget>, };
+
+export type MoveTarget = { termId: string, 
+/**
+ * What it would clash with there, each with its quarter. None when the
+ * catalog no longer has the offering, so its times are unknown.
  */
 clashes: Array<FinderClash> | null, };
 

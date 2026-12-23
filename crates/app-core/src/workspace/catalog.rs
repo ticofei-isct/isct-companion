@@ -16,6 +16,8 @@ pub(crate) struct CatalogAddReceipt {
     added: Vec<Value>,
     /// The plan rows it took off, as they were left.
     removed: Vec<Value>,
+    /// Each course whose note it changed, with the note before.
+    notes: Vec<(String, Value)>,
     #[cfg(feature = "agent")]
     pub(crate) placements: Vec<CatalogPlacement>,
 }
@@ -47,18 +49,48 @@ pub(super) fn add_catalog_courses(
 }
 
 /// Takes the draft of `course_id` out of the year of `term_id` and plans
-/// `offering_id` in that of `to_term_id`, both or neither.
+/// `offering_id` in that of `to_term_id`, both or neither. Another class takes
+/// the note along unless it has its own.
 pub(super) fn replace_catalog_plan(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     (course_id, term_id): (&str, &str),
     (offering_id, to_term_id): (&str, &str),
 ) -> Result<CatalogAddReceipt, DataError> {
+    let note = note_of(write, current, course_id)?;
     let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
     let offerings = vec![serde_json::json!({ "id": offering_id })];
     let mut receipt = add_catalog_courses(write, current, to_term_id, offerings)?;
+    let offering = write
+        .catalog_row(offering_id)?
+        .ok_or("the catalog offering was not found")?;
+    let (_, class) = offering_course(write, &offering, validate_term(to_term_id)?.year)?;
+    if class != course_id {
+        if note.is_string() && note_of(write, current, &class)?.is_null() {
+            set_note(write, current, &class, note)?;
+            receipt.notes.push((class, Value::Null));
+        }
+        // The class it left keeps no note of its own once nothing plans it.
+        let cleared = forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
+        receipt.notes.extend(cleared);
+    }
     receipt.removed = removed;
     Ok(receipt)
+}
+
+/// The academic year an offering belongs to (its catalog's, else the year it
+/// is planned in) and the course it is planned as.
+fn offering_course(
+    write: &WorkspaceWrite<'_, '_>,
+    offering: &Value,
+    plan_year: i32,
+) -> Result<(i32, String), DataError> {
+    let year = offering
+        .get("year")
+        .and_then(Value::as_i64)
+        .unwrap_or(i64::from(plan_year));
+    let year = i32::try_from(year).map_err(|_| "academic year is invalid")?;
+    Ok((year, write.offering_course_id(year, string(offering, "id")?)?))
 }
 
 /// Plans the offerings beside whatever is on the timetable: an add takes
@@ -96,14 +128,7 @@ pub(crate) fn plan_catalog_courses(
     let mut placements = Vec::new();
     for offering in offerings {
         let offering_id = string(&offering, "id")?;
-        let year = offering
-            .get("year")
-            .and_then(Value::as_i64)
-            .unwrap_or(i64::from(plan_year));
-        let course_id = write.offering_course_id(
-            i32::try_from(year).map_err(|_| "academic year is invalid")?,
-            offering_id,
-        )?;
+        let (year, course_id) = offering_course(write, &offering, plan_year)?;
         let plan_terms = catalog_plan_terms(&offering, term_id);
         // The quarter the course opens in: the one on screen when it is
         // taught there.
@@ -171,6 +196,7 @@ pub(crate) fn plan_catalog_courses(
         offering_ids,
         added,
         removed: Vec::new(),
+        notes: Vec::new(),
         #[cfg(feature = "agent")]
         placements,
     })
@@ -202,6 +228,7 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
 /// affected plans still match the add's result.
 pub(super) fn undo_catalog_courses(
     write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
     term_id: &str,
     mut offering_ids: Vec<String>,
     receipt: Option<CatalogAddReceipt>,
@@ -221,6 +248,9 @@ pub(super) fn undo_catalog_courses(
     for row in receipt.removed {
         let expected = revision(&row);
         write.put("plan_items", row, expected)?;
+    }
+    for (course_id, note) in receipt.notes.into_iter().rev() {
+        set_note(write, current, &course_id, note)?;
     }
     Ok(())
 }

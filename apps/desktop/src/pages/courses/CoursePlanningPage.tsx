@@ -156,7 +156,7 @@ export function CoursePlanningPage({
     ? workspaceView.placements[panelCourse.id]
     : undefined;
   const termCredits = workspaceView.termCredits;
-  // Only a draft moves a year on, and only from the quarter it is planned in.
+  // Only a draft moves to another year, and only from the quarter on screen.
   const canMove = Boolean(
     panelCourse &&
     !readOnly &&
@@ -204,14 +204,16 @@ export function CoursePlanningPage({
     });
     offerUndo(message, toTermId, [offeringId]);
   };
-  const moveDraft = (courseId: string, title: string, move: PlanMove) =>
+  const moveDraft = (
+    courseId: string,
+    title: string,
+    move: PlanMove,
+    to: string,
+  ) =>
     replaceDraft(
       { courseId, termId: move.draftTerm },
-      { offeringId: move.offeringId, toTermId: move.nextTerm },
-      t("courses.clashGroups.moved", {
-        title,
-        term: move.nextTerm.replace("-", " "),
-      }),
+      { offeringId: move.offeringId, toTermId: to },
+      t("courses.clashGroups.moved", { title, term: to.replace("-", " ") }),
     );
   const resolveClash = async (choice: ClashChoice) => {
     const { courseId, draftTerm, title } = choice.member;
@@ -230,7 +232,7 @@ export function CoursePlanningPage({
           { offeringId: choice.offeringId, toTermId: draftTerm },
           t("courses.clashGroups.classChanged", { title, to: choice.to }),
         );
-      else await moveDraft(courseId, title, choice.move);
+      else await moveDraft(courseId, title, choice.move, choice.to);
     } catch (error) {
       notify.error(error);
     } finally {
@@ -417,17 +419,18 @@ export function CoursePlanningPage({
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
               conflictRemoval={planRemoval}
-              moveToNextYear={
+              moveDraft={
                 canMove && panelMove
                   ? {
                       move: panelMove,
                       busy: resolving,
-                      run: () => {
+                      run: (to) => {
                         setResolving(true);
                         void moveDraft(
                           panelCourse.id,
                           panelCourse.title,
                           panelMove,
+                          to,
                         )
                           .then(() => setPanelCourseId(null), notify.error)
                           .finally(() => setResolving(false));
