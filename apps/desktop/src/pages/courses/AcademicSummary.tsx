@@ -1,8 +1,10 @@
 import {
+  Alert,
   Button,
   DisclosureChevron,
   Paper,
   Popover,
+  Tag,
   Text,
 } from "../../components/ui";
 import { useState } from "react";
@@ -14,6 +16,7 @@ import type { GpaSummary } from "../../lib/model";
 import type {
   QuarterPlan,
   SchoolPageAvailability,
+  UnpairedPractical,
 } from "../../generated/persistence";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
@@ -35,6 +38,7 @@ export function AcademicSummary({
   termCredits,
   term,
   year = [],
+  unpaired = [],
   progress = null,
   availability,
   refresh,
@@ -46,6 +50,8 @@ export function AcademicSummary({
   term: string;
   /** Core's year plan, quarter by quarter; empty until read. */
   year?: QuarterPlan[];
+  /** Wellness practicals the year's plan leaves without a pair. */
+  unpaired?: UnpairedPractical[];
   progress?: PageProgress;
   availability?: SchoolPageAvailability;
   refresh?: () => void;
@@ -60,6 +66,14 @@ export function AcademicSummary({
   const yearLabel = t("courses.planCredits.label", { year: term.slice(0, 4) });
   const yearCredits = sum(year, (quarter) => quarter.credits);
   const candidateCredits = sum(year, (quarter) => quarter.candidateCredits);
+  const unpairedText = unpaired.map((practical) =>
+    t("courses.planCredits.unpaired", {
+      code: practical.code,
+      classes: practical.classes
+        .map((item) => `${item.termId.slice(5)} ${item.title}`)
+        .join(" · "),
+    }),
+  );
   return (
     <div className="academicSummaryTrigger">
       <span className="academicQuarterLabel">
@@ -68,6 +82,19 @@ export function AcademicSummary({
           <>
             {" · "}
             {yearLabel} <b>{credits(yearCredits)}</b>
+          </>
+        )}
+        {unpaired.length > 0 && (
+          <>
+            {" "}
+            <Tag
+              tone="warn"
+              component="button"
+              title={unpairedText.join("\n")}
+              onClick={() => setOpened(true)}
+            >
+              {t("courses.planCredits.unpairedTag")}
+            </Tag>
           </>
         )}
       </span>
@@ -140,6 +167,18 @@ export function AcademicSummary({
                         credits: credits(candidateCredits),
                       })}`}
                   </span>
+                  {unpaired.length > 0 && (
+                    <Alert
+                      tone="warn"
+                      role="status"
+                      title={t("courses.planCredits.unpairedTag")}
+                    >
+                      {unpairedText.map((line) => (
+                        <div key={line}>{line}</div>
+                      ))}
+                      <small>{t("courses.planCredits.unpairedHint")}</small>
+                    </Alert>
+                  )}
                   <Text size="xs" c="dimmed">
                     {t("courses.planCredits.hint")}
                   </Text>

@@ -1196,6 +1196,19 @@ describe("a clashing course", () => {
                   classes: [{ course: alternative, clashes: [], credits: 2 }],
                 },
               },
+              // A wellness practical alone in its year earns nothing.
+              unpaired: [
+                {
+                  code: "LAW.W121",
+                  classes: [
+                    {
+                      courseId: "wellness",
+                      title: "Wellness Exercise A2",
+                      termId: "2026-1Q",
+                    },
+                  ],
+                },
+              ],
               reads: FINDER_READS,
               seq: core.seq,
             }
@@ -1215,6 +1228,15 @@ describe("a clashing course", () => {
       },
     });
     const { host, core } = app;
+    // The toolbar says so while the plan stays that way.
+    const unpaired = await required(
+      () => host.querySelector<HTMLElement>(".academicQuarterLabel .uiTag"),
+      "the unpaired practical",
+    );
+    expect(unpaired.textContent).toBe("PE class without a pair");
+    expect(unpaired.title).toBe(
+      "LAW.W121 this year: 1Q Wellness Exercise A2. One class has no pair.",
+    );
     const panel = () => host.querySelector(".coursesSide .coursePanel");
     const notice = () => panel()?.querySelector(".coursePanelConflict");
     const button = (label: string) =>

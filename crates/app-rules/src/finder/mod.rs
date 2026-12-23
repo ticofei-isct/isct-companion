@@ -384,6 +384,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         YearPlanRequest::decl(cfg),
         YearPlan::decl(cfg),
         year_plan::QuarterPlan::decl(cfg),
+        year_plan::UnpairedPractical::decl(cfg),
+        year_plan::PlannedClass::decl(cfg),
         year_plan::ClashGroup::decl(cfg),
         year_plan::ClashSlot::decl(cfg),
         year_plan::ClashMember::decl(cfg),

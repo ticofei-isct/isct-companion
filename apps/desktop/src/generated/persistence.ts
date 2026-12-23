@@ -1986,6 +1986,10 @@ export type YearPlan = {
  */
 quarters: Array<QuarterPlan>, 
 /**
+ * Wellness practicals chosen an odd number of times this year.
+ */
+unpaired: Array<UnpairedPractical>, 
+/**
  * The years of study a course can be planned into, this one among them,
  * none already over.
  */
@@ -2004,6 +2008,18 @@ credits: number,
  * What the candidates would add.
  */
 candidateCredits: number, candidates: number, };
+
+export type UnpairedPractical = { 
+/**
+ * The subject's code, without the class: `LAW.W121`.
+ */
+code: string, 
+/**
+ * Its classes this year, in quarter order.
+ */
+classes: Array<PlannedClass>, };
+
+export type PlannedClass = { courseId: string, title: string, termId: string, };
 
 export type ClashGroup = { slots: Array<ClashSlot>, members: Array<ClashMember>, 
 /**

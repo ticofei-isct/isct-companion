@@ -672,6 +672,51 @@ fn planned_year(name: &str, offerings: &[Value], planned: &[&str]) -> (DataStore
     (store, FinderCache::default())
 }
 
+/// A wellness practical's class is half its credit: alone it earns nothing
+/// and is flagged, two classes in a year earn its one credit between them,
+/// and the group's lecture stays a whole credit in one quarter.
+#[test]
+fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
+    use crate::workspace::{tests::mutate, PlanEdit, WorkspaceIntent, WorkspaceService};
+    let wellness = |id: &str, code: &str, quarter: &str, credits: Value| {
+        let mut row = class(id, code, quarter, Some((3, [1, 2])));
+        row["credits"] = credits;
+        row
+    };
+    let practical = json!({"lecture":0.0,"exercise":0.0,"lab":1.0});
+    let offerings = [
+        wellness("202600011", "LAW.W121-02", "1Q", practical.clone()),
+        wellness("202600012", "LAW.W121-15", "2Q", practical),
+        wellness(
+            "202600013",
+            "LAW.W101-08",
+            "2Q",
+            json!({"lecture":1.0,"exercise":0.0,"lab":0.0}),
+        ),
+    ];
+    let (store, cache) = planned_year("wellness-pairs", &offerings, &["202600011", "202600013"]);
+    let request = || serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
+    let alone = cache.year_plan(&store, request()).unwrap();
+    let credits = |plan: &YearPlan| [plan.quarters[0].credits, plan.quarters[1].credits];
+    assert_eq!(credits(&alone), [0.0, 1.0]);
+    assert_eq!(alone.unpaired.len(), 1);
+    assert_eq!(alone.unpaired[0].code, "LAW.W121");
+    assert_eq!(alone.unpaired[0].classes[0].term_id, "2026-1Q");
+
+    mutate(
+        &WorkspaceService::new(store.clone()),
+        WorkspaceIntent::EditPlan {
+            edit: PlanEdit::Add {
+                term_id: "2026-2Q".into(),
+                offerings: vec![offerings[1].clone()],
+            },
+        },
+    );
+    let paired = cache.year_plan(&store, request()).unwrap();
+    assert_eq!(credits(&paired), [0.5, 1.5]);
+    assert!(paired.unpaired.is_empty());
+}
+
 #[test]
 fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     let offerings = [

@@ -130,15 +130,12 @@ pub(crate) fn workspace_overview(
     } else {
         earned.get(&term).copied().or(declared_credits)
     }
+    // What the plan adds up to, as the year's plan counts it.
     .unwrap_or_else(|| {
-        // A candidate is not chosen yet: it adds no credits.
-        let candidates = course_scope::candidate_courses(workspace, &term);
-        courses
-            .iter()
-            .filter(|course| !candidates.contains(text(course, "id").unwrap_or_default()))
-            .filter_map(|course| course.get("credits").and_then(Value::as_f64))
-            // Not `sum`: of no course it is -0.
-            .fold(0.0, |total, credits| total + credits)
+        credits::planned_credits(workspace, selected.year)
+            .quarters
+            .get(usize::from(selected.quarter).wrapping_sub(1))
+            .map_or(0.0, |planned| planned.chosen)
     });
     let mut default_finder_keys = vec![if selected == current {
         "curr".into()

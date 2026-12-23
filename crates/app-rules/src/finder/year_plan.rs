@@ -10,8 +10,9 @@ use crate::finder::required::meet_together;
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
-use crate::schedule::course_scope::{candidate_courses, planned_courses};
-use crate::schedule::occurrence::{overlap, planning_week, scheduled_courses, Occurrence};
+use crate::schedule::course_scope::planned_courses;
+use crate::schedule::credits::planned_credits;
+use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
@@ -38,6 +39,8 @@ pub struct YearPlanRequest {
 pub struct YearPlan {
     /// 1Q to 4Q.
     pub quarters: Vec<QuarterPlan>,
+    /// Wellness practicals chosen an odd number of times this year.
+    pub unpaired: Vec<UnpairedPractical>,
     /// The years of study a course can be planned into, this one among them,
     /// none already over.
     pub years: Vec<i32>,
@@ -49,8 +52,9 @@ pub struct YearPlan {
     pub seq: u64,
 }
 
-/// What a quarter's plan adds up to. A course taught in several quarters of
-/// the year counts its credits in equal parts in each.
+/// What a quarter's plan adds up to: a subject counts its credits once a
+/// year, in equal parts in each quarter it meets in, and a wellness
+/// practical's class only once paired (`schedule::credits::planned_credits`).
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +65,29 @@ pub struct QuarterPlan {
     /// What the candidates would add.
     pub candidate_credits: f64,
     pub candidates: u32,
+}
+
+/// A ウェルネス科目 practical (ウェルネス実習, 生涯スポーツ実習, …) chosen an
+/// odd number of times this year. A class of one quarter is half its credit
+/// and the school grants none for a half alone, so the class left over earns
+/// nothing until another pairs it.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct UnpairedPractical {
+    /// The subject's code, without the class: `LAW.W121`.
+    pub code: String,
+    /// Its classes this year, in quarter order.
+    pub classes: Vec<PlannedClass>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedClass {
+    pub course_id: String,
+    pub title: String,
+    pub term_id: String,
 }
 
 /// The courses and events that meet at once, with every slot they do so in.
@@ -220,8 +247,35 @@ pub fn year_plan(
         })
         .collect();
     let now = Term::parse(text(workspace, "currentTerm")).map_or(year, |term| term.year);
+    let credits = planned_credits(workspace, year);
     Ok(YearPlan {
-        quarters: quarters(workspace, year),
+        quarters: credits
+            .quarters
+            .iter()
+            .zip(1..)
+            .map(|(planned, quarter)| QuarterPlan {
+                term_id: format!("{year}-{quarter}Q"),
+                credits: planned.chosen,
+                candidate_credits: planned.candidate,
+                candidates: planned.candidates,
+            })
+            .collect(),
+        unpaired: credits
+            .unpaired
+            .into_iter()
+            .map(|practical| UnpairedPractical {
+                code: practical.code,
+                classes: practical
+                    .classes
+                    .into_iter()
+                    .map(|class| PlannedClass {
+                        course_id: class.course_id,
+                        title: class.title,
+                        term_id: class.term_id,
+                    })
+                    .collect(),
+            })
+            .collect(),
         years: study_years(workspace, year)
             .filter(|planned| *planned >= now.min(year))
             .collect(),
@@ -230,45 +284,6 @@ pub fn year_plan(
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
-}
-
-fn quarters(workspace: &Value, year: i32) -> Vec<QuarterPlan> {
-    let terms: Vec<String> = (1..=4)
-        .map(|quarter| format!("{year}-{quarter}Q"))
-        .collect();
-    let courses: Vec<Vec<Value>> = terms
-        .iter()
-        .map(|term| scheduled_courses(workspace, term))
-        .collect();
-    let mut taught = BTreeMap::<&str, f64>::new();
-    for course in courses.iter().flatten() {
-        *taught.entry(text(course, "id")).or_default() += 1.0;
-    }
-    terms
-        .iter()
-        .zip(&courses)
-        .map(|(term, courses)| {
-            let candidates = candidate_courses(workspace, term);
-            let mut plan = QuarterPlan {
-                term_id: term.clone(),
-                credits: 0.0,
-                candidate_credits: 0.0,
-                candidates: 0,
-            };
-            for course in courses {
-                let id = text(course, "id");
-                let quarters = taught.get(id).copied().unwrap_or(1.0);
-                let share = course["credits"].as_f64().unwrap_or(0.0) / quarters;
-                if candidates.contains(id) {
-                    plan.candidate_credits += share;
-                    plan.candidates += 1;
-                } else {
-                    plan.credits += share;
-                }
-            }
-            plan
-        })
-        .collect()
 }
 
 /// The years a draft can move to: from the current one to the last year of
