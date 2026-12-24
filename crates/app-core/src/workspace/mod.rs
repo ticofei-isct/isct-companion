@@ -62,6 +62,13 @@ pub struct WorkspaceCommit {
     /// `DataStore::commit_seq` after the commit.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
+    /// After a plan edit, Undo or Redo: what the planner's Undo and Redo act
+    /// on now. `None` after any other intent, which leaves them as they were.
+    pub plan_history: Option<PlanHistoryState>,
+    /// The step a plan edit recorded, for an Undo of exactly that edit;
+    /// `None` when the edit changed nothing, and after any other intent.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub plan_step: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -466,6 +473,7 @@ impl WorkspaceService {
             intent,
             WorkspaceIntent::UndoPlanEdit { .. } | WorkspaceIntent::RedoPlanEdit { .. }
         );
+        let planning = stepping || matches!(intent, WorkspaceIntent::EditPlan { .. });
         let ((), seq, tables) = self
             .store
             .workspace_write(
@@ -480,12 +488,15 @@ impl WorkspaceService {
                 }
             })?;
         // Only a committed add or undo changes what Undo reverses.
+        let plan_step = undo.plan.recorded_since(&receipt.plan);
         *receipt = undo;
         Ok(WorkspaceCommit {
             changes: workspace_changes::changes_for(&tables)
                 .into_iter()
                 .collect(),
             seq,
+            plan_history: planning.then(|| receipt.plan.state()),
+            plan_step,
         })
     }
 

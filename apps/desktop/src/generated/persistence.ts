@@ -1802,7 +1802,17 @@ changes: Array<WorkspaceChange>,
 /**
  * `DataStore::commit_seq` after the commit.
  */
-seq: number, };
+seq: number, 
+/**
+ * After a plan edit, Undo or Redo: what the planner's Undo and Redo act
+ * on now. `None` after any other intent, which leaves them as they were.
+ */
+planHistory: PlanHistoryState | null, 
+/**
+ * The step a plan edit recorded, for an Undo of exactly that edit;
+ * `None` when the edit changed nothing, and after any other intent.
+ */
+planStep: number | null, };
 
 export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "setTimetableNote", courseId: string, note: string, } | { "kind": "editPlan", edit: PlanEdit, } | { "kind": "undoPlanEdit", step: number | null, } | { "kind": "redoPlanEdit", step: number | null, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**

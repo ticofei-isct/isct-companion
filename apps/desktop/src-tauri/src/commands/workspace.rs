@@ -24,14 +24,16 @@ pub(crate) async fn commit(
     Ok(commit)
 }
 
-/// What Undo and Redo in the planner would act on now.
+/// What Undo and Redo in the planner would act on now. It waits for a commit
+/// in progress, so it runs off the main thread like one.
 #[tauri::command]
-pub(crate) fn plan_history(
+pub(crate) async fn plan_history(
     webview: tauri::Webview,
     app: tauri::AppHandle,
 ) -> Result<PlanHistoryState, CommandError> {
     require_local_main(&webview)?;
-    Ok(core_ports::core(&app).workspace.plan_history())
+    let core = core_ports::core(&app);
+    run_data_command(move || Ok(core.workspace.plan_history())).await
 }
 
 #[tauri::command]

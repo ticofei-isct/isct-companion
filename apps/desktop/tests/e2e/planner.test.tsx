@@ -814,10 +814,16 @@ describe("the course planner", () => {
   it("offers no Undo for an add that Core recorded no step for", async () => {
     app = await mountPlanner({
       // Core numbers a step only for an edit that changed rows; an add of a
-      // course already there leaves the step before it on top, and an Undo
-      // offered for it would take back that unrelated edit.
-      handle: finderHandler({ courses: [eligible] }, (command) =>
-        command === "plan_history" ? { undo: 7, redo: null } : undefined,
+      // course already there records none, and an Undo offered for it would
+      // take back the unrelated edit before it.
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
+        command === "commit"
+          ? {
+              ...core.commit(),
+              planHistory: { undo: 7, redo: null },
+              planStep: null,
+            }
+          : undefined,
       ),
     });
     const { host, core } = app;

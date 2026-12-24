@@ -88,6 +88,12 @@ impl PlanHistory {
         }
     }
 
+    /// The step recorded since `before`, an earlier copy of this history:
+    /// only a plan edit that changed something records one.
+    pub(super) fn recorded_since(&self, before: &Self) -> Option<u64> {
+        (self.last != before.last).then_some(self.last)
+    }
+
     /// Drops every step, once one no longer matches what is stored.
     pub(super) fn forget(&mut self) {
         self.undo.clear();

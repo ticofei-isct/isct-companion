@@ -1871,6 +1871,29 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         service.apply(undo()),
         Err(DataError::InvalidInput(_))
     ));
+    // A plan edit's commit names the step it recorded and what Undo and Redo
+    // act on now; an add of what is already planned records none.
+    let again = || {
+        add_courses(
+            "2026-3Q",
+            vec![offering("202630020", "BBB.B200", &["3Q", "4Q"])],
+        )
+    };
+    let recorded = service.commit(again()).unwrap();
+    assert!(recorded.plan_step.is_some());
+    let history = recorded.plan_history.unwrap();
+    assert_eq!((history.undo, history.redo), (recorded.plan_step, None));
+    let repeated = service.commit(again()).unwrap();
+    assert_eq!(repeated.plan_step, None);
+    assert_eq!(repeated.plan_history.unwrap().undo, recorded.plan_step);
+    let step = recorded.plan_step;
+    let back = service
+        .commit(WorkspaceIntent::UndoPlanEdit { step })
+        .unwrap();
+    assert_eq!(
+        (back.plan_step, back.plan_history.unwrap().redo),
+        (None, step)
+    );
 
     // Desktop removal takes the course out of every planned quarter.
     add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));

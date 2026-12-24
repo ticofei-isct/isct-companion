@@ -4,10 +4,10 @@ import { useEventListener } from "usehooks-ts";
 import { Button, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
 import { historyKeys, historyShortcut, inTextField } from "../../lib/shortcuts";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
+import type { workspaceActions } from "../../store/workspace";
 import { nativeOs } from "../../platform/desktop-bridge";
 import {
-  refreshPlanHistory,
+  readPlanHistory,
   stepPlan,
   usePlanHistory,
 } from "../../store/plan-edits";
@@ -19,11 +19,11 @@ export function PlanHistoryButtons({
   mutate,
 }: {
   active: boolean;
-  mutate: (intent: WorkspaceIntent) => Promise<unknown>;
+  mutate: typeof workspaceActions.mutate;
 }) {
   const history = usePlanHistory();
   useEffect(() => {
-    if (active) void refreshPlanHistory();
+    if (active) void readPlanHistory();
   }, [active]);
   const step = (back: boolean) => {
     if ((back ? history.undo : history.redo) !== null)
