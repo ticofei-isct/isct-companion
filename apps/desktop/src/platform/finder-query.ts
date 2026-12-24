@@ -6,6 +6,7 @@ export type {
   FinderLevels,
   FinderPage,
   FinderRowView,
+  StandingCount,
 } from "../generated/persistence";
 import type {
   YearPlan,

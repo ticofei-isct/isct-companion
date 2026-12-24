@@ -42,7 +42,9 @@ pub use year_plan::{year_plan, YearPlan, YearPlanRequest};
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FinderContext {
-    pub current_quarter: u8,
+    /// The quarter on screen, the one the timetable beside the search shows:
+    /// what `curr` names.
+    pub quarter: u8,
     #[serde(default)]
     pub recommended: BTreeMap<String, Recommendation>,
     #[serde(default)]
@@ -197,7 +199,7 @@ pub fn page(
         .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
     let ctx = FinderContext {
-        current_quarter: personal.current_quarter,
+        quarter: personal.quarter,
         recommended: personal.recommended.clone(),
         departments,
         taken: personal.taken.clone(),

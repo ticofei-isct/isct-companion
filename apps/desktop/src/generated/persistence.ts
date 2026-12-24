@@ -1863,7 +1863,12 @@ export type Suggestion = { "kind": "category", key: string, label: string, } | {
  */
 outside: boolean, } | { "kind": "text", key: string, count: number, };
 
-export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, };
+export type FinderContext = { 
+/**
+ * The quarter on screen, the one the timetable beside the search shows:
+ * what `curr` names.
+ */
+quarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, };
 
 export type Recommendation = { group: string, mark?: string | null, };
 

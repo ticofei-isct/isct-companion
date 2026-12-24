@@ -6,6 +6,7 @@ use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::subjects::{printed_codes, SubjectIndex};
+use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
 use serde_json::Value;
@@ -120,7 +121,8 @@ pub(crate) fn recommendation<'a>(
 /// whatever is typed: recommendations, the timetable, and each row's
 /// eligibility and clashes.
 pub struct FinderPersonal {
-    pub(crate) current_quarter: u8,
+    /// The quarter of `term`, not today's.
+    pub(crate) quarter: u8,
     pub(crate) recommended: BTreeMap<String, Recommendation>,
     /// Catalog rows a search for free slots leaves out: on the timetable
     /// already, or at the same time as a course there.
@@ -194,12 +196,7 @@ impl FinderPersonal {
             .collect();
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();
         Ok(Self {
-            current_quarter: text(workspace, "currentTerm")
-                .chars()
-                .rev()
-                .nth(1)
-                .and_then(|c| c.to_digit(10))
-                .unwrap_or(1) as u8,
+            quarter: Term::parse(term)?.quarter,
             recommended,
             taken: Arc::new(taken),
             eligibility,

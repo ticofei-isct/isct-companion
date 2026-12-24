@@ -17,7 +17,11 @@ import {
   type Suggestion,
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import type { FinderLevels, FinderRowView } from "../../platform/finder-query";
+import type {
+  FinderLevels,
+  FinderRowView,
+  StandingCount,
+} from "../../platform/finder-query";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { workspaceActions } from "../../store/workspace";
@@ -105,6 +109,13 @@ export function CourseFinder({
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  // Leaving the box closes the list a moment later, so a click can land
+  // first; coming back to it, or a click on it, keeps the list open.
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const openList = () => {
+    clearTimeout(closing.current);
+    setOpen(true);
+  };
   const input = finder.input;
 
   // Search is local only. Core's planner downloads the year's catalog from
@@ -192,6 +203,21 @@ export function CourseFinder({
     // React Activity may reveal the list during a lifecycle commit.
     useFlushSync: false,
   });
+  const standingOf = (row: FinderRowView) =>
+    view?.standings.find((item) => item.standing === row.standing);
+  const groupHeading = (group: StandingCount) => (
+    <div className="finderGroup">
+      {t(STANDING[group.standing])} <small>{group.count}</small>
+    </div>
+  );
+  // Once the list is scrolled, the group of its first visible row keeps its
+  // heading over the rows; the list re-renders when that row changes. A
+  // heading inside one virtual row could stick only within that row, and
+  // slid down over the row under it.
+  const topRow = virtualRows.scrollOffset
+    ? rows[virtualRows.range?.startIndex ?? -1]
+    : undefined;
+  const pinned = topRow && standingOf(topRow);
   // IntersectionObserver follows the scroll container. A button exposes the
   // same action to keyboard users.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -392,7 +418,16 @@ export function CourseFinder({
       </header>
 
       <div className="finderOmni">
-        <div className="finderBar" onClick={() => inputRef.current?.focus()}>
+        {/* Every click opens the list, the input already focused or not:
+            after a pick it stays focused, so focus alone would not. */}
+        <div
+          className="finderBar"
+          onClick={() => {
+            inputRef.current?.focus();
+            setActive(-1);
+            openList();
+          }}
+        >
           {factors.map((f) =>
             f.alts.map((c, i) => (
               <span key={c.key} className="finderPillGroup">
@@ -469,9 +504,11 @@ export function CourseFinder({
             onPaste={onPaste}
             onFocus={() => {
               activate();
-              setOpen(true);
+              openList();
             }}
-            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onBlur={() => {
+              closing.current = setTimeout(() => setOpen(false), 120);
+            }}
           />
         </div>
         {open && suggestions.length > 0 && (
@@ -536,6 +573,11 @@ export function CourseFinder({
                   : t("courses.noMatchingCoursesRemoveA")}
           </EmptyState>
         )}
+        {pinned && (
+          <div className="finderPinned" aria-hidden>
+            {groupHeading(pinned)}
+          </div>
+        )}
         <div
           style={{ height: virtualRows.getTotalSize(), position: "relative" }}
         >
@@ -547,7 +589,7 @@ export function CourseFinder({
             // its name and count.
             const group =
               rows[virtualRow.index - 1]?.standing !== row.standing
-                ? view?.standings.find((item) => item.standing === row.standing)
+                ? standingOf(row)
                 : undefined;
             return (
               <div
@@ -563,11 +605,7 @@ export function CourseFinder({
                 }}
                 className={`finderRowSlot${group ? " grouped" : ""}`}
               >
-                {group && (
-                  <div className="finderGroup">
-                    {t(STANDING[group.standing])} <small>{group.count}</small>
-                  </div>
-                )}
+                {group && groupHeading(group)}
                 <FinderResultRow
                   row={row}
                   year={year}

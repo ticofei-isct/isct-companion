@@ -246,14 +246,21 @@ export function useFinder({
 
   // Another quarter on screen swaps the quarter's own keys for its own and
   // keeps the rest: the other conditions, the text typed and the page shown
-  // until the new one answers. Keys the person removed stay removed: with
-  // none of the old quarter's left, the new quarter's are not added.
+  // until the new one answers. The search's quarter is the timetable's, so a
+  // quarter the person named goes too. Keys the person removed stay
+  // removed: with none of the old quarter's left, the new quarter's are not
+  // added.
   const defaultsKey = defaultKeys?.join("\n");
   useEffect(() => {
     if (!defaultKeys || (s.defaults && s.term === term)) return;
-    const old = s.defaults ?? [];
-    const kept = s.keys.filter((key) => !old.includes(key));
-    const removed = old.length > 0 && kept.length === s.keys.length;
+    const old = new Set([
+      ...(s.defaults ?? []),
+      ...(s.page?.factors ?? [])
+        .filter((factor) => factor.type === "quarter")
+        .flatMap((factor) => factor.alts.map((condition) => condition.key)),
+    ]);
+    const kept = s.keys.filter((key) => !old.has(key));
+    const removed = old.size > 0 && kept.length === s.keys.length;
     s.term = term;
     s.defaults = defaultKeys;
     replace([

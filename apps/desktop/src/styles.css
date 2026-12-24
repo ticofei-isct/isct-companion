@@ -2292,8 +2292,6 @@ fieldset.sheetCol {
 }
 /* Each group of results by how it stands opens with its name and count. */
 .finderGroup {
-  position: sticky;
-  top: 0;
   padding: var(--space-3) var(--space-row-x) var(--space-1);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -2301,6 +2299,14 @@ fieldset.sheetCol {
   font-size: calc(var(--type-block-size) * var(--text));
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+/* The heading of the group at the top of the list, held over the rows. Its
+   box has no height, so the rows under it stay where they are. */
+.finderPinned {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 0;
 }
 .finderGroup small {
   font-weight: 400;

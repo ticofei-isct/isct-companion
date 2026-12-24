@@ -168,7 +168,7 @@ const baseHandle: Handle = (command, args) => {
 /** The finder page Core returns when nothing is stored, placed or searched. */
 const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   context: {
-    currentQuarter: 3,
+    quarter: 3,
     recommended: {},
     departments: [],
   },

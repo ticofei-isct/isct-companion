@@ -69,13 +69,10 @@ type FinderOptions = {
 };
 
 function factorFor(key: string): Factor {
-  const condition: Condition = {
-    type: "time",
-    key,
-    label: key,
-    values: [],
-  };
-  return { type: "time", alts: [condition] };
+  // Core's quarter conditions; any other key stands for a time.
+  const type = /^([1-4]Q|curr)$/.test(key) ? "quarter" : "time";
+  const condition: Condition = { type, key, label: key, values: [] };
+  return { type, alts: [condition] };
 }
 
 /** Mirrors the one thing Core decides for an action: the keys that follow. */
@@ -143,7 +140,7 @@ function finderPage(
   });
   return {
     context: {
-      currentQuarter: 3,
+      quarter: 3,
       recommended: options.recommended ?? {},
       departments: [],
     },
@@ -400,6 +397,13 @@ describe("the course planner", () => {
     await key("Tab");
     const conditions = () => committed(app!.core);
     await settled(() => expect(conditions()).toEqual(["room:W9"]));
+    // A pick closes the list and leaves the box focused; a click on the box
+    // opens it again, however many picks came before.
+    expect(app.host.querySelectorAll('[role="option"]')).toHaveLength(0);
+    await click(input);
+    await settled(() =>
+      expect(app!.host.querySelectorAll('[role="option"]')).toHaveLength(2),
+    );
     options.suggestions = [
       { kind: "category", key: "level:", label: "Course level" },
     ];
@@ -1940,6 +1944,28 @@ describe("the year and quarter picker", () => {
     );
     await settled(() =>
       expect(searched()).toMatchObject({ term: "2025-1Q", keys: [time] }),
+    );
+
+    // The search's quarter is the timetable's: a quarter the person named
+    // gives way to the next quarter's own.
+    await typeInto(input, "4Q");
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    await settled(() =>
+      expect(searched()).toMatchObject({
+        term: "2025-1Q",
+        keys: [time],
+        action: { kind: "commit", key: "4Q" },
+      }),
+    );
+    await click(
+      host.querySelector<HTMLButtonElement>('[aria-label="2025 2Q"]')!,
+    );
+    await settled(() =>
+      expect(searched()).toMatchObject({ term: "2025-2Q", keys: ["2Q", time] }),
     );
   }, 60_000);
 });

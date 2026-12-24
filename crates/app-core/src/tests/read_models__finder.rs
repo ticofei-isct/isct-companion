@@ -647,6 +647,35 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
     }
 }
 
+/// The search's quarter is the timetable's beside it: in December (4Q),
+/// planning 3Q, `curr` and the first suggestion name 3Q.
+#[test]
+fn the_current_quarter_is_the_one_on_screen_not_today() {
+    let offerings = [
+        class("202600031", "TSE.A201", "3Q", Some((1, [1, 2]))),
+        class("202600032", "TSE.A202", "4Q", Some((1, [1, 2]))),
+    ];
+    let workspace = json!({
+        "currentTerm":"2026-4Q", "courses":[], "memberships":[], "planItems":[]
+    });
+    let search = |keys: Value| {
+        let request = serde_json::from_value::<FinderRequest>(json!({
+            "year":2026, "term":"2026-3Q", "keys":keys, "includeIneligible":true
+        }))
+        .unwrap();
+        finder(&workspace, &offerings, request)
+    };
+    let page = search(json!(["curr"]));
+    assert_eq!(ids(&page.rows), ["202600031"]);
+    assert_eq!(page.factors[0].alts[0].label, "3Q");
+    let open = search(json!([]));
+    assert!(matches!(
+        open.suggestions.first(),
+        Some(Suggestion::Condition { key, condition, .. })
+            if key == "curr" && condition.label == "3Q"
+    ));
+}
+
 /// The level buttons, a setting of the device, keep a search to 100 to 300
 /// level courses, to 400 and up, or to both.
 #[test]

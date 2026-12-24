@@ -147,8 +147,8 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
         return make(
             "quarter",
             "curr",
-            format!("{}Q", ctx.current_quarter),
-            json!(ctx.current_quarter),
+            format!("{}Q", ctx.quarter),
+            json!(ctx.quarter),
         );
     }
     if let Some(m) = captures!(r"^q?([1-4])q?$", &lw).filter(|_| lw.contains('q')) {

@@ -136,13 +136,9 @@ pub(crate) fn workspace_overview(
             .get(usize::from(selected.quarter).wrapping_sub(1))
             .map_or(0.0, |planned| planned.chosen)
     });
-    // The quarter alone: a search reaches every department, and the person
-    // names one when they want it.
-    let default_finder_keys = vec![if selected == current {
-        "curr".into()
-    } else {
-        format!("{}Q", selected.quarter)
-    }];
+    // The quarter alone, as the one on screen: a search reaches every
+    // department, and the person names one when they want it.
+    let default_finder_keys = vec!["curr".into()];
     Ok(WorkspaceOverview {
         term: term.clone(),
         today_term: current_term.clone(),
