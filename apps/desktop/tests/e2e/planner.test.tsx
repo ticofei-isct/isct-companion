@@ -1903,6 +1903,7 @@ describe("required courses", () => {
     ];
     const philosophy = offered("202600022", "LAH.H101", "Philosophy A");
     const art = offered("202600023", "LAH.H102", "Art A");
+    const economics = offered("202600024", "LAH.S109", "Economics A");
     const course = (code: string, title: string, rest: object) => ({
       code,
       title,
@@ -1911,7 +1912,7 @@ describe("required courses", () => {
       classes: [],
       picked: null,
       suggested: false,
-      unsuggested: null,
+      unready: {},
       recommended: false,
       credits: 2,
       trial: null,
@@ -1967,7 +1968,22 @@ describe("required courses", () => {
                     }),
                   ),
                 },
+                // A trial its year's syllabus no longer offers.
+                {
+                  kind: "socialSciences",
+                  courses: [
+                    course("LAH.S114", "Disability Studies", {
+                      status: "needsChange",
+                      trial: "gone-trial",
+                    }),
+                    course(economics.code, economics.title, {
+                      classes: [row(economics)],
+                      picked: economics.id,
+                    }),
+                  ],
+                },
               ],
+              firstYear: { year: 2026, basis: "reference" },
               electivePassed: 4,
               electivePlanned: 0,
               guide:
@@ -2031,8 +2047,12 @@ describe("required courses", () => {
     expect(allState()).toEqual(["false", "Select all required (0/2)"]);
     expect(buttonByText(dialog, "Add 0 courses")?.disabled).toBe(true);
     await click(all);
-    const [electives, humanities] =
+    const [electives, humanities, social] =
       dialog.querySelectorAll<HTMLElement>(".requiredSection");
+    // Without an admission year, the first year's guide is a reference.
+    expect(dialog.textContent).toContain(
+      "No admission year set: shown from the study guide for students admitted in 2026, for reference",
+    );
     expect(electives.textContent).toContain(
       "Electives (the rest of the table)",
     );
@@ -2058,6 +2078,16 @@ describe("required courses", () => {
     await click(rowTick("LAH.H101"));
     await click(rowTick("LAH.H102"));
     expect(rowTick("LAH.H101").getAttribute("aria-checked")).toBe("false");
+    // Another course of a group replaces its trial to change, note and all,
+    // rather than joining it.
+    expect(rowTick("LAH.S109").hasAttribute("disabled")).toBe(true);
+    await click(buttonByText(social, "Replace Disability Studies")!);
+    await settled(() =>
+      expect(planEdits(core, "replace").at(-1)).toMatchObject({
+        courseId: "gone-trial",
+        offeringId: economics.id,
+      }),
+    );
     await click(buttonByText(dialog, "Add 5 courses")!);
     await settled(() =>
       expect(recordedEdit(core, "add").offerings).toEqual([

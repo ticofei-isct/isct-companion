@@ -1908,5 +1908,9 @@
   "courses.required.group.humanities": "文系教養科目（人文学）",
   "courses.required.group.socialSciences": "文系教養科目（社会科学）",
   "courses.required.group.interdisciplinary": "文系教養科目（融合）",
-  "courses.required.groupHint": "選択必修：この区分から 1 科目（1 単位）を履修します。"
+  "courses.required.groupHint": "選択必修：この区分から 1 科目（1 単位）を履修します。",
+  "courses.required.replace": "「{{title}}」と入れ替える",
+  "courses.required.firstYear.own": "{{year}}年度入学者用の学修案内による",
+  "courses.required.firstYear.reference": "入学年度が未設定のため、{{year}}年度入学者用の学修案内を参考に表示しています",
+  "courses.required.firstYear.missing": "{{year}}年度入学者の初年次のデータはまだありません"
 }

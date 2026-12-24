@@ -1669,50 +1669,66 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
 }
 
 /// A class change keeps both notes when the class it takes has one of its
-/// own: the person's words are never dropped.
+/// own, though one holds the other's words: the person's words are never
+/// dropped. The same note is kept once.
 #[test]
 fn another_class_with_a_note_of_its_own_keeps_both() {
-    let service = service("catalog-replace-notes");
-    let first = offering("202630020", "BBB.B200-01", &["3Q"]);
-    let other = offering("202630021", "BBB.B200-02", &["3Q"]);
-    run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
-    let added = run(&service, add_courses(&service, "2027-3Q", vec![other])).unwrap();
-    let course = |offering: &str| {
-        rows(&added, "planItems")
-            .unwrap()
-            .find(|plan| plan["offeringId"] == offering)
-            .unwrap()["courseId"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let (from, to) = (course("202630020"), course("202630021"));
-    for (course_id, note) in [(&from, "ask first"), (&to, "lab on Fridays")] {
-        mutate(
+    for (name, carried, own, merged) in [
+        (
+            "catalog-replace-notes",
+            "ask first",
+            "do not ask first",
+            "do not ask first\nask first",
+        ),
+        (
+            "catalog-replace-same-note",
+            "ask first",
+            "ask first",
+            "ask first",
+        ),
+    ] {
+        let service = service(name);
+        let first = offering("202630020", "BBB.B200-01", &["3Q"]);
+        let other = offering("202630021", "BBB.B200-02", &["3Q"]);
+        run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
+        let added = run(&service, add_courses(&service, "2027-3Q", vec![other])).unwrap();
+        let course = |offering: &str| {
+            rows(&added, "planItems")
+                .unwrap()
+                .find(|plan| plan["offeringId"] == offering)
+                .unwrap()["courseId"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let (from, to) = (course("202630020"), course("202630021"));
+        for (course_id, note) in [(&from, carried), (&to, own)] {
+            mutate(
+                &service,
+                WorkspaceIntent::SetTimetableNote {
+                    course_id: course_id.clone(),
+                    note: note.into(),
+                },
+            );
+        }
+        let changed = run(
             &service,
-            WorkspaceIntent::SetTimetableNote {
-                course_id: course_id.clone(),
-                note: note.into(),
+            WorkspaceIntent::EditPlan {
+                edit: PlanEdit::Replace {
+                    course_id: from,
+                    term_id: "2026-3Q".into(),
+                    offering_id: "202630021".into(),
+                    to_term_id: "2026-3Q".into(),
+                },
             },
-        );
+        )
+        .unwrap();
+        let note = rows(&changed, "courses")
+            .unwrap()
+            .find(|course| course["id"] == to.as_str())
+            .map(|course| course["overrides"]["note"].clone());
+        assert_eq!(note, Some(json!(merged)));
     }
-    let changed = run(
-        &service,
-        WorkspaceIntent::EditPlan {
-            edit: PlanEdit::Replace {
-                course_id: from,
-                term_id: "2026-3Q".into(),
-                offering_id: "202630021".into(),
-                to_term_id: "2026-3Q".into(),
-            },
-        },
-    )
-    .unwrap();
-    let note = rows(&changed, "courses")
-        .unwrap()
-        .find(|course| course["id"] == to.as_str())
-        .map(|course| course["overrides"]["note"].clone());
-    assert_eq!(note, Some(json!("lab on Fridays\nask first")));
 }
 
 #[test]

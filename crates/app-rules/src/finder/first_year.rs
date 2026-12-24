@@ -1,61 +1,58 @@
-//! The first year's courses, which the departments' tables leave out: those
-//! the 2026 study guide requires of every school (表8 系所属に必要な単位 of
-//! <https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/03.pdf>), and the
-//! three groups of 文系教養 it asks one 100-level course of each from (the
-//! course table of
-//! <https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/15.pdf>). They
-//! belong with the departments' study guides in Isct-Data, and live here
-//! until it carries them.
+//! The first year's courses, which the departments' tables leave out: per
+//! admission year, those its study guide requires of every school
+//! (立志プロジェクト, 英語第一〜第四 and the 理工系教養 courses), and the
+//! three groups of 文系教養 it asks one 100-level course of each from
+//! (`first_year.json`, with its sources). The list plans courses, so
+//! 情報リテラシ第一 is among them though 系所属's credits (表8) leave it out.
+//! The table belongs with the departments' study guides in Isct-Data, and
+//! ships here until it carries them.
 use crate::finder::catalog::FinderDepartment;
 use crate::finder::required::LiberalArtsGroup;
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::{ContentLanguage, Localized};
+use serde::Deserialize;
+use serde_json::Value;
 
 /// The department the required list takes for the first year.
 pub(crate) const ID: &str = "first-year";
 
-/// The admission year whose study guide this is.
-pub(crate) const ADMISSION_YEAR: i32 = 2026;
+/// One admission year's courses, each a row as the departments' tables
+/// have it: its code, title and credits.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FirstYear {
+    pub admission_year: i32,
+    pub source: Vec<Source>,
+    pub required: Vec<Value>,
+    pub groups: Vec<Group>,
+}
 
-/// 立志プロジェクト, 英語第一〜第四, and the thirteen 理工系教養 courses:
-/// 微分積分学第一・演習, 線形代数学第一・演習, 力学基礎1・2, 電磁気学基礎1・2,
-/// 無機・有機・量子化学基礎, 化学熱力学基礎, 生命科学基礎第一1・2 and
-/// 情報リテラシ第一.
-pub(crate) const REQUIRED: [&str; 18] = [
-    "LAH.C101", "LAE.E111", "LAE.E112", "LAE.E113", "LAE.E114", "LAS.M101", "LAS.M102", "LAS.P101",
-    "LAS.P102", "LAS.P103", "LAS.P104", "LAS.C101", "LAS.C103", "LAS.C105", "LAS.C107", "LAS.B101",
-    "LAS.B102", "LAS.I111",
-];
+#[derive(Deserialize)]
+pub(crate) struct Source {
+    pub url: String,
+}
 
-/// Each group's courses in the guide's table, but for 社会学Ａ,
-/// 教養特論：経営学入門, 教養特論：アメリカ学 and 言語学Ａ, which the
-/// syllabus does not list. Its seminars and リベラルアーツ探究ワークショップ
-/// do not count.
-pub(crate) const GROUPS: [(LiberalArtsGroup, &[&str]); 3] = [
-    (
-        LiberalArtsGroup::Humanities,
-        &[
-            "LAH.H101", "LAH.H102", "LAH.H103", "LAH.H104", "LAH.H105", "LAH.H106", "LAH.H107",
-            "LAH.H108", "LAH.H110", "LAH.H111", "LAH.H113", "LAH.H115",
-        ],
-    ),
-    (
-        LiberalArtsGroup::SocialSciences,
-        &[
-            "LAH.S101", "LAH.S102", "LAH.S103", "LAH.S105", "LAH.S108", "LAH.S109", "LAH.S110",
-            "LAH.S111", "LAH.S112", "LAH.S114", "LAH.S116", "LAH.S117", "LAH.S118", "LAH.S119",
-            "LAH.S120",
-        ],
-    ),
-    (
-        LiberalArtsGroup::Interdisciplinary,
-        &[
-            "LAH.T101", "LAH.T102", "LAH.T103", "LAH.T104", "LAH.T105", "LAH.T106", "LAH.T107",
-            "LAH.T108", "LAH.T110", "LAH.T111", "LAH.T112", "LAH.T113", "LAH.T114", "LAH.T116",
-            "LAH.T117",
-        ],
-    ),
-];
+#[derive(Deserialize)]
+pub(crate) struct Group {
+    pub kind: LiberalArtsGroup,
+    pub courses: Vec<Value>,
+}
+
+impl FirstYear {
+    /// The table of `admission`, or the latest one when it is unknown. The
+    /// file ships inside the binary, so a table that does not parse is a
+    /// build defect the first year's tests catch; it reads as empty here.
+    pub(crate) fn of(admission: Option<i32>) -> Option<&'static Self> {
+        static TABLES: std::sync::OnceLock<Vec<FirstYear>> = std::sync::OnceLock::new();
+        let tables = TABLES.get_or_init(|| {
+            serde_json::from_str(include_str!("first_year.json")).unwrap_or_default()
+        });
+        match admission {
+            Some(year) => tables.iter().find(|table| table.admission_year == year),
+            None => tables.iter().max_by_key(|table| table.admission_year),
+        }
+    }
+}
 
 /// The option that lists them, before the departments.
 pub(crate) fn department(language: ContentLanguage) -> FinderDepartment {

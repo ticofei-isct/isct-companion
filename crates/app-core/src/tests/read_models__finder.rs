@@ -899,10 +899,8 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
     let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
     let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
-    // The second year of someone admitted in 2025, whose first year's study
-    // guide the list does not have.
+    // The second year of someone admitted in 2025.
     assert_eq!((found.level, found.levels), (Some(200), vec![200, 300]));
-    assert!(found.departments.iter().all(|row| row.id != "first-year"));
     let read = serde_json::to_value(&found.courses).unwrap();
     let rows: Vec<_> = read
         .as_array()
@@ -916,7 +914,8 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
                 field("status"),
                 field("picked"),
                 row["suggested"],
-                field("unsuggested")
+                // Why the class picked is not picked for the person.
+                row["unready"][field("picked")].as_str().unwrap_or("-")
             )
         })
         .collect();
@@ -975,7 +974,7 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
         (
             read["status"].clone(),
             course.suggested,
-            read["unsuggested"].clone(),
+            read["unready"][course.picked.as_deref().unwrap_or_default()].clone(),
         )
     };
     // A candidate holds its course as it is: neither added again nor chosen.
@@ -1060,58 +1059,114 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
         SubjectIndex::default(),
         &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
     );
-    let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
-    let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
-    let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
-    // The first year of someone admitted in 2026 is the first year's list.
-    assert_eq!(found.department.as_deref(), Some("first-year"));
-    assert_eq!(found.departments[0].id, "first-year");
-    assert!(found.levels.is_empty());
+    let list = |workspace: &Value, catalog: &FinderCatalog, request: Value| {
+        let term = request["term"].as_str().unwrap().to_owned();
+        let personal = FinderPersonal::new(workspace, catalog, &term).unwrap();
+        let request = serde_json::from_value(request).unwrap();
+        serde_json::to_value(required_courses(workspace, catalog, &personal, &request).unwrap())
+            .unwrap()
+    };
     let shown = |courses: &Value| -> Vec<String> {
         let courses = courses.as_array().unwrap().iter();
         courses
             .filter(|course| course["status"] != "notOffered")
             .map(|course| {
-                let picked = course["picked"].as_str().unwrap_or("-");
-                format!(
-                    "{} {picked} {}",
-                    course["code"].as_str().unwrap(),
-                    course["suggested"]
-                )
+                let field = |name: &str| course[name].as_str().unwrap_or("-").to_owned();
+                let (code, picked, status) = (field("code"), field("picked"), field("status"));
+                format!("{code} {picked} {status} {}", course["credits"])
             })
             .collect()
     };
-    let read = serde_json::to_value(&found).unwrap();
-    // By quarter, nothing ticked, and a class picked only where there is
-    // one: which of several is the person's, the guide does not say.
-    assert_eq!(
-        shown(&read["courses"]),
-        ["LAE.E111 202600001 false", "LAS.M101 - false"]
-    );
-    let groups: Vec<_> = read["groups"]
+    let read = list(&workspace, &catalog, json!({"term":"2026-1Q"}));
+    // The first year of someone admitted in 2026 is the first year's list,
+    // of their own year's study guide.
+    assert_eq!(read["department"], "first-year");
+    assert_eq!(read["departments"][0]["id"], "first-year");
+    assert_eq!(read["levels"], json!([]));
+    assert_eq!(read["firstYear"], json!({"year":2026,"basis":"own"}));
+    // By quarter, nothing ticked, with the guide's credits, and a class
+    // picked only where there is one: which of several is the person's,
+    // the guide does not say.
+    assert!(read["courses"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|group| (group["kind"].clone(), shown(&group["courses"])))
-        .collect();
+        .all(|course| course["suggested"] == false));
     assert_eq!(
-        groups,
+        shown(&read["courses"]),
+        ["LAE.E111 202600001 open 1.0", "LAS.M101 - open 2.0"]
+    );
+    let groups = |read: &Value| -> Vec<(Value, Vec<String>)> {
+        let groups = read["groups"].as_array().unwrap().iter();
+        groups
+            .map(|group| (group["kind"].clone(), shown(&group["courses"])))
+            .collect()
+    };
+    assert_eq!(
+        groups(&read),
         [
             // A course passed meets its group: the rest are not listed.
             (
                 json!("humanities"),
-                vec!["LAH.H101 202600004 false".to_owned()]
+                vec!["LAH.H101 202600004 passed 1.0".to_owned()]
             ),
             (
                 json!("socialSciences"),
                 vec![
-                    "LAH.S102 202600007 false".to_owned(),
-                    "LAH.S101 202600006 false".to_owned()
+                    "LAH.S102 202600007 open 1.0".to_owned(),
+                    "LAH.S101 202600006 open 1.0".to_owned()
                 ]
             ),
             (json!("interdisciplinary"), vec![]),
         ]
     );
+
+    // A trial whose class is gone from its year's syllabus does not meet
+    // its group: the others stay listed to take in its place.
+    let mut trial = workspace.clone();
+    trial["courses"] = json!([{"id":"trial","code":"LAH.S101","termId":"2027-3Q",
+        "offeringId":"202600006","meetings":[{"days":[1],"periods":[5,6]}]}]);
+    trial["planItems"] =
+        json!([{"id":"t","termId":"2027-3Q","courseId":"trial","offeringId":"202600006"}]);
+    let mut next = class("202700001", "LAH.S102", "2Q", Some((1, [5, 6])));
+    let mut later = class("202700002", "LAH.S103", "3Q", Some((2, [5, 6])));
+    for row in [&mut next, &mut later] {
+        row["year"] = 2027.into();
+    }
+    let catalog = FinderCatalog::new(
+        [2027; 4],
+        vec![next, later],
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(&trial)),
+    );
+    let read = list(
+        &trial,
+        &catalog,
+        json!({"term":"2027-1Q","department":"first-year"}),
+    );
+    assert_eq!(
+        groups(&read)[1].1,
+        [
+            "LAH.S101 - needsChange 1.0",
+            "LAH.S102 202700001 open 1.0",
+            "LAH.S103 202700002 open 1.0"
+        ]
+    );
+    assert_eq!(read["groups"][1]["courses"][0]["trial"], "trial");
+
+    // Without an admission year the latest guide is shown as a reference;
+    // with one the table lacks, the list says it has none for that year.
+    let mut unknown = workspace.clone();
+    unknown["academicProfile"] = json!({});
+    let request = json!({"term":"2026-1Q","department":"first-year"});
+    let read = list(&unknown, &catalog, request.clone());
+    assert_eq!(read["firstYear"], json!({"year":2026,"basis":"reference"}));
+    let mut other = workspace.clone();
+    other["academicProfile"]["admissionYear"] = 2025.into();
+    let read = list(&other, &catalog, request);
+    assert_eq!(read["firstYear"], json!({"year":2025,"basis":"missing"}));
+    assert_eq!(read["courses"], json!([]));
+    assert_eq!(read["groups"], json!([]));
 }
 
 /// A plan row the planner cannot read is named with its problem, and the

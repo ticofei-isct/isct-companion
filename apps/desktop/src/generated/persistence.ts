@@ -2002,15 +2002,28 @@ electives: Array<RequiredCourse>,
  */
 electivePassed: number, electivePlanned: number, 
 /**
- * The department's study guide, which states how many credits it asks for.
+ * The department's study guide, which states how many credits it asks
+ * for, or the first year's.
  */
 guide: string | null, 
+/**
+ * Whose study guide the first year's list follows, while it is shown.
+ */
+firstYear: FirstYearGuide | null, 
 /**
  * The year whose syllabus each quarter is read from (`catalog_years`).
  */
 catalogYears: [number, number, number, number], reads: Array<WorkspaceChange>, seq: number, };
 
-export type Unsuggested = "untimed" | "begun";
+export type Unready = "untimed" | "begun";
+
+export type FirstYearGuide = { 
+/**
+ * The admission year of the guide, or the person's when there is none.
+ */
+year: number, basis: GuideBasis, };
+
+export type GuideBasis = "own" | "reference" | "missing";
 
 export type RequiredCourse = { code: string, title: string, status: RequiredStatus, 
 /**
@@ -2023,7 +2036,8 @@ terms: Array<string>,
 classes: Array<FinderRowView>, 
 /**
  * The class that clashes least of those still to come with a weekly
- * time, or the first of the rest for the person to take by hand.
+ * time, or the first of the rest for the person to take by hand. Of the
+ * first year's courses only one of a single class is picked.
  */
 picked: string | null, 
 /**
@@ -2033,9 +2047,9 @@ picked: string | null,
  */
 suggested: boolean, 
 /**
- * Why an open required course is not `suggested`.
+ * Why a class of `classes` is not picked for the person, by its id.
  */
-unsuggested: Unsuggested | null, 
+unready: { [key in string]: Unready }, 
 /**
  * The guide recommends it (○).
  */

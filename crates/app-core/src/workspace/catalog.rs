@@ -71,7 +71,9 @@ pub(super) fn replace_catalog_plan(
         if let Some(carried) = note.as_str().filter(|note| !note.is_empty()) {
             let own = note_of(write, current, &class)?;
             let merged = match own.as_str().filter(|own| !own.is_empty()) {
-                Some(own) if own.contains(carried) => None,
+                // Only the same note is one: a note that contains the
+                // other's words may still say otherwise.
+                Some(own) if own == carried => None,
                 Some(own) => Some(format!("{own}\n{carried}")),
                 None => Some(carried.to_owned()),
             };

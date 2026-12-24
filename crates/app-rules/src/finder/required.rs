@@ -3,7 +3,7 @@
 use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
-use crate::finder::first_year;
+use crate::finder::first_year::{self, FirstYear};
 use crate::finder::personal::{
     chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
 };
@@ -63,8 +63,11 @@ pub struct RequiredCourses {
     /// The credits of `electives` passed, and planned from now on.
     pub elective_passed: f64,
     pub elective_planned: f64,
-    /// The department's study guide, which states how many credits it asks for.
+    /// The department's study guide, which states how many credits it asks
+    /// for, or the first year's.
     pub guide: Option<String>,
+    /// Whose study guide the first year's list follows, while it is shown.
+    pub first_year: Option<FirstYearGuide>,
     /// The year whose syllabus each quarter is read from (`catalog_years`).
     pub catalog_years: [u16; 4],
     pub reads: Vec<WorkspaceChange>,
@@ -84,20 +87,42 @@ pub struct RequiredCourse {
     /// Its classes in the catalog the year is planned from.
     pub classes: Vec<FinderRowView>,
     /// The class that clashes least of those still to come with a weekly
-    /// time, or the first of the rest for the person to take by hand.
+    /// time, or the first of the rest for the person to take by hand. Of the
+    /// first year's courses only one of a single class is picked.
     pub picked: Option<String>,
     /// Added unless the person says otherwise, and by "Select all": `picked`
     /// is still to come and has a weekly time. Every elective is theirs to
     /// choose.
     pub suggested: bool,
-    /// Why an open required course is not `suggested`.
-    pub unsuggested: Option<Unsuggested>,
+    /// Why a class of `classes` is not picked for the person, by its id.
+    pub unready: BTreeMap<String, Unready>,
     /// The guide recommends it (○).
     pub recommended: bool,
     pub credits: f64,
     /// A trial draft of it that its quarter's own syllabus disagrees with:
     /// its course id, to change it to one of `classes`.
     pub trial: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FirstYearGuide {
+    /// The admission year of the guide, or the person's when there is none.
+    pub year: i32,
+    pub basis: GuideBasis,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum GuideBasis {
+    /// The person's admission year's.
+    Own,
+    /// The latest one, their admission year being unknown.
+    Reference,
+    /// None: the list has no first year's courses for their admission year.
+    Missing,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -109,7 +134,7 @@ pub struct RequiredGroup {
 }
 
 /// The kinds of 文系教養 the first year takes one 100-level course of each.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum LiberalArtsGroup {
@@ -121,10 +146,10 @@ pub enum LiberalArtsGroup {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub enum Unsuggested {
-    /// No class has a weekly time, as a thesis or a seminar often has not.
+pub enum Unready {
+    /// It has no weekly time, as a thesis or a seminar often has not.
     Untimed,
-    /// Every class it may take meets in a quarter begun already.
+    /// It meets in a quarter begun already.
     Begun,
 }
 
@@ -157,10 +182,8 @@ pub fn required_courses(
     let admission = admission_year(workspace);
     let rows: Vec<_> = study_guide_rows(workspace, None).collect();
     let guides: BTreeSet<_> = rows.iter().map(|row| text(row, "departmentId")).collect();
-    let has_first_year = admission.is_none_or(|year| year == first_year::ADMISSION_YEAR);
-    let departments: Vec<_> = has_first_year
-        .then(|| first_year::department(catalog.language))
-        .into_iter()
+    let table = FirstYear::of(admission);
+    let departments: Vec<_> = std::iter::once(first_year::department(catalog.language))
         .chain(
             SyllabusDepartment::all()
                 .iter()
@@ -177,20 +200,18 @@ pub fn required_courses(
     let department = request
         .department
         .as_deref()
-        .or_else(|| (has_first_year && studied == Some(100)).then_some(first_year::ID))
+        .or_else(|| (table.is_some() && studied == Some(100)).then_some(first_year::ID))
         .or(own)
         .filter(|id| !id.is_empty())
         .map(str::to_owned);
-    let first_year = has_first_year && department.as_deref() == Some(first_year::ID);
+    let first_year = department.as_deref() == Some(first_year::ID);
+    let table = table.filter(|_| first_year);
     // One subject once, though the guide may list it in two groups; a
     // subject required in one is required.
     let mut required = BTreeMap::new();
     let mut electives = BTreeMap::new();
-    // The first year's courses have no row of the guide's tables: their
-    // titles and credits are the syllabus's.
-    let unlisted = Value::Null;
-    if first_year {
-        required.extend(first_year::REQUIRED.map(|code| (code, &unlisted)));
+    for row in table.iter().flat_map(|table| &table.required) {
+        required.insert(text(row, "code"), row);
     }
     if let Some(department) = &department {
         for &row in rows
@@ -239,14 +260,22 @@ pub fn required_courses(
     let trials = trials(workspace, &plan_rows(workspace), catalog, year);
     // A class is picked for the person only while it is still to come and
     // meets weekly; a quarter begun is past registering (`PlanState::new_in`).
-    let ready = |row: &FinderRowView| {
+    let unready = |row: &FinderRowView| {
         let begun = offering_quarters(&row.course)
             .first()
             .is_some_and(|quarter| {
                 PlanState::new_in(workspace, &format!("{year}-{quarter}Q")) == PlanState::Attending
             });
-        !begun && weekly(&row.course).next().is_some()
+        if begun {
+            Some(Unready::Begun)
+        } else if weekly(&row.course).next().is_none() {
+            Some(Unready::Untimed)
+        } else {
+            None
+        }
     };
+    let ready = |row: &FinderRowView| unready(row).is_none();
+    let id = |row: &FinderRowView| text(&row.course, "id").to_owned();
     // The subjects each course on the plan and each passed grade names, read
     // once for every subject the guide lists.
     let courses: Vec<_> = array(workspace, "courses")
@@ -326,6 +355,10 @@ pub fn required_courses(
             .map(|class| personal.row(class, Vec::new()))
             .collect();
         classes.sort_by_key(|row| !ready(row));
+        let unready = classes
+            .iter()
+            .filter_map(|row| Some((id(row), unready(row)?)))
+            .collect();
         RequiredCourse {
             code: code.to_owned(),
             title: title.to_owned(),
@@ -334,7 +367,7 @@ pub fn required_courses(
             classes,
             picked: None,
             suggested: false,
-            unsuggested: None,
+            unready,
             recommended: text(row, "mark") == "recommended",
             credits: total_credits(row),
             trial,
@@ -342,7 +375,6 @@ pub fn required_courses(
     };
     let ready_count =
         |course: &RequiredCourse| course.classes.iter().take_while(|row| ready(row)).count();
-    let id = |row: &FinderRowView| text(&row.course, "id").to_owned();
     let language = catalog.language.code();
     let mut courses: Vec<_> = required
         .into_iter()
@@ -379,39 +411,35 @@ pub fn required_courses(
             course.picked = Some(id(&course.classes[class]));
             course.suggested = true;
         }
+        // With no class to come at a weekly time, the first waits for the
+        // person's tick; `unready` says why.
         for course in courses
             .iter_mut()
             .filter(|course| course.status == RequiredStatus::Open && course.picked.is_none())
         {
-            let timed = course
-                .classes
-                .iter()
-                .any(|row| weekly(&row.course).next().is_some());
-            course.unsuggested = Some(if timed {
-                Unsuggested::Begun
-            } else {
-                Unsuggested::Untimed
-            });
             course.picked = course.classes.first().map(id);
         }
     }
+    // A course passed or planned meets its group. One to change does not:
+    // the person may take another of the group in its place.
     let met = |course: &RequiredCourse| {
         matches!(
             course.status,
-            RequiredStatus::Passed | RequiredStatus::Planned | RequiredStatus::NeedsChange
+            RequiredStatus::Passed | RequiredStatus::Planned
         )
     };
-    let groups = first_year::GROUPS
+    let groups = table
         .iter()
-        .filter(|_| first_year)
-        .map(|(kind, codes)| {
-            let mut courses: Vec<_> = codes.iter().map(|code| course(code, &unlisted)).collect();
+        .flat_map(|table| &table.groups)
+        .map(|group| {
+            let listed = group.courses.iter();
+            let mut courses: Vec<_> = listed.map(|row| course(text(row, "code"), row)).collect();
             if courses.iter().any(met) {
                 courses.retain(met);
             }
             first_year_classes(&mut courses);
             RequiredGroup {
-                kind: *kind,
+                kind: group.kind,
                 courses,
             }
         })
@@ -457,6 +485,23 @@ pub fn required_courses(
             .filter(|url| !url.is_empty())
             .map(str::to_owned)
     });
+    let guide = guide.or_else(|| Some(table?.source.first()?.url.clone()));
+    let first_year_guide = match (table, admission) {
+        _ if !first_year => None,
+        (Some(table), admitted) => Some(FirstYearGuide {
+            year: table.admission_year,
+            basis: if admitted.is_some() {
+                GuideBasis::Own
+            } else {
+                GuideBasis::Reference
+            },
+        }),
+        (None, Some(year)) => Some(FirstYearGuide {
+            year,
+            basis: GuideBasis::Missing,
+        }),
+        (None, None) => None,
+    };
     Ok(RequiredCourses {
         departments,
         department,
@@ -468,6 +513,7 @@ pub fn required_courses(
         elective_planned: sum(RequiredStatus::Planned),
         electives,
         guide,
+        first_year: first_year_guide,
         catalog_years: catalog.years,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,

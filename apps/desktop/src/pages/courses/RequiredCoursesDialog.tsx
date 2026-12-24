@@ -49,13 +49,15 @@ const STATUS: Record<
   needsChange: "courses.required.needsChange",
 };
 
-const statusText = (course: RequiredCourse) =>
+/** The course's state, or why the class shown is not picked for the
+ * person. */
+const statusText = (course: RequiredCourse, row?: FinderRowView) =>
   course.status === "planned"
     ? `${t("courses.added")} · ${course.terms.map(termLabel).join(" / ")}`
     : course.status !== "open"
       ? t(STATUS[course.status])
-      : course.unsuggested
-        ? t(`courses.required.${course.unsuggested}`)
+      : row && course.unready[row.course.id]
+        ? t(`courses.required.${course.unready[row.course.id]}`)
         : "";
 
 /** The quarters of the class to add, or of every class while none is
@@ -84,7 +86,8 @@ const choosesClass = (course: RequiredCourse) =>
  * or held stays as it is, and an elective waits for the person's tick. A
  * trial draft its quarter's syllabus disagrees with changes class here. The
  * first year's courses come without a class, and picking one ticks the
- * course; of each 文系教養 group one course goes in. */
+ * course; of each 文系教養 group one course goes in, or replaces the
+ * group's trial to change. */
 export function RequiredCoursesDialog({
   term,
   close,
@@ -170,11 +173,22 @@ export function RequiredCoursesDialog({
   const item = (course: RequiredCourse, group?: RequiredCourse[]) => {
     const row = chosenClass(course);
     const title = row?.course.title ?? course.title;
+    // A trial to change takes another class of its course, or in a group
+    // another of its courses in its place, keeping its note.
+    const replacing = group?.find(
+      (other) => other.status === "needsChange" && other.trial,
+    );
+    const swap =
+      course.status === "needsChange"
+        ? course
+        : course.status === "open"
+          ? replacing
+          : undefined;
     return (
       <li key={course.code}>
         <Checkbox
           checked={included(course)}
-          disabled={course.status !== "open" || !row || saving}
+          disabled={course.status !== "open" || !row || !!replacing || saving}
           onCheckedChange={(on) =>
             choose(course.code, { on: on === true }, group)
           }
@@ -192,7 +206,7 @@ export function RequiredCoursesDialog({
             course.code,
             quarters(course, row).join(" "),
             row && scheduleText(row.course),
-            statusText(course),
+            statusText(course, row),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -214,14 +228,16 @@ export function RequiredCoursesDialog({
             }))}
           />
         )}
-        {course.status === "needsChange" && course.trial && row && (
+        {swap?.trial && row && (
           <UiButton
             type="button"
             className="button"
             disabled={saving}
-            onClick={() => changeClass(course.trial!, title, row.course)}
+            onClick={() => changeClass(swap.trial!, swap.title, row.course)}
           >
-            {t("courses.required.changeTo")}
+            {swap === course
+              ? t("courses.required.changeTo")
+              : t("courses.required.replace", { title: swap.title })}
           </UiButton>
         )}
         {(course.status === "open" || course.status === "needsChange") &&
@@ -232,6 +248,16 @@ export function RequiredCoursesDialog({
       </li>
     );
   };
+  const guideLink = view?.guide && (
+    <>
+      {" · "}
+      <OfficialLink
+        url={view.guide}
+        label={t("courses.required.guide")}
+        openWeb={openWeb}
+      />
+    </>
+  );
   return (
     <Modal
       opened
@@ -279,7 +305,15 @@ export function RequiredCoursesDialog({
             {error || query.error}
           </ErrorBanner>
         )}
-        {view && !view.courses.length && (
+        {view?.firstYear && (
+          <p className="requiredNote">
+            {t(`courses.required.firstYear.${view.firstYear.basis}`, {
+              year: view.firstYear.year,
+            })}
+            {guideLink}
+          </p>
+        )}
+        {view && !view.courses.length && !view.firstYear && (
           <p className="requiredNote">
             {view.department
               ? t("courses.required.none")
@@ -317,16 +351,7 @@ export function RequiredCoursesDialog({
                 passed: creditCount(view.electivePassed),
                 planned: creditCount(view.electivePlanned),
               })}
-              {view.guide && (
-                <>
-                  {" · "}
-                  <OfficialLink
-                    url={view.guide}
-                    label={t("courses.required.guide")}
-                    openWeb={openWeb}
-                  />
-                </>
-              )}
+              {guideLink}
             </p>
             <ul aria-busy={query.pending}>
               {view.electives.map((course) => item(course))}

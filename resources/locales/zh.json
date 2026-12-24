@@ -1908,5 +1908,9 @@
   "courses.required.group.humanities": "文系教养科目（人文学）",
   "courses.required.group.socialSciences": "文系教养科目（社会科学）",
   "courses.required.group.interdisciplinary": "文系教养科目（融合）",
-  "courses.required.groupHint": "选择必修：从本类选一门（1 学分）。"
+  "courses.required.groupHint": "选择必修：从本类选一门（1 学分）。",
+  "courses.required.replace": "换掉「{{title}}」",
+  "courses.required.firstYear.own": "依据 {{year}} 年度入学者的学修案内",
+  "courses.required.firstYear.reference": "未填写入学年度，参考 {{year}} 年度入学者的学修案内",
+  "courses.required.firstYear.missing": "还没有 {{year}} 年度入学者的初年次资料"
 }
