@@ -235,7 +235,10 @@ export function FinderSuggestions({
           <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
         </span>
         <span>
-          <kbd>↵</kbd> {t("courses.finder.hintEnter")}
+          <kbd>↵</kbd>{" "}
+          {input.trim()
+            ? t("courses.finder.hintEnter")
+            : t("courses.finder.hintEnterList")}
         </span>
         <span>
           <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
@@ -251,6 +254,10 @@ export function FinderSuggestions({
   );
 }
 
+/** The id of a result's cell: 0 its checkbox, 1 the course, 2 its Add. */
+export const finderCellId = (courseId: string, column: number) =>
+  `finder-${courseId}${["", "-open", "-add"][column]}`;
+
 /** One search result: pick it, open its syllabus, or add it. */
 export function FinderResultRow({
   row,
@@ -265,6 +272,7 @@ export function FinderResultRow({
   toggle,
   open,
   add,
+  cursor,
 }: {
   row: FinderRowView;
   /** The year on screen; a row from another year's syllabus says so. */
@@ -283,6 +291,9 @@ export function FinderResultRow({
   toggle: () => void;
   open: () => void;
   add: () => void;
+  /** The cell the arrow keys are on (`finderCellId`'s column), if any. The
+   * cells leave the Tab order: the search box moves through the rows. */
+  cursor?: number;
 }) {
   const { course, matched } = row;
   const blocked = unavailable(row);
@@ -293,17 +304,26 @@ export function FinderResultRow({
   const clashes = placed ? [] : row.clashes;
   return (
     <div
-      className={`finderRow${placed ? " placed" : ""}${row.standing === "passed" ? " passed" : ""}${active ? " active" : ""}`}
+      className={`finderRow${placed ? " placed" : ""}${row.standing === "passed" ? " passed" : ""}${active ? " active" : ""}${cursor === undefined ? "" : " cursor"}`}
     >
       <Checkbox
-        id={`finder-${course.id}`}
+        id={finderCellId(course.id, 0)}
+        tabIndex={-1}
+        data-cursor={cursor === 0 || undefined}
         aria-label={t("courses.select")}
         checked={selected}
         disabled={placed || blocked || disabled}
         title={blocked ? unavailableLabel(row) : undefined}
         onCheckedChange={toggle}
       />
-      <button type="button" className="finderMain" onClick={open}>
+      <button
+        type="button"
+        id={finderCellId(course.id, 1)}
+        tabIndex={-1}
+        data-cursor={cursor === 1 || undefined}
+        className="finderMain"
+        onClick={open}
+      >
         <b>
           <Highlight text={course.title} query={live} />
         </b>
@@ -339,6 +359,8 @@ export function FinderResultRow({
       </button>
       {placed ? (
         <i
+          id={finderCellId(course.id, 2)}
+          data-cursor={cursor === 2 || undefined}
           className={`finderPlaced${saving ? " saving" : ""}`}
           aria-busy={saving}
         >
@@ -347,6 +369,9 @@ export function FinderResultRow({
       ) : (
         <UiButton
           type="button"
+          id={finderCellId(course.id, 2)}
+          tabIndex={-1}
+          data-cursor={cursor === 2 || undefined}
           className="finderAdd"
           disabled={disabled || busy || blocked}
           title={blocked ? unavailableLabel(row) : undefined}

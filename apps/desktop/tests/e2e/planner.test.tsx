@@ -481,9 +481,16 @@ describe("the course planner", () => {
       expect(asked()).toEqual(["room:W9", "kyomu:graduate_level:live-600"]),
     );
     expect(focused()).toContain("room:W9");
+    // Left from the first pill leaves the search for the timetable side.
     await key("ArrowLeft");
-    expect(focused()).toContain("room:W9");
-    await key("ArrowRight");
+    expect(focused()).toBeNull();
+    expect(
+      host.querySelector(".coursesLeft")?.contains(document.activeElement),
+    ).toBe(true);
+    // Right past the last pill comes back to the text.
+    await act(async () => input.focus());
+    await key("ArrowLeft");
+    expect(focused()).toContain("level");
     await key("ArrowRight");
     expect(focused()).toBeNull();
     await key("Backspace");
@@ -961,6 +968,138 @@ describe("the course planner", () => {
     ).not.toBeNull();
     // It covers the timetable rather than replacing it.
     expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
+  }, 60_000);
+
+  it("walks the results with the arrow keys and acts on a cell with Enter", async () => {
+    const second = offering("202602422", "CSC.T253", "Graph Theory");
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible, second] }),
+    });
+    const { host, core } = app;
+    const input = await enablePlanning(app);
+    await settled(() =>
+      expect(host.querySelectorAll(".finderRow")).toHaveLength(2),
+    );
+    const key = (value: string) =>
+      act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: value, bubbles: true }),
+        );
+      });
+    // The course the keys are on and its cell: 0 tick, 1 course, 2 Add.
+    const at = () => {
+      const cell = host.querySelector<HTMLElement>(".finderRow [data-cursor]");
+      if (!cell) return null;
+      const title = cell.closest(".finderRow")?.querySelector(".finderMain b");
+      const column = cell.id.endsWith("-add")
+        ? 2
+        : cell.id.endsWith("-open")
+          ? 1
+          : 0;
+      return [title?.textContent, column];
+    };
+
+    // Enter on an empty box comes down to the first course's Add; Up and
+    // Down move between courses, Left and Right between its cells.
+    await key("Enter");
+    expect(at()).toEqual(["Graph Algorithms", 2]);
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(at()).toEqual(["Graph Theory", 2]);
+    await key("ArrowLeft");
+    await key("ArrowLeft");
+    expect(at()).toEqual(["Graph Theory", 0]);
+    // Enter does what a click on the cell does: tick, open, add.
+    await key("Enter");
+    expect(
+      host.querySelector(`#finder-${second.id}`)?.getAttribute("data-state"),
+    ).toBe("checked");
+    await key("ArrowRight");
+    await key("Enter");
+    const panel = await required(
+      () => host.querySelector(".coursesLeft .coursesSidePanel .coursePanel"),
+      "the result details panel",
+    );
+    expect(panel.textContent).toContain("Graph Theory");
+    expect(at()).toEqual(["Graph Theory", 1]);
+    await key("ArrowUp");
+    await key("ArrowRight");
+    await key("Enter");
+    await settled(() =>
+      expect(
+        (recordedEdit(core, "add").offerings as FinderCourse[]).map(
+          (row) => row.id,
+        ),
+      ).toEqual([eligible.id]),
+    );
+
+    // Up from the first course goes back to the box, and so does Tab.
+    await settled(() => expect(at()?.[1]).toBe(2));
+    while (at()) await key("ArrowUp");
+    expect(at()).toBeNull();
+    await key("Enter");
+    expect(at()).not.toBeNull();
+    await key("Tab");
+    expect(at()).toBeNull();
+  }, 60_000);
+
+  it("moves the keys between the timetable side and the search with Left and Right", async () => {
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible] }),
+    });
+    const { host } = app;
+    const input = await enablePlanning(app);
+    await settled(() =>
+      expect(host.querySelectorAll(".finderRow")).toHaveLength(1),
+    );
+    // The keys go where the focus is, as a person's do.
+    const press = (value: string) =>
+      act(async () => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { key: value, bubbles: true }),
+        );
+      });
+    const cell = () =>
+      host.querySelector<HTMLElement>(".finderRow [data-cursor]")?.id;
+    const tick = `finder-${eligible.id}`;
+
+    // A course's details opened from the list keep the keys in the list;
+    // Left from its tick goes to the details over the timetable, and Right
+    // comes back to the same cell.
+    await press("Enter");
+    await press("ArrowLeft");
+    await press("Enter");
+    const over = await required(
+      () => host.querySelector<HTMLElement>(".coursesLeft > .coursesSidePanel"),
+      "the result details panel",
+    );
+    expect(cell()).toBe(`${tick}-open`);
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    expect(document.activeElement).toBe(over);
+    await press("ArrowRight");
+    expect(document.activeElement).toBe(input);
+    expect(cell()).toBe(tick);
+
+    // After a time slot is picked, Right goes from it to the search box, and
+    // Left from the box's left edge comes back to it.
+    await click(
+      await required(
+        () =>
+          host.querySelector<HTMLButtonElement>(
+            ".coursesLeft .coursePanel header button",
+          ),
+        "the details panel's Close",
+      ),
+    );
+    const slot = host.querySelector<HTMLButtonElement>(".ttCol .ttSlot")!;
+    await act(async () => slot.focus());
+    await clickSlot(app, 0, false);
+    await press("ArrowRight");
+    expect(document.activeElement).toBe(input);
+    for (let i = 0; i < 10 && document.activeElement === input; i += 1)
+      await press("ArrowLeft");
+    expect(document.activeElement).toBe(slot);
   }, 60_000);
 
   it("opens a placed course's details over the search panel", async () => {

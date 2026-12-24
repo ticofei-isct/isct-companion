@@ -226,6 +226,7 @@
   "courses.finder.otherDepartments": "Other departments",
   "courses.finder.ownDepartment": "Back to my department",
   "courses.finder.hintEnter": "search what you typed",
+  "courses.finder.hintEnterList": "go to the courses",
   "courses.finder.otherYearNote": "Clashes are shown for {{year}}",
   "courses.finder.passedHint": "Passed already; it is not added again",
   "courses.firstPeriod": "First period",

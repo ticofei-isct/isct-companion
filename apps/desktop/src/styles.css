@@ -2133,7 +2133,8 @@ fieldset.sheetCol {
   color: var(--danger);
 }
 /* The pill Left and Right moved to, marked as keyboard focus is; the text
-   box keeps the focus, so its caret hides meanwhile. */
+   box keeps the focus, so its caret hides meanwhile, as it does while the
+   keys are on a course. */
 .finderPill[data-focused] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -2141,7 +2142,7 @@ fieldset.sheetCol {
 .finderPill[data-focused] span {
   opacity: 1;
 }
-.finderBar[data-pill-focus] input {
+.finderBar[data-keys-away] input {
   caret-color: transparent;
 }
 /* Committed here, not yet read by Core. */
@@ -2292,8 +2293,14 @@ fieldset.sheetCol {
   border-bottom: 1px solid var(--line);
 }
 .finderRow:hover,
-.finderRow.active {
+.finderRow.active,
+.finderRow.cursor {
   background: var(--surface-2);
+}
+/* The cell of the course the arrow keys are on, marked as keyboard focus is. */
+.finderRow [data-cursor] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .finderRow.active {
   box-shadow: inset 3px 0 0 var(--accent);
@@ -2466,6 +2473,10 @@ fieldset.sheetCol {
 }
 .coursesSidePanel > .coursePanel {
   flex: 1;
+}
+/* Arrow keys moved to the details: the ring sits inside the side's edge. */
+.coursesSidePanel:focus-visible {
+  outline-offset: -2px;
 }
 .coursePanel > header {
   border-top: 3px solid var(--course, var(--muted));

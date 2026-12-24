@@ -226,6 +226,7 @@
   "courses.finder.otherDepartments": "他学系を見る",
   "courses.finder.ownDepartment": "自分の学系に戻る",
   "courses.finder.hintEnter": "入力した語で検索",
+  "courses.finder.hintEnterList": "授業一覧へ",
   "courses.finder.otherYearNote": "重なりは {{year}} 年度で表示",
   "courses.finder.passedHint": "修得済みのため追加しません",
   "courses.firstPeriod": "開始時限",

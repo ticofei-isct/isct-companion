@@ -28,9 +28,12 @@ import { workspaceActions } from "../../store/workspace";
 import { heldText } from "../../lib/sync-text";
 import i18n, { t } from "../../i18n";
 import type { Finder } from "./useFinder";
+import { SIDE_HOME, usePlannerSides } from "./sides";
+import { useResultCursor } from "./useResultCursor";
 import { useFinderSelection } from "./useFinderSelection";
 import {
   FinderResultRow,
+  finderCellId,
   FinderSuggestions,
   STANDING,
   TAG,
@@ -112,6 +115,9 @@ export function CourseFinder({
   // Leaving the box closes the list a moment later, so a click can land
   // first; coming back to it, or a click on it, keeps the list open.
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // A focus that is not a visit to the box opens no suggestions.
+  const quiet = useRef(false);
+  const sides = usePlannerSides();
   const openList = () => {
     clearTimeout(closing.current);
     setOpen(true);
@@ -252,6 +258,21 @@ export function CourseFinder({
   useEffect(() => {
     resultsRef.current?.scrollTo?.({ top: 0 });
   }, [conditionsKey]);
+  const cursor = useResultCursor({
+    rows,
+    list: resultsRef,
+    virtualRows,
+    search: conditionsKey,
+    loadMore: finder.loadMore,
+    toTimetable: sides?.toTimetable,
+  });
+  const at = cursor.at;
+  const enterList = () => {
+    setPillFocus(null);
+    setActive(-1);
+    setOpen(false);
+    cursor.enter();
+  };
   const availableSuggestions = view?.suggestions ?? [];
   const suggestions: Suggestion[] = open ? availableSuggestions : [];
   const commit = (key: string) => {
@@ -280,11 +301,17 @@ export function CourseFinder({
     const at = focusedPill === null ? -1 : pillKeys.indexOf(focusedPill);
     const field = event.currentTarget;
     const textStart = field.selectionStart === 0 && field.selectionEnd === 0;
-    if (event.key === "ArrowLeft" && (at > 0 || (at < 0 && textStart))) {
+    if (event.key === "ArrowLeft" && at === 0) {
+      // Left from the first pill goes on to the timetable side.
+      sides?.toTimetable();
+    } else if (
+      event.key === "ArrowLeft" &&
+      (at > 0 || (at < 0 && textStart && pillKeys.length))
+    ) {
       setPillFocus(pillKeys[at < 0 ? pillKeys.length - 1 : at - 1] ?? null);
-    } else if (at < 0 || event.key === "ArrowLeft") {
-      // The first pill holds; with none moved to, keys are the text's.
-      return at >= 0;
+    } else if (at < 0) {
+      // With no pill moved to, the keys are the text's.
+      return false;
     } else if (event.key === "ArrowRight") {
       setPillFocus(pillKeys[at + 1] ?? null);
     } else if (event.key === "Backspace" || event.key === "Delete") {
@@ -304,7 +331,7 @@ export function CourseFinder({
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     // Enter or Tab that confirms a composition is the IME's, not a commit.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (onPillKey(event)) {
+    if (cursor.onKey(event) || onPillKey(event)) {
       event.preventDefault();
     } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
@@ -330,7 +357,7 @@ export function CourseFinder({
       event.preventDefault();
       if (suggestions[active]) apply(suggestions[active]);
       else if (input.trim()) commit(input.trim());
-      else if (chosen.length) addSelected();
+      else if (rows.length) enterList();
     } else if (event.key === "Tab" && input.trim() && open) {
       const pick = suggestions[active] ?? completion;
       if (!pick || pick.kind === "course") return;
@@ -345,6 +372,9 @@ export function CourseFinder({
       setActive(-1);
     } else if (event.key === "Backspace" && !input && pillKeys.length) {
       removePill(pillKeys[pillKeys.length - 1]!);
+    } else if (event.key === "ArrowLeft" && !input && !pillKeys.length) {
+      // An empty box is the search's left edge.
+      if (sides?.toTimetable()) event.preventDefault();
     }
   };
   // While an IME composes, the text is shown but not searched; the
@@ -352,6 +382,7 @@ export function CourseFinder({
   // the webview sends its input and composition events in.
   const onChange = (value: string, composingNow = false) => {
     activate();
+    cursor.clear();
     finder.type(value, !composing.current && !composingNow);
     setActive(-1);
     setOpen(true);
@@ -463,10 +494,12 @@ export function CourseFinder({
             after a pick it stays focused, so focus alone would not. */}
         <div
           className="finderBar"
-          data-pill-focus={focusedPill !== null || undefined}
+          // The keys act on a pill or a course, not on the text.
+          data-keys-away={focusedPill !== null || at !== null || undefined}
           onClick={() => {
             inputRef.current?.focus();
             setPillFocus(null);
+            cursor.clear();
             setActive(-1);
             openList();
           }}
@@ -513,13 +546,15 @@ export function CourseFinder({
             value={input}
             role="combobox"
             aria-expanded={open && suggestions.length > 0}
-            aria-controls="course-finder-suggestions"
+            aria-controls="course-finder-suggestions course-finder-results"
             aria-activedescendant={
               focusedPill !== null
                 ? `course-finder-p${pillKeys.indexOf(focusedPill)}`
-                : open && suggestions[active]
-                  ? `course-finder-s${active}`
-                  : undefined
+                : at
+                  ? finderCellId(rows[at.index]!.course.id, at.column)
+                  : open && suggestions[active]
+                    ? `course-finder-s${active}`
+                    : undefined
             }
             aria-label={t("courses.findCourses")}
             title={t("courses.finder.pasteCodesHint")}
@@ -547,12 +582,15 @@ export function CourseFinder({
             }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
+            {...{ [SIDE_HOME]: "" }}
             onFocus={() => {
               activate();
-              openList();
+              // Back from the timetable side, the keys are where they were.
+              if (!cursor.resume() && !quiet.current) openList();
             }}
             onBlur={() => {
               setPillFocus(null);
+              cursor.clear();
               closing.current = setTimeout(() => setOpen(false), 120);
             }}
           />
@@ -603,9 +641,21 @@ export function CourseFinder({
 
       <div
         className={`finderResults${finder.stale ? " stale" : ""}`}
+        id="course-finder-results"
         ref={resultsRef}
         aria-busy={firstDownload || finder.stale}
         onClick={() => setOpen(false)}
+        // A result's cells never hold the focus: the box keeps the keys, so
+        // the arrows go on from it after a click.
+        onMouseDown={(event) => {
+          if (!(event.target as HTMLElement).closest(".finderRow")) return;
+          event.preventDefault();
+          // The mouse takes over from the arrow keys.
+          cursor.clear();
+          quiet.current = true;
+          inputRef.current?.focus();
+          quiet.current = false;
+        }}
       >
         {enabled && !view && !error && <Skeleton count={6} />}
         {view && total === 0 && (
@@ -665,6 +715,9 @@ export function CourseFinder({
                   toggle={() => toggle(row)}
                   open={() => openCourse?.(row)}
                   add={() => void addCourses([row])}
+                  cursor={
+                    at?.index === virtualRow.index ? at.column : undefined
+                  }
                 />
               </div>
             );

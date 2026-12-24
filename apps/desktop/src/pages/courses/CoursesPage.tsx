@@ -8,6 +8,7 @@ import {
 import { usePanelRef } from "react-resizable-panels";
 import { t } from "../../i18n";
 import { useLayoutEffect, useState, type ReactNode } from "react";
+import { PlannerSides, useSideKeys } from "./sides";
 import { Badge, Button, Paper, Tag, Tooltip } from "../../components/ui";
 import {
   CalendarPlus,
@@ -212,6 +213,8 @@ function CoursesBody({
       : allColumns.slice(0, planning?.weekLength ?? 5);
   const removable =
     !courseCount && !events.length && (data.terms ?? []).includes(term);
+  // The arrow keys move across the timetable side and the search side.
+  const sides = useSideKeys(finderPanel);
   const openCourse = unfolding(open);
   const select = (block: Block) => {
     if (block.kind === "course") openCourse(block.id);
@@ -378,7 +381,7 @@ function CoursesBody({
           panelRef={finderPanel}
           onCollapse={setFinderFolded}
         >
-          <div className="coursesLeft">
+          <div className="coursesLeft" {...sides.left}>
             <Paper component="section" className="ttCard">
               {
                 <div className="intensiveLane">
@@ -466,12 +469,25 @@ function CoursesBody({
                 }
               />
             </Paper>
-            {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}
+            {leftPanel && (
+              <div className="coursesSidePanel" tabIndex={-1}>
+                {leftPanel}
+              </div>
+            )}
           </div>
-          <div className="coursesSide" id="planner-finder" inert={finderFolded}>
+          <div
+            className="coursesSide"
+            id="planner-finder"
+            inert={finderFolded}
+            {...sides.right}
+          >
             <div className="coursesInspector">
-              {side}
-              {panel && <div className="coursesSidePanel">{panel}</div>}
+              <PlannerSides value={sides.context}>{side}</PlannerSides>
+              {panel && (
+                <div className="coursesSidePanel" tabIndex={-1}>
+                  {panel}
+                </div>
+              )}
             </div>
           </div>
         </ResizableWorkspace>

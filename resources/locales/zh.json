@@ -226,6 +226,7 @@
   "courses.finder.otherDepartments": "看其他学系",
   "courses.finder.ownDepartment": "回到本学系",
   "courses.finder.hintEnter": "搜索输入的内容",
+  "courses.finder.hintEnterList": "进入课程列表",
   "courses.finder.otherYearNote": "冲突按 {{year}} 学年显示",
   "courses.finder.passedHint": "已修得，不会重复加入",
   "courses.firstPeriod": "开始节次",
