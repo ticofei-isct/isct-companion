@@ -37,6 +37,7 @@ import { Trash2 } from "lucide-react";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
+import { useShownTogether } from "../../platform/view-query";
 import type { SyncSnapshot, SyncView } from "../../generated/persistence";
 
 const KYOMU_REGISTRATION =
@@ -137,6 +138,14 @@ export function CoursePlanningPage({
   const currentTerm = workspaceView.currentTerm;
   const courseTerm = courseViewTerm ?? workspaceView.coursesTerm;
   const finderTermCourses = workspaceView.courses;
+  const yearPlan = useYearPlan(courseTerm, active);
+  // A block and its menus come from two reads: its state from the quarter's,
+  // its trial from the year's. What one edit changes shows in one render.
+  const [view, planning, year] = useShownTogether(
+    [workspaceView, cachedTimetable?.planning, yearPlan.value] as const,
+    quarter.refreshing || !!yearPlan.refreshing,
+  );
+  const trials = year?.trials;
   const pickFinderTime = (key: string, append = false, slot?: string) => {
     activateFinder();
     finder.toggleTime(key, append, slot);
@@ -164,20 +173,18 @@ export function CoursePlanningPage({
     ? data.courses.find((c) => c.id === panelCourseId)
     : undefined;
   const panelPlacement = panelCourse
-    ? workspaceView.placements[panelCourse.id]
+    ? view.placements[panelCourse.id]
     : undefined;
   const plan = usePlanActions(academicIntentOrThrow, courseTerm);
   // Only a draft of the quarter on screen changes here; the school keeps its
   // own courses.
   const isDraft = (courseId: string) =>
     !readOnly &&
-    workspaceView.term === courseTerm &&
-    workspaceView.placements[courseId]?.planState != null;
-  const year = useYearPlan(courseTerm, active).value;
+    view.term === courseTerm &&
+    view.placements[courseId]?.planState != null;
   const panelDraft = panelCourse && isDraft(panelCourse.id);
   const choices = useYearChoices(courseTerm, active && !!panelDraft).value;
   const panelMove = panelCourse && choices?.moves[panelCourse.id];
-  const trials = year?.trials;
   const addRequiredCourses = async (rows: FinderRowView[]) => {
     await plan.addRequired(rows);
     // They land in every quarter; the clashes among them show in one list.
@@ -199,7 +206,7 @@ export function CoursePlanningPage({
   const courseActions = (block: Block): BlockAction[] => {
     const courseId = block.courseId ?? block.id;
     if (block.kind !== "course" || readOnly) return [];
-    const placement = workspaceView.placements[courseId];
+    const placement = view.placements[courseId];
     const course = data.courses.find((item) => item.id === courseId);
     // A course made by hand goes whole, as its editor deletes it.
     const remove =
@@ -246,7 +253,7 @@ export function CoursePlanningPage({
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
       !on &&
-      workspaceView.placements[course.id]?.timetable?.kind === "lms" &&
+      view.placements[course.id]?.timetable?.kind === "lms" &&
       !(await confirmAction(
         t("courses.hideLmsTimetableTitle", { title: course.title }),
         t("courses.hideLmsTimetable"),
@@ -439,7 +446,7 @@ export function CoursePlanningPage({
               openLecture={() =>
                 openLecture(panelCourse.id, { term: courseTerm })
               }
-              conflicts={(cachedTimetable?.planning?.conflicts ?? []).filter(
+              conflicts={(planning?.conflicts ?? []).filter(
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
               conflictRemoval={planRemoval}
@@ -468,8 +475,8 @@ export function CoursePlanningPage({
         }
         currentTerm={currentTerm}
         term={courseTerm}
-        overview={workspaceView}
-        cachedPlanning={cachedTimetable?.planning}
+        overview={view}
+        cachedPlanning={planning}
         // The search stays open and follows the quarter (`useFinder`).
         onSelectTerm={setPreviewTerm}
         readOnly={readOnly}
@@ -542,7 +549,7 @@ export function CoursePlanningPage({
         academic={
           <AcademicSummary
             summaries={data.gpaSummary}
-            termCredits={workspaceView.termCredits}
+            termCredits={view.termCredits}
             term={courseTerm}
             year={year?.quarters}
             attending={year?.attending}

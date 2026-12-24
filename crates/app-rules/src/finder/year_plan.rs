@@ -285,12 +285,21 @@ pub(crate) fn trials(
         if i32::from(source_year) > year || found.contains_key(course_id) {
             continue;
         }
-        let Some(course) = course_of(workspace, course_id) else {
+        let (Some(course), Some(planned)) =
+            (course_of(workspace, course_id), quarters.get(course_id))
+        else {
             continue;
         };
         let code = text(course, "code");
-        let published = catalog.publishes(year, draft.term.quarter) && !code.is_empty();
-        let check = if !published {
+        let classes = catalog.classes(code);
+        let gone = || {
+            if classes.is_empty() {
+                TrialCheck::NotOffered
+            } else {
+                TrialCheck::ClassGone
+            }
+        };
+        let check = if !catalog.publishes(year, draft.term.quarter) || code.is_empty() {
             if !earlier {
                 continue;
             }
@@ -300,25 +309,20 @@ pub(crate) fn trials(
             // one moved to other quarters, or dropped, is the person's to
             // change.
             match catalog.offering(offering.as_str()) {
-                Some(class) if offering_quarters(&class.course) != quarters[course_id] => {
-                    TrialCheck::Changed {
-                        class: Arc::clone(&class.course),
-                    }
-                }
-                Some(_) => continue,
-                None if catalog.classes(code).is_empty() => TrialCheck::NotOffered,
-                None => TrialCheck::ClassGone,
+                Some(class) if offering_quarters(&class.course) == *planned => continue,
+                Some(class) => TrialCheck::Changed {
+                    class: Arc::clone(&class.course),
+                },
+                None => gone(),
             }
         } else {
-            let classes = catalog.classes(code);
             let mut own = classes
                 .iter()
                 .map(|class| &class.course)
                 .filter(|class| class["year"].as_i64() == Some(i64::from(year)))
                 .filter(|class| text(class, "code") == code);
-            let quarters = &quarters[course_id];
             match (own.next(), own.next()) {
-                (Some(class), None) if same_class(course, quarters, class) => {
+                (Some(class), None) if same_class(course, planned, class) => {
                     let planned = eligibility
                         .entry(draft.term_id)
                         .or_insert_with(|| PlannedTerm::new(workspace, draft.term_id));
@@ -335,8 +339,7 @@ pub(crate) fn trials(
                     class: Arc::clone(class),
                 },
                 (Some(_), Some(_)) => TrialCheck::Unclear,
-                (None, _) if classes.is_empty() => TrialCheck::NotOffered,
-                (None, _) => TrialCheck::ClassGone,
+                (None, _) => gone(),
             }
         };
         found.insert(

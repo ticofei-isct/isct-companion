@@ -13,10 +13,7 @@ import type * as Protocol from "../generated/persistence";
 import type { WorkspaceQuery } from "../generated/persistence";
 // Fields with serde defaults may be omitted by shells; all other request fields
 // are checked against the generated Core protocol.
-type Defaulted =
-  | "options"
-  | "scope"
-  | "locale";
+type Defaulted = "options" | "scope" | "locale";
 type OptionalDefaults<T> = T extends { kind: string }
   ? Omit<T, Defaulted> & Partial<Pick<T, Extract<keyof T, Defaulted>>>
   : never;
@@ -190,5 +187,5 @@ export function useTimetableViews(terms: TermId[], enabled: boolean) {
       planning: values[i + 1] as PlanningWeek,
     });
   }
-  return views;
+  return { views, refreshing: !!state.refreshing };
 }

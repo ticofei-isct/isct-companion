@@ -4,6 +4,7 @@ import {
   useQuery,
   type QueryKey,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import type { WorkspaceChange } from "../generated/persistence";
 import { freshAnswer, queryClient, type CoreAnswer } from "./query-client";
 
@@ -11,6 +12,8 @@ export type QueryState<T> = {
   value?: T;
   error?: string;
   pending: boolean;
+  /** Reading its key again after a commit, its last answer on screen. */
+  refreshing?: boolean;
   retry?: () => void;
 };
 
@@ -26,6 +29,19 @@ export const viewRevision = (
 
 /** A view's answer and the changes Core computed it from. */
 export type ViewAnswer<T> = CoreAnswer<T>;
+
+/** `values` as last shown together: while one of their reads refreshes, all
+ * keep what they showed, so what one commit changed across several reads
+ * shows in one render rather than one per read. */
+export function useShownTogether<T extends readonly unknown[]>(
+  values: T,
+  refreshing: boolean,
+): T {
+  const [shown, setShown] = useState(values);
+  if (!refreshing && values.some((value, index) => value !== shown[index]))
+    setShown(values);
+  return refreshing ? shown : values;
+}
 
 /** Core's answer to `key`, cached until Core says what it read changed
  * (`query-client`). While a new key or a refresh loads, the last answer
@@ -49,6 +65,7 @@ export function useViewQuery<T>(
   return {
     value: query.data?.value,
     pending: query.isFetching || query.isPlaceholderData || query.isPending,
+    refreshing: query.isRefetching && !query.isPlaceholderData,
     error: query.error ? errorText(query.error) : undefined,
     retry: () => void query.refetch(),
   };

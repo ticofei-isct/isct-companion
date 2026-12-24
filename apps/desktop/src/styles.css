@@ -2600,8 +2600,16 @@ fieldset.sheetCol {
   display: grid;
   gap: var(--space-6);
 }
+/* However long the list, its actions stay at the dialog's foot: one course
+   is added without scrolling to the end. */
 .requiredCourses .sheetActions {
+  position: sticky;
+  bottom: 0;
   justify-content: flex-end;
+  margin-bottom: calc(-1 * var(--space-8));
+  padding: var(--space-5) 0 var(--space-8);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 /* The rest of the department's table, below the required courses. */
 .requiredElectives {
