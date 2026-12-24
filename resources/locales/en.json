@@ -1670,7 +1670,7 @@
   "timetable.slotAppendHint": "{{modifier}}-click to add another time",
   "timetable.nextYear": "Next year",
   "timetable.notTheUsualRoom": "Not the usual room ({{room}})",
-  "timetable.planned": "Planned",
+  "timetable.planned": "Chosen",
   "timetable.previousYear": "Previous year",
   "timetable.rightClickAClassTo": "Right-click a class to mark it as an exam or canceled, change its room, or add a note.",
   "timetable.changeRoom": "Change room",

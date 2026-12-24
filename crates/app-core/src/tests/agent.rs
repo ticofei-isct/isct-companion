@@ -899,6 +899,8 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.course-detail",
             "query.lecture-list",
             "query.scheduled-courses",
+            // The 教務Web guide's queue: the courses tool names each kind.
+            "query.registration-courses",
             "query.workspace-overview",
             // course_content, search_catalog
             "query.class-days",

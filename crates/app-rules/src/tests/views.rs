@@ -1308,6 +1308,48 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     let attending = year.quarters.map(|quarter| quarter.attending);
     assert_eq!((attending, year.attending), ([0, 0, 1, 1], 1));
 
+    // The four kinds stand apart. A chosen draft goes to 教務Web
+    // registration as a registered course would; a class sat in on is held,
+    // so Today and the reminders keep it, but it is not registered; a
+    // candidate is only weighed: the timetable still draws it, and Today,
+    // the reminders and registration leave it out.
+    let seen = |data: &Value| {
+        let today = today_at(data, "2026-12-07T07:00:00+09:00");
+        let reminded = notification_plan(
+            data,
+            &SchoolReads::fixture(data),
+            at("2026-12-07T08:30:00+09:00"),
+            at("2026-12-07T09:00:00+09:00"),
+        )
+        .unwrap()
+        .items
+        .iter()
+        .any(|item| item.key == "class:multi-weekly-0-2026-12-07");
+        let WorkspaceQueryResult::RegistrationCourses(registered) = query(
+            data,
+            &SchoolReads::fixture(data),
+            WorkspaceQuery::RegistrationCourses {
+                term: "2026-4Q".into(),
+            },
+        )
+        .unwrap() else {
+            panic!("registration courses expected")
+        };
+        (
+            today.hero.is_some() || !today.upcoming.is_empty(),
+            reminded,
+            registered.len(),
+        )
+    };
+    assert_eq!(seen(&drafted("planned")), (true, true, 1));
+    assert_eq!(seen(&drafted("attending")), (true, true, 0));
+    let candidate = drafted("candidate");
+    assert_eq!(seen(&candidate), (false, false, 0));
+    assert_eq!(
+        resolve_day_agenda(&candidate, "2026-4Q", "2026-12-07")[0].candidate,
+        Some(true)
+    );
+
     // Registered, it is the school's course whatever its drafts say: its
     // credits are chosen, and the timetable offers no draft's controls.
     let mut registered = drafted("candidate");

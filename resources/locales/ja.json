@@ -1670,7 +1670,7 @@
   "timetable.longPressToMarkOrAdd": "授業を長押しすると、試験・小テスト・休講に設定したり、教室を変更したりできます。空きコマを長押しすると定例の予定を追加できます。",
   "timetable.nextYear": "次の年度",
   "timetable.notTheUsualRoom": "いつもの教室（{{room}}）とは別の部屋です",
-  "timetable.planned": "計画",
+  "timetable.planned": "確定",
   "timetable.previousYear": "前の年度",
   "timetable.rightClickAClassTo": "授業を右クリックすると、試験や休講にしたり、教室を変更したり、メモを付けたりできます。",
   "timetable.changeRoom": "教室を変更",

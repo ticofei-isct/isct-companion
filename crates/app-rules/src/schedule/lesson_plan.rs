@@ -193,6 +193,7 @@ pub fn course_classes(
             let options = AgendaOptions {
                 include_personal: false,
                 include_cancelled_courses: true,
+                include_candidates: true,
             };
             for block in sessions.agenda_on(&date, &published, options)? {
                 let Some(slot) = block

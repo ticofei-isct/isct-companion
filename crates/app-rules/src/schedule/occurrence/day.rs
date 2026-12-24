@@ -17,6 +17,9 @@ use serde_json::Value;
 pub(crate) struct AgendaOptions {
     pub include_personal: bool,
     pub(crate) include_cancelled_courses: bool,
+    /// Drafts kept as candidates: the timetable draws them, but they are only
+    /// being weighed, so what is attended (Today, reminders) leaves them out.
+    pub(crate) include_candidates: bool,
 }
 
 #[cfg(test)]
@@ -25,6 +28,7 @@ impl Default for AgendaOptions {
         Self {
             include_personal: true,
             include_cancelled_courses: false,
+            include_candidates: true,
         }
     }
 }
@@ -36,8 +40,9 @@ impl CourseSessions<'_> {
         &self,
         date: &str,
         published: &[ExamView],
-        include_cancelled: bool,
+        options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
+        let include_cancelled = options.include_cancelled_courses;
         let exams: Vec<_> = published.iter().filter(|exam| exam.date == date).collect();
         let mut blocks = self.classes_on(date)?;
         blocks.retain(|block| !gives_way(block, &exams));
@@ -67,6 +72,9 @@ impl CourseSessions<'_> {
         }
         if !include_cancelled {
             blocks.retain(|block| block.cancelled != Some(true));
+        }
+        if !options.include_candidates {
+            blocks.retain(|block| block.candidate != Some(true));
         }
         Ok(blocks)
     }
@@ -128,7 +136,7 @@ impl CourseSessions<'_> {
         published: &[ExamView],
         options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
+        let mut blocks = self.blocks_on(date, published, options)?;
         if options.include_personal {
             let events: Vec<Value> = array(self.workspace, "events")
                 .iter()

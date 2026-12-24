@@ -10,7 +10,8 @@ use crate::schedule::class_room::ClassRoom;
 use crate::schedule::exams::{exam_association, ExamAssociation};
 use crate::schedule::lesson_plan::{ClassDayDraft, ClassDayEdit};
 use crate::schedule::occurrence::{
-    intensive_days, planning_week, scheduled_courses, PlanningWeek, ScheduleIntensiveDay,
+    intensive_days, planning_week, registration_courses, scheduled_courses, PlanningWeek,
+    ScheduleIntensiveDay,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -125,6 +126,8 @@ pub enum WorkspaceQuery {
     LectureList { term: String, now: String },
     /// The courses on a term's timetable.
     ScheduledCourses { term: String },
+    /// The courses of a term's timetable that 教務Web registration takes.
+    RegistrationCourses { term: String },
     /// This quarter's enrolled courses, for opening their past exams.
     ExamCourses,
     /// An academic year's calendar: its quarters, marked days and important dates.
@@ -254,7 +257,10 @@ impl WorkspaceQuery {
             | Self::AcademicYear { .. }
             | Self::TimetableYear { .. } => CALENDAR,
             Self::SubscriptionViews => &[Subscriptions, Freshness, Settings],
-            Self::ScheduledCourses { .. } | Self::ExamCourses | Self::ClassGroups { .. } => {
+            Self::ScheduledCourses { .. }
+            | Self::RegistrationCourses { .. }
+            | Self::ExamCourses
+            | Self::ClassGroups { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
             }
             Self::WorkspaceOverview { .. } => &[
@@ -399,6 +405,7 @@ pub enum WorkspaceQueryResult {
     LectureSearch(LectureSearch),
     LectureList(LectureList),
     ScheduledCourses(#[cfg_attr(feature = "ts", ts(type = "unknown[]"))] Vec<Value>),
+    RegistrationCourses(#[cfg_attr(feature = "ts", ts(type = "unknown[]"))] Vec<Value>),
     ExamCourses(ExamCourseList),
     AcademicYear(AcademicYearCalendar),
     TimetableYear(TimetableYear),
@@ -608,6 +615,12 @@ pub fn query(
             Ok(WorkspaceQueryResult::ScheduledCourses(scheduled_courses(
                 workspace, &term,
             )))
+        }
+        WorkspaceQuery::RegistrationCourses { term } => {
+            Term::parse(&term)?;
+            Ok(WorkspaceQueryResult::RegistrationCourses(
+                registration_courses(workspace, &term),
+            ))
         }
         WorkspaceQuery::ExamCourses => Ok(WorkspaceQueryResult::ExamCourses(
             exam_courses::current(workspace, school)?,

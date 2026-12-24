@@ -180,48 +180,57 @@ export function CoursePlanningPage({
     isDraft(courseId)
       ? () => plan.remove(courseId, courseTerm, closePanel(courseId))
       : undefined;
-  /** A course's right-click entries after its note's. A draft's choose it,
-   * keep it as a candidate or mark it attended without registering, the one
-   * it is now checked; a course the person made can be deleted, as from its
-   * editor. */
+  /** A course's right-click entries after its note's. The school's courses
+   * have none. Every course the person made can be deleted: a draft leaves
+   * the plan (with an Undo), a course made by hand is deleted once confirmed,
+   * as from its editor. A draft also says what it is, the timetable's names
+   * with the one it is now checked, and changes to another. */
   const courseActions = (block: Block): BlockAction[] => {
     const courseId = block.courseId ?? block.id;
     if (block.kind !== "course" || readOnly) return [];
-    const now = workspaceView.placements[courseId]?.planState ?? "planned";
-    const states = isDraft(courseId)
-      ? PLAN_STATES.map(({ state, label, icon }) => ({
-          label: t(label),
-          icon,
-          current: state === now,
+    const placement = workspaceView.placements[courseId];
+    const course = data.courses.find((item) => item.id === courseId);
+    // A course made by hand goes whole, as its editor deletes it.
+    const remove =
+      course && placement?.owned
+        ? () => void deleteMade(course)
+        : planRemoval(courseId);
+    const section = t("courses.planState");
+    const states: BlockAction[] = isDraft(courseId)
+      ? PLAN_STATES.map(({ state, short }) => ({
+          label: t(short),
+          section,
+          current: state === (placement?.planState ?? "planned"),
           run: () => plan.mark(courseId, block.title, state),
         }))
       : [];
-    const course = data.courses.find((item) => item.id === courseId);
-    if (!course || !workspaceView.placements[courseId]?.owned) return states;
-    const remove = async () => {
-      if (
-        !(await confirmAction(
-          t("courses.deleteTitleThisCannotBe", { title: course.title }),
-          t("common.delete"),
-        ))
-      )
-        return;
-      try {
-        await deleteOwnedCourse(academicIntentOrThrow, course);
-        closePanel(courseId)();
-      } catch (error) {
-        notify.error(error);
-      }
-    };
-    return [
-      ...states,
-      {
-        label: t("common.delete"),
-        icon: Trash2,
-        danger: true,
-        run: () => void remove(),
-      },
-    ];
+    return remove
+      ? [
+          ...states,
+          {
+            label: t("common.delete"),
+            icon: Trash2,
+            danger: true,
+            run: remove,
+          },
+        ]
+      : states;
+  };
+  /** Deletes a course made by hand, once the person confirms. */
+  const deleteMade = async (course: Course) => {
+    if (
+      !(await confirmAction(
+        t("courses.deleteTitleThisCannotBe", { title: course.title }),
+        t("common.delete"),
+      ))
+    )
+      return;
+    try {
+      await deleteOwnedCourse(academicIntentOrThrow, course);
+      closePanel(course.id)();
+    } catch (error) {
+      notify.error(error);
+    }
   };
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
@@ -252,11 +261,13 @@ export function CoursePlanningPage({
       termId: term,
     });
   const refreshKyomu = () => refresh({ kind: "site", site: "kyomu" });
-  /** Opens 教務Web registration with this quarter's timetable as a queue. */
+  /** Opens 教務Web registration with this quarter's timetable as a queue:
+   * its registered and chosen courses, as Core picks them (not candidates,
+   * nor classes sat in on). */
   const openRegistration = async (term: TermId) => {
     const quarter = term.slice(5);
     const items = (
-      await scheduleQuery<Course[]>({ kind: "scheduledCourses", term })
+      await scheduleQuery<Course[]>({ kind: "registrationCourses", term })
     )
       .filter((course) => course.code)
       .map((course) => {

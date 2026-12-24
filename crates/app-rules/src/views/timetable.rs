@@ -6,7 +6,9 @@ use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
 use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
 use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reaching};
-use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
+use crate::schedule::occurrence::{
+    personal_occurrences, week_length, AgendaOptions, CourseSessions, Occurrence,
+};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
 use crate::workspace::dates::{add_days, parse_civil_date, Term};
@@ -128,7 +130,17 @@ pub(crate) fn calendar_between_with_personal(
     to: &str,
     include_personal: bool,
 ) -> Result<Vec<DatedAgenda>, RuleError> {
-    calendar_between_with_options(workspace, school, from, to, include_personal, true)
+    calendar_between_with_options(
+        workspace,
+        school,
+        from,
+        to,
+        AgendaOptions {
+            include_personal,
+            include_cancelled_courses: true,
+            include_candidates: true,
+        },
+    )
 }
 
 pub(crate) fn calendar_between_with_options(
@@ -136,8 +148,7 @@ pub(crate) fn calendar_between_with_options(
     school: &SchoolReads,
     from: &str,
     to: &str,
-    include_personal: bool,
-    include_cancelled: bool,
+    options: AgendaOptions,
 ) -> Result<Vec<DatedAgenda>, RuleError> {
     let start = parse_civil_date(from)?;
     let end = parse_civil_date(to)?;
@@ -203,10 +214,10 @@ pub(crate) fn calendar_between_with_options(
             blocks.extend(sessions.blocks_on(
                 &date,
                 exams.get(&date).map(Vec::as_slice).unwrap_or_default(),
-                include_cancelled,
+                options,
             )?);
         }
-        if include_personal {
+        if options.include_personal {
             let events: Vec<_> = array(workspace, "events")
                 .iter()
                 .filter(|event| {

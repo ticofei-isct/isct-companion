@@ -1385,6 +1385,78 @@ describe("a clashing course", () => {
     });
   }, 60_000);
 
+  it("names a draft's kind in its right-click menu, changes it and removes the draft", async () => {
+    const course = courseFor(eligible);
+    app = await mountPlanner({
+      workspace: workspaceFixture({
+        courses: [course],
+        planItems: [planItemFor(course)],
+      }),
+      // Core's placement actions for a draft kept as a candidate.
+      queries: plannerQueries([FALLBACK], {
+        [course.id]: {
+          canRemovePlan: true,
+          planState: "candidate",
+          owned: false,
+          timetable: null,
+        },
+      }),
+    });
+    const { host, core } = app;
+    const block = await required(
+      () => host.querySelector<HTMLElement>(".ttBlock.course"),
+      "the draft on the timetable",
+    );
+    const menu = async () => {
+      await act(async () => {
+        block.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      return required(() => {
+        const items = [
+          ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+        ];
+        return items.length ? items : undefined;
+      }, "the draft's menu");
+    };
+    // Under the course's heading, the timetable's names; only the kind it is
+    // now is checked, and Delete stands apart.
+    const items = await menu();
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Add note",
+      "Chosen",
+      "Candidate",
+      "Attending",
+      "Delete",
+    ]);
+    expect(
+      document.querySelector('[role="menu"] .uiMenuLabel')?.textContent,
+    ).toBe("This course");
+    expect(items.map((item) => Boolean(item.querySelector("svg")))).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+    await click(items.find((item) => item.textContent === "Attending")!);
+    await settled(() =>
+      expect(recordedEdit(core, "mark")).toMatchObject({
+        courseId: course.id,
+        state: "attending",
+      }),
+    );
+    // A draft leaves the plan at once: the notice offers its Undo.
+    await click((await menu()).find((item) => item.textContent === "Delete")!);
+    await settled(() =>
+      expect(recordedEdit(core, "remove")).toMatchObject({
+        courseIds: [course.id],
+      }),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  }, 60_000);
+
   it("deletes a course the person made from its right-click menu, once confirmed", async () => {
     const course = meetingCourse({
       periods: [1, 2],
