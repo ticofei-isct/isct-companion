@@ -243,6 +243,9 @@ export function FinderSuggestions({
         <span>
           <kbd>!</kbd> {t("courses.finder.hintExclude")}
         </span>
+        <span>
+          <kbd>←</kbd> {t("courses.finder.hintPills")}
+        </span>
       </div>
     </div>
   );

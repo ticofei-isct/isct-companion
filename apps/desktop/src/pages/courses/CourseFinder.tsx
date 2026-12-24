@@ -170,6 +170,15 @@ export function CourseFinder({
   const pendingPills = finder.pending.filter(
     (key) => !factors.some((f) => f.alts.some((c) => c.key === key)),
   );
+  // The pills in the order shown. Left and Right move through them from the
+  // start of the text, and Backspace or Delete removes the one moved to; the
+  // focus stays in the text box.
+  const pillKeys = factors.flatMap((f) => f.alts.map((c) => c.key));
+  const [pillFocus, setPillFocus] = useState<string | null>(null);
+  const focusedPill =
+    pillFocus !== null && pillKeys.includes(pillFocus) ? pillFocus : null;
+  const removePill = (key: string) =>
+    finder.replace((current) => current.filter((item) => item !== key));
   const duplicates = view?.duplicates ?? 0;
   const showUnavailable = finder.includeIneligible;
   // The level buttons move when clicked; once Core's page reads the stored
@@ -266,24 +275,56 @@ export function CourseFinder({
     (s) => s.kind === "category" || s.kind === "condition",
   );
 
+  /** Left, Right, Backspace and Delete on the pills; true when handled. */
+  const onPillKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const at = focusedPill === null ? -1 : pillKeys.indexOf(focusedPill);
+    const field = event.currentTarget;
+    const textStart = field.selectionStart === 0 && field.selectionEnd === 0;
+    if (event.key === "ArrowLeft" && (at > 0 || (at < 0 && textStart))) {
+      setPillFocus(pillKeys[at < 0 ? pillKeys.length - 1 : at - 1] ?? null);
+    } else if (at < 0 || event.key === "ArrowLeft") {
+      // The first pill holds; with none moved to, keys are the text's.
+      return at >= 0;
+    } else if (event.key === "ArrowRight") {
+      setPillFocus(pillKeys[at + 1] ?? null);
+    } else if (event.key === "Backspace" || event.key === "Delete") {
+      removePill(pillKeys[at]!);
+      // Backspace goes on leftwards, Delete to the pill that moves in.
+      setPillFocus(
+        pillKeys[event.key === "Backspace" ? at - 1 : at + 1] ?? null,
+      );
+    } else {
+      // Any other key leaves the pills; Escape does no more than that.
+      setPillFocus(null);
+      return event.key === "Escape";
+    }
+    return true;
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     // Enter or Tab that confirms a composition is the IME's, not a commit.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    if (onPillKey(event)) {
+      event.preventDefault();
+    } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
       addSelected();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const count = availableSuggestions.length;
       if (!count) return;
-      setOpen(true);
-      // From nothing picked, Down picks the first and Up the last.
+      // A closed list only opens, as typing opens it: the keys stay in the
+      // box until the next Down goes into the list.
+      if (!open) {
+        setActive(-1);
+        openList();
+        return;
+      }
+      // Down stops at the last; Up from the first comes back to the box.
       setActive((i) =>
-        !open || i < 0
-          ? event.key === "ArrowDown"
-            ? 0
-            : count - 1
-          : (i + (event.key === "ArrowDown" ? 1 : -1) + count) % count,
+        event.key === "ArrowDown"
+          ? Math.min(i + 1, count - 1)
+          : Math.max(i - 1, -1),
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -302,8 +343,8 @@ export function CourseFinder({
       else return;
       event.preventDefault();
       setActive(-1);
-    } else if (event.key === "Backspace" && !input && finder.keys.length) {
-      finder.replace((current) => current.slice(0, -1));
+    } else if (event.key === "Backspace" && !input && pillKeys.length) {
+      removePill(pillKeys[pillKeys.length - 1]!);
     }
   };
   // While an IME composes, the text is shown but not searched; the
@@ -422,8 +463,10 @@ export function CourseFinder({
             after a pick it stays focused, so focus alone would not. */}
         <div
           className="finderBar"
+          data-pill-focus={focusedPill !== null || undefined}
           onClick={() => {
             inputRef.current?.focus();
+            setPillFocus(null);
             setActive(-1);
             openList();
           }}
@@ -434,13 +477,13 @@ export function CourseFinder({
                 {i > 0 && <span className="finderOr">/</span>}
                 <button
                   type="button"
+                  id={`course-finder-p${pillKeys.indexOf(c.key)}`}
                   className={`finderPill ${c.exclude ? "exclude" : c.type}`}
+                  data-focused={c.key === focusedPill || undefined}
                   title={t("common.remove")}
                   onClick={(event) => {
                     event.stopPropagation();
-                    finder.replace((current) =>
-                      current.filter((key) => key !== c.key),
-                    );
+                    removePill(c.key);
                   }}
                 >
                   {c.exclude ? (
@@ -472,9 +515,11 @@ export function CourseFinder({
             aria-expanded={open && suggestions.length > 0}
             aria-controls="course-finder-suggestions"
             aria-activedescendant={
-              open && suggestions[active]
-                ? `course-finder-s${active}`
-                : undefined
+              focusedPill !== null
+                ? `course-finder-p${pillKeys.indexOf(focusedPill)}`
+                : open && suggestions[active]
+                  ? `course-finder-s${active}`
+                  : undefined
             }
             aria-label={t("courses.findCourses")}
             title={t("courses.finder.pasteCodesHint")}
@@ -507,6 +552,7 @@ export function CourseFinder({
               openList();
             }}
             onBlur={() => {
+              setPillFocus(null);
               closing.current = setTimeout(() => setOpen(false), 120);
             }}
           />

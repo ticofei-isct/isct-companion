@@ -2132,6 +2132,18 @@ fieldset.sheetCol {
   background: var(--danger-soft);
   color: var(--danger);
 }
+/* The pill Left and Right moved to, marked as keyboard focus is; the text
+   box keeps the focus, so its caret hides meanwhile. */
+.finderPill[data-focused] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.finderPill[data-focused] span {
+  opacity: 1;
+}
+.finderBar[data-pill-focus] input {
+  caret-color: transparent;
+}
 /* Committed here, not yet read by Core. */
 .finderPill.pending {
   cursor: default;

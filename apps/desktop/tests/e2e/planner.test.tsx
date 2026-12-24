@@ -392,8 +392,23 @@ describe("the course planner", () => {
     ).toEqual([]);
     await key("Escape");
     expect(app.host.querySelectorAll('[role="option"]')).toHaveLength(0);
+    // On a closed list Down only opens it, as typing does; the next Down goes
+    // into the list and stops at its end, and Up from the first comes back
+    // to the box rather than round to the last.
+    const picked = () =>
+      [...app!.host.querySelectorAll('[role="option"]')].findIndex(
+        (option) => option.getAttribute("aria-selected") === "true",
+      );
     await key("ArrowDown");
+    expect(app.host.querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(picked()).toBe(-1);
     await key("ArrowDown");
+    expect(picked()).toBe(0);
+    await key("ArrowUp");
+    await key("ArrowUp");
+    expect(picked()).toBe(-1);
+    for (const _ of [1, 2, 3]) await key("ArrowDown");
+    expect(picked()).toBe(1);
     await key("Tab");
     const conditions = () => committed(app!.core);
     await settled(() => expect(conditions()).toEqual(["room:W9"]));
@@ -447,6 +462,32 @@ describe("the course planner", () => {
     await settled(() =>
       expect(conditions().at(-1)).toBe("kyomu:graduate_level:live-600"),
     );
+
+    // Left from the start of the text moves onto the pills; Backspace removes
+    // the one moved to and goes on leftwards, Right comes back to the text,
+    // and there Backspace removes the rightmost.
+    const { host, core } = app;
+    const focused = () =>
+      host.querySelector(".finderPill[data-focused]")?.textContent ?? null;
+    const asked = () =>
+      (core.commands("finder_query").at(-1)?.args.request as { keys: string[] })
+        .keys;
+    await settled(() => expect(pills(host)).toHaveLength(3));
+    await key("ArrowLeft");
+    await key("ArrowLeft");
+    expect(focused()).toContain("level");
+    await key("Backspace");
+    await settled(() =>
+      expect(asked()).toEqual(["room:W9", "kyomu:graduate_level:live-600"]),
+    );
+    expect(focused()).toContain("room:W9");
+    await key("ArrowLeft");
+    expect(focused()).toContain("room:W9");
+    await key("ArrowRight");
+    await key("ArrowRight");
+    expect(focused()).toBeNull();
+    await key("Backspace");
+    await settled(() => expect(asked()).toEqual(["room:W9"]));
   });
 
   it("commits at once, shows the condition until Core answers, and searches a composition only when it ends", async () => {

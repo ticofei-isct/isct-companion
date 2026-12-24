@@ -207,6 +207,7 @@
   "courses.finder.hintChoose": "選択",
   "courses.finder.hintComplete": "完了",
   "courses.finder.hintExclude": "除外",
+  "courses.finder.hintPills": "条件を編集",
   "courses.finder.local": "自分の時間割",
   "courses.finder.outsideFilters": "絞り込み外",
   "courses.finder.scheduleIntensive": "集中",

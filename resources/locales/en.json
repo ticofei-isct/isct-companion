@@ -207,6 +207,7 @@
   "courses.finder.hintChoose": "choose",
   "courses.finder.hintComplete": "complete",
   "courses.finder.hintExclude": "exclude",
+  "courses.finder.hintPills": "edit conditions",
   "courses.finder.local": "your timetable",
   "courses.finder.outsideFilters": "Outside filters",
   "courses.finder.scheduleIntensive": "Intensive",
