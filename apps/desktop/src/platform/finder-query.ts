@@ -9,6 +9,7 @@ export type {
   StandingCount,
 } from "../generated/persistence";
 import type {
+  YearChoices,
   YearPlan,
   YearPlanRequest,
   FinderPage,
@@ -34,3 +35,7 @@ export const requiredCourses = async (
 
 export const yearPlan = async (request: YearPlanRequest): Promise<YearPlan> =>
   native().yearPlan(request);
+
+export const yearChoices = async (
+  request: YearPlanRequest,
+): Promise<YearChoices> => native().yearChoices(request);

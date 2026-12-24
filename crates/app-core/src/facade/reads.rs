@@ -9,7 +9,7 @@ use crate::{
 };
 use app_rules::{
     finder::{
-        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearPlan,
+        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearChoices, YearPlan,
         YearPlanRequest,
     },
     views::{query::WorkspaceQuery, widgets::WidgetDestination},
@@ -37,9 +37,15 @@ impl Core {
         self.finder.required(&self.store, request)
     }
 
-    /// The clashes of the year on screen, with the ways out of each.
+    /// What the quarters of the year on screen add up to.
     pub fn year_plan(&self, request: YearPlanRequest) -> Result<YearPlan, ReadModelError> {
         self.finder.year_plan(&self.store, request)
+    }
+
+    /// The clashes of the year on screen, with the ways out of each, and
+    /// where each draft can move.
+    pub fn year_choices(&self, request: YearPlanRequest) -> Result<YearChoices, ReadModelError> {
+        self.finder.year_choices(&self.store, request)
     }
 
     /// Builds the course finder for the quarter the planner opens on, which

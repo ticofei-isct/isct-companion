@@ -2047,7 +2047,9 @@ unpaired: Array<PlannedClass>,
  * The years of study a course can be planned into, this one among them,
  * none already over.
  */
-years: Array<number>, groups: Array<ClashGroup>, 
+years: Array<number>, reads: Array<WorkspaceChange>, seq: number, };
+
+export type YearChoices = { groups: Array<ClashGroup>, 
 /**
  * Every draft of the year by course id, and where Move puts it.
  */
@@ -2085,7 +2087,7 @@ courseId: string | null, offeringId: string | null, title: string, code: string,
 /**
  * The quarter its draft can be taken out of or changed in; None for a
  * course the school placed. Its other classes and the years it can move
- * to are its `YearPlan::moves`.
+ * to are its `YearChoices::moves`.
  */
 draftTerm: string | null, };
 

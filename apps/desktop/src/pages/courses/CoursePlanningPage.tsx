@@ -20,7 +20,12 @@ import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
-import { PLAN_STATES, usePlanActions, useYearPlan } from "./usePlan";
+import {
+  PLAN_STATES,
+  usePlanActions,
+  useYearChoices,
+  useYearPlan,
+} from "./usePlan";
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
@@ -167,7 +172,9 @@ export function CoursePlanningPage({
     workspaceView.term === courseTerm &&
     workspaceView.placements[courseId]?.planState != null;
   const year = useYearPlan(courseTerm, active).value;
-  const panelMove = panelCourse && year?.moves[panelCourse.id];
+  const panelDraft = panelCourse && isDraft(panelCourse.id);
+  const choices = useYearChoices(courseTerm, active && !!panelDraft).value;
+  const panelMove = panelCourse && choices?.moves[panelCourse.id];
   const addRequiredCourses = async (rows: FinderRowView[]) => {
     await plan.addRequired(rows);
     // They land in every quarter; the clashes among them show in one list.
@@ -353,7 +360,7 @@ export function CoursePlanningPage({
               term={courseTerm}
               borrowedYear={panelPlacement?.borrowedYear}
               draft={
-                panelPlacement?.planState && isDraft(panelCourse.id)
+                panelDraft && panelPlacement?.planState
                   ? {
                       move: panelMove,
                       state: panelPlacement.planState,

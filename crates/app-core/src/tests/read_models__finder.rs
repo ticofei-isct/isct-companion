@@ -959,7 +959,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     let planned = ["202600001", "202600003", "202600004", "202600005"];
     let (store, cache) = planned_year("clash-groups", &offerings, &planned);
     let request = serde_json::from_value(json!({"term":"2026-2Q"})).unwrap();
-    let found = cache.year_plan(&store, request).unwrap();
+    let found = cache.year_choices(&store, request).unwrap();
     let groups = serde_json::to_value(&found.groups).unwrap();
     // The quarter on screen comes first.
     let term = |index: usize| groups[index]["slots"][0]["termId"].as_str().unwrap();
@@ -1003,11 +1003,11 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
             },
         },
     );
-    let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
-    let plan = cache.year_plan(&store, request).unwrap();
+    let request = || serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
+    let plan = cache.year_plan(&store, request()).unwrap();
     // A search adds to any of these years; the moves below go to the others.
     assert!(plan.years.contains(&2026) && plan.years.contains(&2027));
-    let moves = plan.moves;
+    let moves = cache.year_choices(&store, request()).unwrap().moves;
     // The course panel changes class from the same read as the clash list.
     let draft = moves.values().find(|row| row.offering_id == "202600001");
     let classes: Vec<_> = draft
@@ -1085,7 +1085,8 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     mutate(&service, mark(PlanState::Candidate));
     let plan = cache.year_plan(&store, second()).unwrap();
     let after = &plan.quarters[1];
-    assert_eq!(plan.groups.len(), 1, "only the 1Q clash is left");
+    let groups = || cache.year_choices(&store, second()).unwrap().groups;
+    assert_eq!(groups().len(), 1, "only the 1Q clash is left");
     assert_eq!(after.candidates, 1);
     assert!(after.candidate_credits > 0.0);
     assert_eq!(after.credits + after.candidate_credits, before.credits);
@@ -1100,7 +1101,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .collect();
     assert_eq!(clashes, [true]);
     mutate(&service, mark(PlanState::Planned));
-    assert_eq!(cache.year_plan(&store, second()).unwrap().groups.len(), 2);
+    assert_eq!(groups().len(), 2);
 }
 
 // The view a search reads carries only what its changes feed; without the

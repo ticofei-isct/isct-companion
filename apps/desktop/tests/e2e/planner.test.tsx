@@ -1558,7 +1558,7 @@ describe("a clashing course", () => {
     app = await mountPlanner({
       workspace,
       handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
-        command === "year_plan"
+        command === "year_choices"
           ? {
               groups: [
                 {
@@ -1594,18 +1594,26 @@ describe("a clashing course", () => {
                   classes: [{ course: alternative, clashes: [], credits: 2 }],
                 },
               },
-              // A wellness practical alone in its year earns nothing.
-              unpaired: [
-                {
-                  courseId: "wellness",
-                  title: "Wellness Exercise A2",
-                  termId: "2026-1Q",
-                },
-              ],
               reads: FINDER_READS,
               seq: core.seq,
             }
-          : undefined,
+          : command === "year_plan"
+            ? {
+                quarters: [],
+                attending: 0,
+                // A wellness practical alone in its year earns nothing.
+                unpaired: [
+                  {
+                    courseId: "wellness",
+                    title: "Wellness Exercise A2",
+                    termId: "2026-1Q",
+                  },
+                ],
+                years: [],
+                reads: FINDER_READS,
+                seq: core.seq,
+              }
+            : undefined,
       ),
       queries: {
         // Only the other course is a draft the person can take off here.
@@ -1812,7 +1820,7 @@ describe("required courses", () => {
               reads: FINDER_READS,
               seq: core.seq,
             }
-          : command === "year_plan"
+          : command === "year_choices"
             ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
             : undefined,
       ),

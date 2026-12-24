@@ -17,13 +17,15 @@ use std::{collections::HashSet, sync::Arc};
 /// built once per catalog rather than per search.
 pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
+    /// The subjects its code names (`FinderCatalog::subjects_of`).
+    subjects: Vec<String>,
     haystack: String,
     teachers: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
 impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, rooms: &Rooms) -> Self {
+    pub(crate) fn new(mut course: Value, subjects: Vec<String>, rooms: &Rooms) -> Self {
         let language = rooms.language();
         let haystack = searchable(&course);
         let teachers = array(&course, "instructors")
@@ -61,12 +63,19 @@ impl IndexedCourse {
         );
         Self {
             course: Arc::new(course),
+            subjects,
             haystack,
             teachers,
             rooms: spellings,
         }
     }
+
+    /// Whether its code names a subject `wanted` accepts.
+    pub(crate) fn names(&self, wanted: impl Fn(&str) -> bool) -> bool {
+        self.subjects.iter().any(|own| wanted(own))
+    }
 }
+
 fn searchable(course: &Value) -> String {
     let mut terms = vec![
         text(course, "code"),

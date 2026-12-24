@@ -198,12 +198,7 @@ impl FinderPersonal {
         let passed = catalog
             .courses
             .iter()
-            .filter(|c| {
-                catalog
-                    .subjects_of(text(&c.course, "code"))
-                    .iter()
-                    .any(|subject| subjects.contains(subject))
-            })
+            .filter(|c| c.names(|subject| subjects.contains(subject)))
             .map(|c| text(&c.course, "id").to_owned())
             .collect();
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();

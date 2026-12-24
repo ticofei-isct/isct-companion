@@ -245,10 +245,19 @@ pub fn operations() -> Vec<Operation> {
     list.push(single::<YearPlanRequest>(
         "courses",
         "year-plan",
-        "A year's plan: its clashes with the ways out of each, where each draft can move, and its credits by quarter",
+        "A year's plan: its credits by quarter and the years of study it is planned among",
         Level::Read,
         |core, _, arguments| {
             async move { answer(&core.year_plan(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<YearPlanRequest>(
+        "courses",
+        "year-choices",
+        "A year's clashes with the ways out of each, and where each draft can move",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.year_choices(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
     list.push(single::<NoArguments>(

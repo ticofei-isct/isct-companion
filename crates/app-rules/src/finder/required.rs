@@ -15,7 +15,7 @@ use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -167,18 +167,30 @@ pub fn required_courses(
             .get(text(course, "id"))
             .is_some_and(|state| *state != PlanState::Planned)
     };
+    // The subjects each course on the plan and each passed grade names, read
+    // once for every subject the guide lists.
+    let courses: Vec<_> = array(workspace, "courses")
+        .iter()
+        .filter(|course| visible(course))
+        .map(|course| (course, catalog.subjects_of(text(course, "code"))))
+        .collect();
+    let passed_subjects: HashSet<_> = array(workspace, "grades")
+        .iter()
+        .filter(|grade| visible(grade) && passed(grade) == Some(true))
+        .flat_map(|grade| catalog.subjects_of(text(grade, "code")))
+        .collect();
     let course = |code: &str, row: &Value| {
-        let same = |other: &Value| catalog.same_subject(code, text(other, "code"));
+        let subjects = catalog.subjects_of(code);
         let classes = catalog.classes(code);
         let allowed: Vec<_> = classes
             .iter()
             .copied()
             .filter(|class| !personal.ineligible(text(&class.course, "id")))
             .collect();
-        let mut terms: Vec<_> = array(workspace, "courses")
+        let mut terms: Vec<_> = courses
             .iter()
-            .filter(|course| visible(course) && same(course))
-            .flat_map(|course| {
+            .filter(|(_, named)| named.iter().any(|subject| subjects.contains(subject)))
+            .flat_map(|(course, _)| {
                 course_terms(workspace, course)
                     .into_iter()
                     .filter(move |term| term.as_str() >= from && !unchosen(course, term))
@@ -186,9 +198,9 @@ pub fn required_courses(
             .collect();
         terms.sort();
         terms.dedup();
-        let status = if array(workspace, "grades")
+        let status = if subjects
             .iter()
-            .any(|grade| visible(grade) && passed(grade) == Some(true) && same(grade))
+            .any(|subject| passed_subjects.contains(subject))
         {
             RequiredStatus::Passed
         } else if !terms.is_empty() {

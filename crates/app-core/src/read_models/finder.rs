@@ -7,9 +7,9 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, required_courses, serves, validate, year_plan, CatalogYears, FinderCatalog,
-        FinderPage, FinderPersonal, FinderRequest, RequiredCourses, RequiredCoursesRequest,
-        YearPlan, YearPlanRequest, FINDER_READS,
+        page, required_courses, serves, validate, year_choices, year_plan, CatalogYears,
+        FinderCatalog, FinderPage, FinderPersonal, FinderRequest, RequiredCourses,
+        RequiredCoursesRequest, YearChoices, YearPlan, YearPlanRequest, FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -114,14 +114,29 @@ impl FinderCache {
         })
     }
 
-    /// The clashes of the year on screen, with the ways out of each.
+    /// What the quarters of the year on screen add up to. It reads the plan
+    /// alone, not the catalog.
     pub(crate) fn year_plan(
         &self,
         store: &DataStore,
         request: YearPlanRequest,
     ) -> Result<YearPlan, ReadModelError> {
+        let seq = store.commit_seq();
+        let (workspace, _, _) = store.view(&finder_fields())?;
+        let mut found = year_plan(&workspace, &request)?;
+        found.seq = seq;
+        Ok(found)
+    }
+
+    /// The clashes of the year on screen, with the ways out of each, and
+    /// where each draft can move.
+    pub(crate) fn year_choices(
+        &self,
+        store: &DataStore,
+        request: YearPlanRequest,
+    ) -> Result<YearChoices, ReadModelError> {
         self.year(store, &request.term, |workspace, catalog, personal, seq| {
-            let mut found = year_plan(workspace, catalog, personal, &request)?;
+            let mut found = year_choices(workspace, catalog, personal, &request)?;
             found.seq = seq;
             Ok(found)
         })

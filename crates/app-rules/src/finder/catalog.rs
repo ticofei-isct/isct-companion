@@ -11,6 +11,7 @@ use crate::text::locale::{ContentLanguage, Localized};
 use crate::workspace::records::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -56,6 +57,8 @@ pub struct FinderCatalog {
     pub(crate) courses: Vec<IndexedCourse>,
     pub(crate) subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
+    /// Each row's place in `courses` by offering id.
+    by_id: HashMap<String, usize>,
 }
 impl FinderCatalog {
     pub fn new(
@@ -76,24 +79,29 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                IndexedCourse::new(course, rooms)
+                let named = subjects_named(&subjects, text(&course, "code"));
+                let named = named.into_iter().map(str::to_owned).collect();
+                IndexedCourse::new(course, named, rooms)
             })
+            .collect::<Vec<_>>();
+        let by_id = courses
+            .iter()
+            .enumerate()
+            .map(|(index, class)| (text(&class.course, "id").to_owned(), index))
             .collect();
         Self {
             years,
             courses,
             subjects,
             language,
+            by_id,
         }
     }
 
     /// The subjects a printed code names, whatever class it is of; a code
     /// the registry does not list stands for itself.
     pub(crate) fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
-        printed_codes(without_class(code))
-            .into_iter()
-            .map(|code| self.subjects.subject(code).unwrap_or(code))
-            .collect()
+        subjects_named(&self.subjects, code)
     }
 
     /// Whether two printed codes name a subject in common: two classes of
@@ -107,16 +115,22 @@ impl FinderCatalog {
 
     /// Every class of the subject `code` names.
     pub(crate) fn classes(&self, code: &str) -> Vec<&IndexedCourse> {
+        let subjects = self.subjects_of(code);
         self.courses
             .iter()
-            .filter(|class| self.same_subject(code, text(&class.course, "code")))
+            .filter(|class| class.names(|subject| subjects.contains(&subject)))
             .collect()
     }
 
     /// The offering with this id.
     pub(crate) fn offering(&self, id: &str) -> Option<&IndexedCourse> {
-        self.courses
-            .iter()
-            .find(|class| text(&class.course, "id") == id)
+        self.by_id.get(id).map(|index| &self.courses[*index])
     }
+}
+
+fn subjects_named<'a>(registry: &'a SubjectIndex, code: &'a str) -> Vec<&'a str> {
+    printed_codes(without_class(code))
+        .into_iter()
+        .map(|code| registry.subject(code).unwrap_or(code))
+        .collect()
 }

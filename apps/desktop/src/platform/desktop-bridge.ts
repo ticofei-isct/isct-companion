@@ -10,6 +10,7 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
+  YearChoices,
   YearPlan,
   YearPlanRequest,
   FinderPage,
@@ -285,6 +286,7 @@ export interface DesktopBridge
   requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
   /** The clashes of a year with the ways out of each. */
   yearPlan(request: YearPlanRequest): Promise<YearPlan>;
+  yearChoices(request: YearPlanRequest): Promise<YearChoices>;
   /** What the planner's Undo and Redo would act on now. */
   planHistory(): Promise<PlanHistoryState>;
   /** Builds the finder's catalog ahead of the first search. */
@@ -398,6 +400,7 @@ export function createTauriDesktopBridge(
     finderQuery: (request) => result("finder_query", { request }),
     requiredCourses: (request) => result("required_courses", { request }),
     yearPlan: (request) => result("year_plan", { request }),
+    yearChoices: (request) => result("year_choices", { request }),
     planHistory: () => result("plan_history"),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),

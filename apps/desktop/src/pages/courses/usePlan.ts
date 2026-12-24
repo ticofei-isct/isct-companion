@@ -5,6 +5,7 @@ import type {
   PlanEdit,
   PlanMove,
   PlanState,
+  YearChoices,
   YearPlan,
 } from "../../generated/persistence";
 import {
@@ -12,20 +13,38 @@ import {
   scheduleText,
   type FinderCourse,
 } from "../../lib/course-query";
-import { yearPlan, type FinderRowView } from "../../platform/finder-query";
+import {
+  yearChoices,
+  yearPlan,
+  type FinderRowView,
+} from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
 import { editPlan, stepPlan } from "../../store/plan-edits";
 import { termLabel } from "../../lib/academic";
 
-/** The year of `term` as Core weighs it: each quarter's credits, the clashes
- * with their ways out, and where each draft can move or change class. One
- * read for the credits bar, the clash list and the course panel. */
+/** What the quarters of `term`'s year add up to, for the credits bar, and
+ * the years a course can be planned into. */
 export function useYearPlan(term: string, enabled = true) {
   return useViewQuery<YearPlan>(
     ["yearPlan", term],
     async () => {
       const value = await yearPlan({ term });
+      return { value, reads: value.reads, seq: value.seq };
+    },
+    enabled,
+  );
+}
+
+/** The clashes of `term`'s year with their ways out, and where each draft can
+ * move or change class: one read for the clash list and a draft's panel. Core
+ * weighs every other year of study for it, so it is read only while one of
+ * them is open. */
+export function useYearChoices(term: string, enabled = true) {
+  return useViewQuery<YearChoices>(
+    ["yearChoices", term],
+    async () => {
+      const value = await yearChoices({ term });
       return { value, reads: value.reads, seq: value.seq };
     },
     enabled,

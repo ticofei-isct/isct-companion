@@ -45,6 +45,17 @@ pub(crate) async fn year_plan(
     run_read_command(move || core.year_plan(request).map_err(CommandError::from)).await
 }
 
+#[tauri::command]
+pub(crate) async fn year_choices(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    request: app_core::views::YearPlanRequest,
+) -> Result<app_core::views::YearChoices, CommandError> {
+    require_local_main(&webview)?;
+    let core = core_ports::core(&app);
+    run_read_command(move || core.year_choices(request).map_err(CommandError::from)).await
+}
+
 /// Builds the course finder in the background, so the first search does
 /// not wait for its catalog (`Core::prepare_finder`).
 #[tauri::command]

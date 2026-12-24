@@ -8,7 +8,7 @@ import type {
 import { DAYS } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { DraftMoves, PlanningPanel } from "./CoursePanel";
-import { useYearPlan, type PlanActions } from "./usePlan";
+import { useYearChoices, type PlanActions } from "./usePlan";
 
 function Member({
   member,
@@ -86,7 +86,7 @@ export function ClashPanel({
   close: () => void;
   openCourse: (courseId: string) => void;
 }) {
-  const query = useYearPlan(term);
+  const query = useYearChoices(term);
   const groups = query.value?.groups;
   const moves = query.value?.moves;
   return (

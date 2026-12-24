@@ -36,7 +36,7 @@ pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
 pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
-pub use year_plan::{year_plan, YearPlan, YearPlanRequest};
+pub use year_plan::{year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -397,6 +397,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         required::RequiredStatus::decl(cfg),
         YearPlanRequest::decl(cfg),
         YearPlan::decl(cfg),
+        YearChoices::decl(cfg),
         year_plan::QuarterPlan::decl(cfg),
         crate::schedule::credits::PlannedClass::decl(cfg),
         year_plan::ClashGroup::decl(cfg),
