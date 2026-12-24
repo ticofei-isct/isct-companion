@@ -1,7 +1,7 @@
 //! Which quarters a course belongs to: its placements, its LMS quarters and
 //! the term it was saved in.
 use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
-use crate::schedule::plan_rows::{plan_rows, OfferingId};
+use crate::schedule::plan_rows::plan_rows;
 use crate::workspace::records::{array, enrolled, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -168,11 +168,6 @@ pub(crate) fn placement_actions(
             ))
         })
         .collect()
-}
-
-/// The academic year a row's school offering number starts with.
-pub fn offering_year(course: &Value) -> Option<u16> {
-    OfferingId::parse(text(course, "offeringId")?).map(OfferingId::year)
 }
 
 fn saved_term(course: &Value) -> Option<&str> {

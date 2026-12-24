@@ -17,8 +17,6 @@ import type {
   PlanHistoryState,
   RequiredCourses,
   RequiredCoursesRequest,
-  RequiredPlan,
-  RequiredPlanRequest,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
@@ -286,8 +284,6 @@ export interface DesktopBridge
   finderQuery(request: FinderRequest): Promise<FinderPage>;
   /** A department's required courses against the plan of a year. */
   requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
-  /** The required courses tried in the years of study they belong to. */
-  requiredPlan(request: RequiredPlanRequest): Promise<RequiredPlan>;
   /** The clashes of a year with the ways out of each. */
   yearPlan(request: YearPlanRequest): Promise<YearPlan>;
   yearChoices(request: YearPlanRequest): Promise<YearChoices>;
@@ -403,7 +399,6 @@ export function createTauriDesktopBridge(
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     requiredCourses: (request) => result("required_courses", { request }),
-    requiredPlan: (request) => result("required_plan", { request }),
     yearPlan: (request) => result("year_plan", { request }),
     yearChoices: (request) => result("year_choices", { request }),
     planHistory: () => result("plan_history"),

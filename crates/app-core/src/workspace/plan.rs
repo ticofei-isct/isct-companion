@@ -20,11 +20,8 @@ pub enum PlanEdit {
     /// Plans catalog courses in a term, and in their other quarters.
     Add {
         term_id: String,
-        #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-        offerings: Vec<Value>,
+        offerings: Vec<OfferingRef>,
     },
-    /// Adds of several years as one step (`RequiredPlan`), all or none.
-    AddMany { adds: Vec<PlanAdd> },
     /// Takes courses' drafts out of the year of `term_id`.
     Remove {
         course_ids: Vec<String>,
@@ -56,15 +53,13 @@ pub enum PlanEdit {
     },
 }
 
-/// Catalog courses to plan in a term, and in their other quarters.
+/// A catalog class to plan, by its offering id: Core reads the rest from the
+/// stored syllabus, so whatever else a caller sends is ignored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PlanAdd {
-    pub term_id: String,
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub offerings: Vec<Value>,
+pub struct OfferingRef {
+    pub id: String,
 }
 
 /// A trial draft and the class of its own year it becomes.
@@ -155,12 +150,8 @@ pub(super) fn edit_plan(
     let mark = write.journal_mark();
     match edit {
         PlanEdit::Add { term_id, offerings } => {
-            add_catalog_courses(write, current, &term_id, offerings)?;
-        }
-        PlanEdit::AddMany { adds } => {
-            for PlanAdd { term_id, offerings } in adds {
-                add_catalog_courses(write, current, &term_id, offerings)?;
-            }
+            let ids = offerings.iter().map(|offering| offering.id.as_str());
+            add_catalog_courses(write, current, &term_id, ids)?;
         }
         PlanEdit::Remove {
             course_ids,

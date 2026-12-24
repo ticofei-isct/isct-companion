@@ -1,6 +1,5 @@
 //! A department's required courses as a year's plan: which are passed or
-//! planned already, and for the rest the class that clashes least; and the
-//! years of study they are tried in at once (`required_plan`).
+//! planned already, and for the rest the class that clashes least.
 use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
@@ -10,7 +9,7 @@ use crate::finder::personal::{
 use crate::finder::year_plan::trials;
 use crate::schedule::course_scope::{course_terms, plan_states, PlanState};
 use crate::schedule::credits::{passed, total_credits};
-use crate::schedule::plan_rows::plan_rows;
+use crate::schedule::plan_rows::{offering_quarters, plan_rows};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
 use crate::workspace::changes::WorkspaceChange;
@@ -19,7 +18,6 @@ use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -60,6 +58,8 @@ pub struct RequiredCourses {
     pub elective_planned: f64,
     /// The department's study guide, which states how many credits it asks for.
     pub guide: Option<String>,
+    /// The year whose syllabus each quarter is read from (`catalog_years`).
+    pub catalog_years: [u16; 4],
     pub reads: Vec<WorkspaceChange>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
@@ -76,21 +76,31 @@ pub struct RequiredCourse {
     pub terms: Vec<String>,
     /// Its classes in the catalog the year is planned from.
     pub classes: Vec<FinderRowView>,
-    /// The class that clashes least.
+    /// The class that clashes least of those still to come with a weekly
+    /// time, or the first of the rest for the person to take by hand.
     pub picked: Option<String>,
-    /// Added unless the person says otherwise. A thesis or seminar without a
-    /// weekly time is theirs to choose, and so is every elective.
+    /// Added unless the person says otherwise, and by "Select all": `picked`
+    /// is still to come and has a weekly time. Every elective is theirs to
+    /// choose.
     pub suggested: bool,
+    /// Why an open required course is not `suggested`.
+    pub unsuggested: Option<Unsuggested>,
     /// The guide recommends it (○).
     pub recommended: bool,
     pub credits: f64,
     /// A trial draft of it that its quarter's own syllabus disagrees with:
     /// its course id, to change it to one of `classes`.
     pub trial: Option<String>,
-    /// A candidate or a class sat in on holds it from now on: it plans no
-    /// credit, but the person has it in mind already.
-    #[serde(skip)]
-    pub held: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Unsuggested {
+    /// No class has a weekly time, as a thesis or a seminar often has not.
+    Untimed,
+    /// Every class it may take meets in a quarter begun already.
+    Begun,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -100,6 +110,9 @@ pub enum RequiredStatus {
     Open,
     Passed,
     Planned,
+    /// A candidate or a class sat in on holds it from now on: it plans no
+    /// credit, but the person has it in mind and keeps its state.
+    Held,
     /// The person may not take it in this year.
     Ineligible,
     /// The catalog has no such course.
@@ -182,6 +195,16 @@ pub fn required_courses(
             .is_some_and(|state| *state != PlanState::Planned)
     };
     let trials = trials(workspace, &plan_rows(workspace), catalog, year);
+    // A class is picked for the person only while it is still to come and
+    // meets weekly; a quarter begun is past registering (`PlanState::new_in`).
+    let ready = |row: &FinderRowView| {
+        let begun = offering_quarters(&row.course)
+            .first()
+            .is_some_and(|quarter| {
+                PlanState::new_in(workspace, &format!("{year}-{quarter}Q")) == PlanState::Attending
+            });
+        !begun && weekly(&row.course).next().is_some()
+    };
     // The subjects each course on the plan and each passed grade names, read
     // once for every subject the guide lists.
     let courses: Vec<_> = array(workspace, "courses")
@@ -207,21 +230,23 @@ pub fn required_courses(
             .filter(|(_, named)| named.iter().any(|subject| subjects.contains(subject)))
             .map(|(course, _)| *course)
             .collect();
-        let mut terms: Vec<_> = mine
-            .iter()
-            .flat_map(|course| {
-                course_terms(workspace, course)
-                    .into_iter()
-                    .filter(move |term| term.as_str() >= from && !unchosen(course, term))
-            })
-            .collect();
+        // The quarters it is planned in from now on, and whether a
+        // candidate or a class sat in on holds it instead.
+        let (mut terms, mut held) = (Vec::new(), false);
+        for course in &mine {
+            for term in course_terms(workspace, course) {
+                if term.as_str() < from {
+                    continue;
+                }
+                if unchosen(course, &term) {
+                    held = true;
+                } else {
+                    terms.push(term);
+                }
+            }
+        }
         terms.sort();
         terms.dedup();
-        let held = mine.iter().any(|course| {
-            course_terms(workspace, course)
-                .iter()
-                .any(|term| term.as_str() >= from && unchosen(course, term))
-        });
         let trial = mine
             .iter()
             .map(|course| text(course, "id"))
@@ -240,6 +265,8 @@ pub fn required_courses(
             RequiredStatus::NeedsChange
         } else if !terms.is_empty() {
             RequiredStatus::Planned
+        } else if held {
+            RequiredStatus::Held
         } else if classes.is_empty() {
             RequiredStatus::NotOffered
         } else if allowed.is_empty() {
@@ -251,23 +278,30 @@ pub fn required_courses(
             || pick(row.get("title"), catalog.language).unwrap_or_default(),
             |class| text(&class.course, "title"),
         );
+        // The classes ready to pick come first; the rest stay to take by hand.
+        let mut classes: Vec<_> = allowed
+            .iter()
+            .map(|class| personal.row(class, Vec::new()))
+            .collect();
+        classes.sort_by_key(|row| !ready(row));
         RequiredCourse {
             code: code.to_owned(),
             title: title.to_owned(),
             status,
             terms,
-            classes: allowed
-                .iter()
-                .map(|class| personal.row(class, Vec::new()))
-                .collect(),
+            classes,
             picked: None,
             suggested: false,
+            unsuggested: None,
             recommended: text(row, "mark") == "recommended",
             credits: total_credits(row),
             trial,
-            held,
         }
     };
+    let ready_count =
+        |course: &RequiredCourse| course.classes.iter().take_while(|row| ready(row)).count();
+    let id = |row: &FinderRowView| text(&row.course, "id").to_owned();
+    let language = catalog.language.code();
     let mut courses: Vec<_> = required
         .into_iter()
         .map(|(code, row)| course(code, row))
@@ -276,31 +310,45 @@ pub fn required_courses(
         .iter()
         .enumerate()
         .filter(|(_, course)| course.status == RequiredStatus::Open)
-        .map(|(index, course)| (index, course.classes.as_slice()))
+        .map(|(index, course)| (index, &course.classes[..ready_count(course)]))
         .collect();
-    let picks = least_clashing(&open, catalog.language.code());
-    for (index, class) in picks {
+    for (index, class) in least_clashing(&open, language) {
         let course = &mut courses[index];
-        let class = course.classes[class].course.clone();
-        course.picked = Some(text(&class, "id").to_owned());
-        course.suggested = weekly(&class).next().is_some();
+        course.picked = Some(id(&course.classes[class]));
+        course.suggested = true;
+    }
+    for course in courses
+        .iter_mut()
+        .filter(|course| course.status == RequiredStatus::Open && course.picked.is_none())
+    {
+        let timed = course
+            .classes
+            .iter()
+            .any(|row| weekly(&row.course).next().is_some());
+        course.unsuggested = Some(if timed {
+            Unsuggested::Begun
+        } else {
+            Unsuggested::Untimed
+        });
+        course.picked = course.classes.first().map(id);
     }
     // An elective is weighed against the timetable alone: the person takes
     // some of them, not all.
-    let electives: Vec<_> = electives
+    let mut electives: Vec<_> = electives
         .into_iter()
-        .map(|(code, row)| {
-            let mut course = course(code, row);
-            if course.status == RequiredStatus::Open {
-                let open = [(0, course.classes.as_slice())];
-                let picked = least_clashing(&open, catalog.language.code())
-                    .first()
-                    .map(|(_, class)| text(&course.classes[*class].course, "id").to_owned());
-                course.picked = picked;
-            }
-            course
-        })
+        .map(|(code, row)| course(code, row))
         .collect();
+    for course in electives
+        .iter_mut()
+        .filter(|course| course.status == RequiredStatus::Open)
+    {
+        let ready = &course.classes[..ready_count(course)];
+        let picked = least_clashing(&[(0, ready)], language)
+            .first()
+            .map(|(_, class)| id(&course.classes[*class]))
+            .or_else(|| course.classes.first().map(id));
+        course.picked = picked;
+    }
     let sum = |status: RequiredStatus| {
         electives
             .iter()
@@ -333,146 +381,10 @@ pub fn required_courses(
         elective_planned: sum(RequiredStatus::Planned),
         electives,
         guide,
+        catalog_years: catalog.years,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
-}
-
-/// Trying a department's required courses in the years of study they belong
-/// to, at once: 200-level ones in the second year, 300-level ones in the
-/// third (`required_plan_years`). A level is where they usually go, not a
-/// rule; the person moves any of them after.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RequiredPlanRequest {
-    /// The department, the person's own when absent.
-    #[serde(default)]
-    pub department: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RequiredPlan {
-    pub years: Vec<RequiredYear>,
-    /// The admission year is not set, so no year of study is known: nothing
-    /// is tried until the person sets it.
-    pub needs_admission: bool,
-    pub reads: Vec<WorkspaceChange>,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub seq: u64,
-}
-
-/// One year of a `RequiredPlan`, planned from that year's catalog.
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RequiredYear {
-    pub year: i32,
-    pub level: u16,
-    pub state: RequiredYearState,
-    /// The class of each open required course that clashes least; each lands
-    /// in its own quarters of the year.
-    #[cfg_attr(feature = "ts", ts(type = "Array<FinderCourse>"))]
-    pub adds: Vec<Arc<Value>>,
-    /// Required courses passed, planned, held as a candidate or attended, or
-    /// a trial to change already: left as they are.
-    pub placed: usize,
-    /// Required courses left to the person, by title: none with a weekly
-    /// time, none offered, none they may take, or in a quarter already over.
-    pub pending: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum RequiredYearState {
-    Planned,
-    /// The year of study is over: nothing is added to the past.
-    Over,
-    /// The department's study guide lists no required course of the level.
-    NoCourses,
-}
-
-/// The years a `RequiredPlan` plans, with the level each takes: the second
-/// and third years of study from the admission year, when it is set.
-pub fn required_plan_years(workspace: &Value) -> Option<[(i32, u16); 2]> {
-    let admitted = admission_year(workspace).and_then(|year| i32::try_from(year).ok())?;
-    Some([(admitted + 1, 200), (admitted + 2, 300)])
-}
-
-/// One year of a `RequiredPlan`: the required courses of `level` as
-/// `required_courses` weighs them for the year, and what of them to add. A
-/// course the person has in mind in any way is left alone, and so is
-/// anything in the past.
-pub fn required_year(
-    workspace: &Value,
-    catalog: &FinderCatalog,
-    personal: &FinderPersonal,
-    (year, level): (i32, u16),
-    department: Option<String>,
-) -> Result<RequiredYear, RuleError> {
-    let today = text(workspace, "currentTerm");
-    let mut plan = RequiredYear {
-        year,
-        level,
-        state: RequiredYearState::Planned,
-        adds: Vec::new(),
-        placed: 0,
-        pending: Vec::new(),
-    };
-    if today
-        .get(..4)
-        .and_then(|now| now.parse::<i32>().ok())
-        .is_some_and(|now| year < now)
-    {
-        plan.state = RequiredYearState::Over;
-        return Ok(plan);
-    }
-    let request = RequiredCoursesRequest {
-        term: format!("{year}-1Q"),
-        department,
-        level: Some(level),
-    };
-    let found = required_courses(workspace, catalog, personal, &request)?;
-    // The guide may have no course of this level: another level is not
-    // tried in its place.
-    if found.level != Some(level) || found.courses.is_empty() {
-        plan.state = RequiredYearState::NoCourses;
-        return Ok(plan);
-    }
-    for course in found.courses {
-        let picked = course
-            .picked
-            .as_deref()
-            .and_then(|id| {
-                course
-                    .classes
-                    .iter()
-                    .find(|row| text(&row.course, "id") == id)
-            })
-            .map(|row| Arc::clone(&row.course));
-        let begun = |class: &Value| {
-            let first = array(class, "quarters")
-                .iter()
-                .filter_map(Value::as_str)
-                .min();
-            first.is_some_and(|quarter| format!("{year}-{quarter}").as_str() < today)
-        };
-        match (course.status, picked) {
-            (RequiredStatus::Open, _) if course.held => plan.placed += 1,
-            (RequiredStatus::Open, Some(class)) if course.suggested && !begun(&class) => {
-                plan.adds.push(class);
-            }
-            (RequiredStatus::Passed | RequiredStatus::Planned | RequiredStatus::NeedsChange, _) => {
-                plan.placed += 1;
-            }
-            _ => plan.pending.push(course.title),
-        }
-    }
-    Ok(plan)
 }
 
 /// One class of each course: the one that meets the fewest courses, on the

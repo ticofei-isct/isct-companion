@@ -3,6 +3,7 @@
 //! their offering key.
 use crate::error::RuleError;
 use crate::merge::catalog::{catalog_meetings, planned_catalog_course};
+use crate::schedule::credits::total_credits;
 use crate::text::locale::ContentLanguage;
 use crate::workspace::course_ids::catalog_key;
 use crate::workspace::periods::TeachingPeriod;
@@ -84,8 +85,12 @@ pub(crate) fn project_courses(
         let mut draft = match description(descriptions, offering) {
             Some(row) => {
                 let mut course = row.clone();
+                // What the syllabus says now: a class moved to other times
+                // or credits shows it at once.
                 if let Some(offering) = catalog.get(offering) {
                     course["meetings"] = catalog_meetings(offering, teaching)?;
+                    course["credits"] = total_credits(offering).into();
+                    course["creditSplit"] = offering["credits"].clone();
                 }
                 course
             }

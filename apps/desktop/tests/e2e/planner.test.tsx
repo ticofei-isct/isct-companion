@@ -722,10 +722,11 @@ describe("the course planner", () => {
         recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
       }),
       apply: (intent, core) => {
+        // Core reads each added class from the stored syllabus by its id.
         if (intent.kind === "editPlan" && intent.edit.kind === "add") {
-          const rows = (intent.edit.offerings as FinderCourse[]).map((row) =>
-            courseFor(row),
-          );
+          const rows = intent.edit.offerings
+            .filter(({ id }) => id === eligible.id)
+            .map(() => courseFor(eligible));
           core.publish(
             workspaceFixture({
               courses: rows,
@@ -766,9 +767,7 @@ describe("the course planner", () => {
     );
     const intent = recordedEdit(core, "add");
     expect(intent.termId).toBe("2026-3Q");
-    expect((intent.offerings as FinderCourse[]).map((row) => row.id)).toEqual([
-      eligible.id,
-    ]);
+    expect(intent.offerings).toEqual([{ id: eligible.id }]);
     await settled(() =>
       expect(host.querySelector(".finderRow")?.textContent).toContain("Added"),
     );
@@ -1029,11 +1028,9 @@ describe("the course planner", () => {
     await key("ArrowRight");
     await key("Enter");
     await settled(() =>
-      expect(
-        (recordedEdit(core, "add").offerings as FinderCourse[]).map(
-          (row) => row.id,
-        ),
-      ).toEqual([eligible.id]),
+      expect(recordedEdit(core, "add").offerings.map((row) => row.id)).toEqual([
+        eligible.id,
+      ]),
     );
 
     // Up from the first course goes back to the box, and so does Tab.
@@ -1758,7 +1755,7 @@ describe("a clashing course", () => {
     );
   }, 60_000);
 
-  it("tags trial drafts, marks the ones to change and makes the matching ones regular", async () => {
+  it("tags trial drafts, marks the ones to change and updates the matching ones", async () => {
     const workspace = workspaceFixture({
       courses: [eligibleCourse, clashingCourse],
       planItems: [
@@ -1776,10 +1773,12 @@ describe("a clashing course", () => {
       id: "202600109",
       schedule: [{ kind: "weekly" as const, day: 4, periods: [5, 6] }],
     };
-    const trial = (check: object) => ({
+    const trial = (check: object, needsChange: boolean) => ({
       termId: FALLBACK,
       sourceYear: 2025,
       check,
+      needsChange,
+      fromEarlierYear: true,
     });
     const draft = { planState: "planned", owned: false, timetable: null };
     app = await mountPlanner({
@@ -1792,8 +1791,14 @@ describe("a clashing course", () => {
               unpaired: [],
               years: [],
               trials: {
-                [eligibleCourse.id]: trial({ kind: "matches", class: matched }),
-                [clashingCourse.id]: trial({ kind: "changed", class: moved }),
+                [eligibleCourse.id]: trial(
+                  { kind: "matches", class: matched },
+                  false,
+                ),
+                [clashingCourse.id]: trial(
+                  { kind: "changed", class: moved },
+                  true,
+                ),
               },
               unreadable: [],
               reads: FINDER_READS,
@@ -1834,7 +1839,10 @@ describe("a clashing course", () => {
     expect(notice.textContent).toContain(
       "Trial courses that match it: 1 · that need changing: 1",
     );
-    await click(buttonByText(notice, "Make the matching 1 regular plans")!);
+    expect(notice.textContent).toContain(
+      "Only your own timetable changes; nothing is submitted to the school.",
+    );
+    await click(buttonByText(notice, "Update the matching trial courses (1)")!);
     await settled(() =>
       expect(recordedEdit(core, "adopt")).toEqual({
         kind: "adopt",
@@ -1843,7 +1851,8 @@ describe("a clashing course", () => {
       }),
     );
 
-    // The one to change says how, and takes the class's new time.
+    // The one to change says how, and takes the class's new time as the
+    // person's own class change.
     await click(changed);
     const panelNotice = await required(
       () => host.querySelector<HTMLElement>(".coursePanel .plannerNotice"),
@@ -1854,10 +1863,14 @@ describe("a clashing course", () => {
       node.textContent?.startsWith("Use the new time:"),
     );
     await click(useNew!);
-    await settled(() => expect(planEdits(core, "adopt")).toHaveLength(2));
-    expect(planEdits(core, "adopt")[1]?.drafts).toEqual([
-      { courseId: clashingCourse.id, offeringId: moved.id },
-    ]);
+    await settled(() =>
+      expect(recordedEdit(core, "replace")).toMatchObject({
+        courseId: clashingCourse.id,
+        offeringId: moved.id,
+        termId: FALLBACK,
+        toTermId: FALLBACK,
+      }),
+    );
   }, 60_000);
 });
 
@@ -1886,8 +1899,10 @@ describe("required courses", () => {
       classes: [],
       picked: null,
       suggested: false,
+      unsuggested: null,
       recommended: false,
       credits: 2,
+      trial: null,
       ...rest,
     });
     app = await mountPlanner({
@@ -1907,8 +1922,10 @@ describe("required courses", () => {
                 course("CSC.T252", eligible.title, {
                   classes: [row(eligible)],
                   picked: eligible.id,
+                  suggested: true,
                 }),
                 course("CSC.T001", "Done Already", { status: "passed" }),
+                course("CSC.T888", "Kept Lecture", { status: "held" }),
                 // A trial its quarter's syllabus disagrees with.
                 course("CSC.T777", "Moved Lecture", {
                   status: "needsChange",
@@ -1928,35 +1945,13 @@ describe("required courses", () => {
               electivePlanned: 0,
               guide:
                 "https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/27-17.pdf",
+              catalogYears: Array(4).fill(Number(FALLBACK.slice(0, 4))),
               reads: FINDER_READS,
               seq: core.seq,
             }
-          : command === "required_plan"
-            ? {
-                years: [
-                  {
-                    year: 2027,
-                    level: 200,
-                    state: "planned",
-                    adds: [eligible],
-                    placed: 1,
-                    pending: ["Unscheduled Seminar"],
-                  },
-                  {
-                    year: 2028,
-                    level: 300,
-                    state: "noCourses",
-                    adds: [],
-                    placed: 0,
-                    pending: [],
-                  },
-                ],
-                reads: FINDER_READS,
-                seq: core.seq,
-              }
-            : command === "year_choices"
-              ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
-              : undefined,
+          : command === "year_choices"
+            ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
+            : undefined,
       ),
     });
     const { host, core } = app;
@@ -1970,20 +1965,45 @@ describe("required courses", () => {
       "the required courses",
     );
     expect(dialog.textContent).toContain("Passed");
-    // A trial to change takes one of the year's classes from here.
+    expect(dialog.textContent).toContain("Kept as a candidate or sat in on");
+    // A trial to change takes one of the year's classes from here, as a
+    // class change of its draft.
     expect(dialog.textContent).toContain("Needs changing");
     await click(buttonByText(dialog, "Change to this class")!);
     await settled(() =>
-      expect(recordedEdit(core, "adopt").drafts).toEqual([
-        { courseId: "trial-course", offeringId: moved.id },
-      ]),
+      expect(recordedEdit(core, "replace")).toMatchObject({
+        courseId: "trial-course",
+        offeringId: moved.id,
+      }),
     );
+    // "Select all" covers what Core suggests: unticking one leaves it
+    // mixed, and ticking or clearing all keeps the class chosen.
+    const all = dialog.querySelector<HTMLElement>(
+      ':scope > .uiCheckField [role="checkbox"]',
+    )!;
+    const allState = () => [
+      all.getAttribute("aria-checked"),
+      all.closest(".uiCheckField")?.textContent,
+    ];
+    expect(allState()).toEqual(["true", "Select all required (2/2)"]);
+    const rowTick = (code: string) =>
+      [...dialog.querySelectorAll<HTMLElement>("li")]
+        .find((item) => item.textContent?.includes(code))!
+        .querySelector<HTMLElement>('[role="checkbox"]')!;
+    await click(rowTick("CSC.T252"));
+    expect(allState()).toEqual(["mixed", "Select all required (1/2)"]);
     await chooseOption(
       dialog.querySelector<HTMLElement>(
         `[aria-label="Class of ${clashing.title}"]`,
       )!,
       second.id,
     );
+    await click(all);
+    expect(allState()).toEqual(["true", "Select all required (2/2)"]);
+    await click(all);
+    expect(allState()).toEqual(["false", "Select all required (0/2)"]);
+    expect(buttonByText(dialog, "Add 0 courses")?.disabled).toBe(true);
+    await click(all);
     const electives = dialog.querySelector<HTMLElement>(".requiredElectives")!;
     expect(electives.textContent).toContain(
       "Electives (the rest of the table)",
@@ -1996,34 +2016,17 @@ describe("required courses", () => {
     const tick = electives.querySelector<HTMLElement>('[role="checkbox"]')!;
     expect(tick.getAttribute("aria-checked")).toBe("false");
     await click(tick);
-    await click(buttonByText(dialog, "Add 2 courses")!);
+    await click(buttonByText(dialog, "Add 3 courses")!);
     await settled(() =>
-      expect(recordedEdit(core, "add").offerings).toMatchObject([
+      expect(recordedEdit(core, "add").offerings).toEqual([
         { id: second.id },
+        { id: eligible.id },
         { id: elective.id },
       ]),
     );
     // The year's clashes come up next, here none.
     await settled(() =>
       expect(host.textContent).toContain("Nothing clashes this year."),
-    );
-
-    // The second and third years are tried at once, as one step: what Core
-    // picked for each year with any, in that year.
-    await click(buttonByText(host, "Required courses")!);
-    const again = await required(
-      () =>
-        document
-          .querySelector<HTMLElement>(".requiredCourses li")
-          ?.closest<HTMLElement>(".requiredCourses"),
-      "the required courses again",
-    );
-    await click(buttonByText(again, "Try 2nd- and 3rd-year required courses")!);
-    await settled(() =>
-      expect(recordedEdit(core, "addMany")).toEqual({
-        kind: "addMany",
-        adds: [{ termId: "2027-1Q", offerings: [eligible] }],
-      }),
     );
   }, 60_000);
 });

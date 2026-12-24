@@ -26,7 +26,6 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("commit"), &["commit"], &["commit"]),
     (Is("courses.search"), &["finder_query"], &["finder_query"]),
     (Is("courses.required"), &["required_courses"], &[]),
-    (Is("courses.required-plan"), &["required_plan"], &[]),
     (Is("courses.year-plan"), &["year_plan"], &[]),
     (Is("courses.year-choices"), &["year_choices"], &[]),
     (Is("backup.export"), &["export_backup"], &["export_backup"]),

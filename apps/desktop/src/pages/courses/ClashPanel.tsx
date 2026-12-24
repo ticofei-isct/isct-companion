@@ -49,7 +49,7 @@ function Member({
               move={move}
               busy={plan.busy}
               changeClass={(course) =>
-                plan.changeClass(courseId, title, move, course)
+                plan.changeClass(courseId, title, course, move.draftTerm)
               }
               moveTo={(to) => plan.moveTo(courseId, title, move, to)}
             />

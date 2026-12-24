@@ -54,6 +54,32 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
 /** What a condition is, in bold before its value: "not" for an exclusion,
  * else its kind ("Quarter", "Time") when it has one. A pill and a suggestion
  * name it alike. */
+/** The quarters of `year` the school has not published yet, one line per
+ * earlier year whose syllabus stands in for them (Core's `catalogYears`). */
+export function BorrowedCatalog({
+  year,
+  catalogYears = [],
+}: {
+  year: number;
+  catalogYears?: readonly number[];
+}) {
+  return [...new Set(catalogYears)]
+    .filter((catalogYear) => catalogYear !== year)
+    .map((catalogYear) => (
+      <span key={catalogYear}>
+        {t("courses.finder.borrowedCatalog", {
+          year,
+          catalogYear,
+          quarters: catalogYears
+            .flatMap((source, index) =>
+              source === catalogYear ? [`${index + 1}Q`] : [],
+            )
+            .join(" "),
+        })}
+      </span>
+    ));
+}
+
 export function ConditionTag({ condition }: { condition: Condition }) {
   const tag = condition.exclude ? "courses.not" : TAG[condition.type];
   return tag ? <b>{t(tag)}</b> : null;

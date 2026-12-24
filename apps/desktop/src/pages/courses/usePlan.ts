@@ -6,7 +6,6 @@ import type {
   PlanEdit,
   PlanMove,
   PlanState,
-  RequiredPlan,
   YearChoices,
   YearPlan,
 } from "../../generated/persistence";
@@ -119,14 +118,22 @@ export function usePlanActions(
   const run = (edit: PlanEdit, message: string, then?: () => void) =>
     void step(edit, message).then(then, notify.error);
 
-  const adoption = (drafts: AdoptedDraft[]) =>
-    step(
+  // Core checks each draft again and leaves one changed since; when it
+  // left them all, there is no step and the person is told why.
+  const adoption = async (drafts: AdoptedDraft[]) => {
+    const done = await step(
       { kind: "adopt", termId: term, drafts },
-      t("courses.trial.adopted", { count: drafts.length }),
+      t("courses.trial.adopted"),
     );
+    if (done === null) notify.info(t("courses.trial.stale"));
+  };
   const added = (rows: FinderRowView[], termId: string, message: string) =>
     step(
-      { kind: "add", termId, offerings: rows.map((row) => row.course) },
+      {
+        kind: "add",
+        termId,
+        offerings: rows.map(({ course }) => ({ id: course.id })),
+      },
       message,
     );
   return {
@@ -142,52 +149,6 @@ export function usePlanActions(
       finderStep.current !== null && stepPlan(mutate, true, finderStep.current),
     addRequired: (rows: FinderRowView[]) =>
       added(rows, term, t("courses.required.added", { count: rows.length })),
-    /** Adds what Core tried for each year's required courses, as one step,
-     * and says what it added and what it left to the person. */
-    tryRequired: async (found: RequiredPlan) => {
-      if (found.needsAdmission)
-        return notify.info(t("courses.required.needsAdmission"));
-      const years = found.years.filter((year) => year.adds.length > 0);
-      const count = (each: (year: RequiredPlan["years"][number]) => number) =>
-        found.years.reduce((sum, year) => sum + each(year), 0);
-      const pending = found.years.flatMap((year) => year.pending);
-      const counts = {
-        added: count((year) => year.adds.length),
-        placed: count((year) => year.placed),
-        pending: pending.length,
-        years: years
-          .map((year) =>
-            t("courses.required.triedYear", {
-              year: year.year,
-              count: year.adds.length,
-            }),
-          )
-          .join(" / "),
-      };
-      const message = [
-        t(
-          counts.added
-            ? "courses.required.tried"
-            : "courses.required.triedNone",
-          counts,
-        ),
-        pending.length > 0 &&
-          t("courses.required.pendingTitles", { titles: pending.join("、") }),
-      ]
-        .filter(Boolean)
-        .join(" ");
-      if (!years.length) return notify.info(message);
-      await step(
-        {
-          kind: "addMany",
-          adds: years.map((year) => ({
-            termId: `${year.year}-1Q`,
-            offerings: year.adds,
-          })),
-        },
-        message,
-      );
-    },
     remove: (courseId: string, termId = term, then?: () => void) =>
       run(
         { kind: "remove", courseIds: [courseId], termId },
@@ -212,25 +173,28 @@ export function usePlanActions(
         t("courses.clashGroups.moved", { title, term: termLabel(to) }),
         then,
       ),
-    /** Swaps a draft for another class of its course, in its quarter. */
+    /** Swaps a draft for another class of its course, in the draft's year;
+     * it keeps its state and note. */
     changeClass: (
       courseId: string,
       title: string,
-      move: PlanMove,
       course: FinderCourse,
+      draftTerm = term,
+      then?: () => void,
     ) =>
       run(
         {
           kind: "replace",
           courseId,
-          termId: move.draftTerm,
+          termId: draftTerm,
           offeringId: course.id,
-          toTermId: move.draftTerm,
+          toTermId: draftTerm,
         },
         t("courses.clashGroups.classChanged", {
           title,
           to: classLabel(course),
         }),
+        then,
       ),
     mark: (courseId: string, title: string, state: PlanState) =>
       run(
@@ -241,8 +205,6 @@ export function usePlanActions(
      * state and note. */
     adopt: (drafts: AdoptedDraft[], then?: () => void) =>
       void adoption(drafts).then(then, notify.error),
-    /** `adopt` for a caller that shows its own failure. */
-    adoptNow: (drafts: AdoptedDraft[]) => adoption(drafts),
   };
 }
 

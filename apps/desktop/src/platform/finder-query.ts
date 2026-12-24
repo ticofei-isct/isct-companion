@@ -15,8 +15,6 @@ import type {
   FinderPage,
   RequiredCourses,
   RequiredCoursesRequest,
-  RequiredPlan,
-  RequiredPlanRequest,
 } from "../generated/persistence";
 import type { FinderRequest } from "./finder-contract";
 export type { FinderRequest } from "./finder-contract";
@@ -34,10 +32,6 @@ export const finderQuery = async (
 export const requiredCourses = async (
   request: RequiredCoursesRequest,
 ): Promise<RequiredCourses> => native().requiredCourses(request);
-
-export const requiredPlan = async (
-  request: RequiredPlanRequest,
-): Promise<RequiredPlan> => native().requiredPlan(request);
 
 export const yearPlan = async (request: YearPlanRequest): Promise<YearPlan> =>
   native().yearPlan(request);

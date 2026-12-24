@@ -34,12 +34,9 @@ pub(crate) use conditions::{condition, factors_of, live_text, Factor};
 pub use contracts::*;
 pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
-pub use required::{
-    required_courses, required_plan_years, required_year, RequiredCourses, RequiredCoursesRequest,
-    RequiredPlan, RequiredPlanRequest, RequiredYear,
-};
+pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
-pub use year_plan::{year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest};
+pub use year_plan::{same_class, year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -396,10 +393,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderPage::decl(cfg),
         RequiredCoursesRequest::decl(cfg),
         RequiredCourses::decl(cfg),
-        RequiredPlanRequest::decl(cfg),
-        RequiredPlan::decl(cfg),
-        RequiredYear::decl(cfg),
-        required::RequiredYearState::decl(cfg),
+        required::Unsuggested::decl(cfg),
         required::RequiredCourse::decl(cfg),
         required::RequiredStatus::decl(cfg),
         YearPlanRequest::decl(cfg),

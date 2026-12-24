@@ -58,8 +58,10 @@ pub struct YearPlan {
     /// The years of study a course can be planned into, this one among them,
     /// none already over.
     pub years: Vec<i32>,
-    /// The year's trial drafts by course id: those planned from an earlier
-    /// year's syllabus before their quarter's own was published.
+    /// The year's drafts checked against its own syllabus, by course id:
+    /// those planned from an earlier year's before their quarter's own was
+    /// published, and this year's classes the school has moved to other
+    /// quarters or dropped since they were planned.
     pub trials: BTreeMap<String, TrialDraft>,
     /// Plan rows the planner could not read; the rest of the plan reads on
     /// without them.
@@ -80,7 +82,13 @@ pub struct TrialDraft {
     pub term_id: String,
     /// The year whose syllabus it was planned from.
     pub source_year: u16,
+    /// Planned from an earlier year's syllabus; else a class of the year
+    /// itself that the syllabus has moved or dropped since.
+    pub from_earlier_year: bool,
     pub check: TrialCheck,
+    /// `check` disagrees with the draft: it keeps a mark until the person
+    /// changes it (`TrialCheck::needs_change`).
+    pub needs_change: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -93,8 +101,9 @@ pub struct TrialDraft {
 pub enum TrialCheck {
     /// Its quarter's own syllabus is not published yet.
     Unpublished,
-    /// A class of the subject meets in the same quarters at the same times:
-    /// the draft can become a draft of it as it is.
+    /// Its own class, the one class of its code, meets in the same quarters
+    /// at the same times and the person may take it: the draft becomes a
+    /// draft of it as it is, with the others that match (`same_class`).
     Matches {
         #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
         class: Arc<Value>,
@@ -104,6 +113,10 @@ pub enum TrialCheck {
         #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
         class: Arc<Value>,
     },
+    /// Its class cannot be told for sure: several classes share its code,
+    /// it was planned without a weekly time, or the person may not take the
+    /// one that matches. The person chooses one (`YearChoices::moves`).
+    Unclear,
     /// Its class is not offered, but others of the subject are: the draft's
     /// `YearChoices::moves` lists them.
     ClassGone,
@@ -237,17 +250,14 @@ pub fn year_plan(
 impl TrialCheck {
     /// Its quarter's own syllabus disagrees with it: the person changes it.
     pub fn needs_change(&self) -> bool {
-        matches!(
-            self,
-            Self::Changed { .. } | Self::ClassGone | Self::NotOffered
-        )
+        !matches!(self, Self::Unpublished | Self::Matches { .. })
     }
 }
 
 /// The year's drafts planned from an earlier year's syllabus, each checked
-/// against its quarter's own once that is published. A class of the same
-/// subject in the same quarters at the same times is the same class to the
-/// person, whatever its number; one with the same code elsewhere has moved.
+/// against its quarter's own once that is published. Only its own code names
+/// its class: another class of the subject at the same time is one the
+/// person may choose, never one taken for them.
 pub(crate) fn trials(
     workspace: &Value,
     rows: &PlanRows<'_>,
@@ -263,43 +273,71 @@ pub(crate) fn trials(
             .or_default()
             .insert(draft.term.quarter);
     }
+    // Who may take a class is read once per quarter.
+    let mut eligibility = HashMap::new();
     let mut found = BTreeMap::new();
     for draft in drafts {
         let course_id = draft.course_id;
-        let Some(source_year) = draft.offering.map(OfferingId::year) else {
+        let Some(offering) = draft.offering else {
             continue;
         };
-        if i32::from(source_year) >= year || found.contains_key(course_id) {
+        let source_year = offering.year();
+        let earlier = i32::from(source_year) < year;
+        if i32::from(source_year) > year || found.contains_key(course_id) {
             continue;
         }
-        let course = course_of(workspace, course_id);
-        let code = course.map_or("", |course| text(course, "code"));
-        let check = if !catalog.publishes(year, draft.term.quarter) || code.is_empty() {
+        let Some(course) = course_of(workspace, course_id) else {
+            continue;
+        };
+        let code = text(course, "code");
+        let published = catalog.publishes(year, draft.term.quarter) && !code.is_empty();
+        let check = if !published {
+            if !earlier {
+                continue;
+            }
             TrialCheck::Unpublished
+        } else if !earlier {
+            // A class of the year follows its syllabus's times and credits;
+            // one moved to other quarters, or dropped, is the person's to
+            // change.
+            match catalog.offering(offering.as_str()) {
+                Some(class) if offering_quarters(&class.course) != quarters[course_id] => {
+                    TrialCheck::Changed {
+                        class: Arc::clone(&class.course),
+                    }
+                }
+                Some(_) => continue,
+                None if catalog.classes(code).is_empty() => TrialCheck::NotOffered,
+                None => TrialCheck::ClassGone,
+            }
         } else {
-            let draft = (&quarters[course_id], draft_slots(course));
             let classes = catalog.classes(code);
-            let own: Vec<_> = classes
+            let mut own = classes
                 .iter()
-                .filter(|class| class.course["year"].as_i64() == Some(i64::from(year)))
                 .map(|class| &class.course)
-                .collect();
-            let same_place = |class: &&&Arc<Value>| {
-                (&offering_quarters(class), class_slots(class)) == (draft.0, draft.1.clone())
-            };
-            let same_code = |class: &&&Arc<Value>| text(class, "code") == code;
-            if let Some(class) = own.iter().filter(same_place).max_by_key(same_code) {
-                TrialCheck::Matches {
-                    class: Arc::clone(class),
+                .filter(|class| class["year"].as_i64() == Some(i64::from(year)))
+                .filter(|class| text(class, "code") == code);
+            let quarters = &quarters[course_id];
+            match (own.next(), own.next()) {
+                (Some(class), None) if same_class(course, quarters, class) => {
+                    let planned = eligibility
+                        .entry(draft.term_id)
+                        .or_insert_with(|| PlannedTerm::new(workspace, draft.term_id));
+                    if planned.eligibility(class).status == CourseEligibilityStatus::Ineligible {
+                        TrialCheck::Unclear
+                    } else {
+                        TrialCheck::Matches {
+                            class: Arc::clone(class),
+                        }
+                    }
                 }
-            } else if let Some(class) = own.iter().find(same_code) {
-                TrialCheck::Changed {
+                (Some(_), None) if draft_slots(course).is_empty() => TrialCheck::Unclear,
+                (Some(class), None) => TrialCheck::Changed {
                     class: Arc::clone(class),
-                }
-            } else if classes.is_empty() {
-                TrialCheck::NotOffered
-            } else {
-                TrialCheck::ClassGone
+                },
+                (Some(_), Some(_)) => TrialCheck::Unclear,
+                (None, _) if classes.is_empty() => TrialCheck::NotOffered,
+                (None, _) => TrialCheck::ClassGone,
             }
         };
         found.insert(
@@ -307,6 +345,8 @@ pub(crate) fn trials(
             TrialDraft {
                 term_id: draft.term_id.to_owned(),
                 source_year,
+                from_earlier_year: earlier,
+                needs_change: check.needs_change(),
                 check,
             },
         );
@@ -321,10 +361,21 @@ fn course_of<'a>(workspace: &'a Value, id: &str) -> Option<&'a Value> {
         .find(|course| text(course, "id") == id)
 }
 
+/// Whether `class` is a trial draft's own class as it was planned: its code,
+/// in the quarters (1 to 4) the draft is planned in, at the draft's weekly
+/// slots, the draft having some. The year plan and the adopting edit both
+/// judge by it.
+pub fn same_class(course: &Value, quarters: &BTreeSet<u8>, class: &Value) -> bool {
+    let slots = draft_slots(course);
+    !slots.is_empty()
+        && text(class, "code") == text(course, "code")
+        && offering_quarters(class) == *quarters
+        && class_slots(class) == slots
+}
+
 /// A draft's weekly slots as it was planned: day, first and last period.
-fn draft_slots(course: Option<&Value>) -> BTreeSet<(u64, u64, u64)> {
-    let meetings = course.map_or(&[][..], |course| array(course, "meetings"));
-    meetings
+fn draft_slots(course: &Value) -> BTreeSet<(u64, u64, u64)> {
+    array(course, "meetings")
         .iter()
         .flat_map(|meeting| {
             let periods = array(meeting, "periods");

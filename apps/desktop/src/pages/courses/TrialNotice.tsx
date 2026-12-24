@@ -1,7 +1,6 @@
 import { Alert, Button } from "../../components/ui";
 import type { AdoptedDraft, YearPlan } from "../../generated/persistence";
 import { t } from "../../i18n";
-import { trialMismatch } from "../../lib/trial";
 
 /** The reminder that the year's own syllabus is out for some of its trial
  * drafts: how many match it and how many need changing, and the matching
@@ -27,7 +26,7 @@ export function TrialNotice({
       ? [{ courseId, offeringId: trial.check.class.id }]
       : [],
   );
-  const changes = checked.filter(({ trial }) => trialMismatch(trial)).length;
+  const changes = checked.filter(({ trial }) => trial.needsChange).length;
   const quarters = [
     ...new Set(checked.map(({ trial }) => trial.termId.slice(5))),
   ].sort();
@@ -61,6 +60,7 @@ export function TrialNotice({
         })}
       </div>
       {changes > 0 && <small>{t("courses.trial.noticeHint")}</small>}
+      <small>{t("courses.trial.personalOnly")}</small>
     </Alert>
   );
 }

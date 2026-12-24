@@ -23,7 +23,7 @@ import {
   scheduleText,
   type FinderCourse,
 } from "../../lib/course-query";
-import { trialMismatch, trialText } from "../../lib/trial";
+import { trialText } from "../../lib/trial";
 import type {
   CourseConflict,
   CourseTimetableControl,
@@ -179,7 +179,7 @@ export function DraftMoves({
 
 /** What can be done with a draft of the quarter on screen: one row at the
  * panel's foot. */
-export type DraftActions = {
+type DraftActions = {
   /** Its other classes and the years it can move to; none until read. */
   move?: PlanMove;
   state: PlanState;
@@ -222,9 +222,10 @@ export function CoursePanel({
   /** A draft planned from an earlier year's syllabus, as Core checks it
    * against its quarter's own. */
   trial?: TrialDraft | null;
-  /** Makes the trial a draft of this class of its own year; absent when it
-   * cannot be changed here. */
-  adoptTrial?: (offeringId: string) => void;
+  /** Takes this class of its own year for the trial: as it is when it
+   * matches, at its new time when it changed. Absent when it cannot be
+   * changed here. */
+  adoptTrial?: (offering: FinderCourse) => void;
   timetable?: CourseTimetableControl | null;
   /** A draft of the quarter on screen; none for a course the school placed. */
   draft?: DraftActions;
@@ -269,17 +270,13 @@ export function CoursePanel({
       : undefined;
   const trialNotice = checked && (
     <Alert
-      tone={trialMismatch(checked) ? "warn" : "accent"}
+      tone={checked.needsChange ? "warn" : "accent"}
       role="status"
       className="plannerNotice"
     >
       <div>{trialText(checked)}</div>
       {adoptable && adoptTrial && (
-        <Button
-          size="xs"
-          variant="light"
-          onClick={() => adoptTrial(adoptable.id)}
-        >
+        <Button size="xs" variant="light" onClick={() => adoptTrial(adoptable)}>
           {checked.check.kind === "matches"
             ? t("courses.trial.adopt")
             : t("courses.trial.useNewTime", {

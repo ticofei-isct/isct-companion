@@ -1,7 +1,11 @@
 use super::*;
 use app_rules::{
+    finder::same_class,
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
-    schedule::course_scope::{offering_year, PlanState},
+    schedule::{
+        course_scope::PlanState,
+        plan_rows::{plan_rows, OfferingId},
+    },
     text::locale::ContentLanguage,
     workspace::{
         records::string,
@@ -17,16 +21,15 @@ pub(crate) struct CatalogPlacement {
     pub(crate) term_id: String,
 }
 
-pub(super) fn add_catalog_courses(
+pub(super) fn add_catalog_courses<'a>(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     term_id: &str,
-    offerings: Vec<Value>,
+    ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), DataError> {
-    let offerings = offerings
-        .iter()
-        .map(|submitted| {
-            let id = string(submitted, "id")?;
+    let offerings = ids
+        .into_iter()
+        .map(|id| {
             write.catalog_row(id)?.ok_or_else(|| {
                 DataError::InvalidInput(format!("catalog offering {id} is no longer available"))
             })
@@ -37,7 +40,7 @@ pub(super) fn add_catalog_courses(
 
 /// Takes the draft of `course_id` out of the year of `term_id` and plans
 /// `offering_id` in that of `to_term_id`, both or neither. Another class takes
-/// the note along unless it has its own. Another class of the same year keeps
+/// the note along, after its own if it has one. Another class of the same year keeps
 /// the draft's state; another year takes only a candidate along, and anything
 /// else starts there as a new draft of its quarter does (`PlanState::new_in`),
 /// so a class sat in on this year is a plan in a later one.
@@ -49,8 +52,7 @@ pub(super) fn replace_catalog_plan(
 ) -> Result<(), DataError> {
     let note = note_of(write, current, course_id)?;
     let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
-    let offerings = vec![serde_json::json!({ "id": offering_id })];
-    add_catalog_courses(write, current, to_term_id, offerings)?;
+    add_catalog_courses(write, current, to_term_id, [offering_id])?;
     let offering = write
         .catalog_row(offering_id)?
         .ok_or("the catalog offering was not found")?;
@@ -66,8 +68,16 @@ pub(super) fn replace_catalog_plan(
         mark_year_plans(write, plans, year, state)?;
     }
     if class != course_id {
-        if note.is_string() && note_of(write, current, &class)?.is_null() {
-            set_note(write, current, &class, note)?;
+        if let Some(carried) = note.as_str().filter(|note| !note.is_empty()) {
+            let own = note_of(write, current, &class)?;
+            let merged = match own.as_str().filter(|own| !own.is_empty()) {
+                Some(own) if own.contains(carried) => None,
+                Some(own) => Some(format!("{own}\n{carried}")),
+                None => Some(carried.to_owned()),
+            };
+            if let Some(merged) = merged {
+                set_note(write, current, &class, merged.into())?;
+            }
         }
         // The class it left keeps no note of its own once nothing plans it.
         forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
@@ -76,8 +86,11 @@ pub(super) fn replace_catalog_plan(
 }
 
 /// Makes a trial draft of the year of `term_id`, planned from an earlier
-/// year's offering, a draft of `offering_id`, a class of that year, from the
-/// quarter it opens in (`replace_catalog_plan`).
+/// year's offering, a draft of `offering_id`, its own class of that year
+/// (`same_class`), keeping its state and note (`replace_catalog_plan`).
+/// The plan is checked again here: a draft gone, changed since, or a class
+/// that no longer matches or that the person may not take is left as it is
+/// for them to look at, and the rest of the edit goes on.
 pub(super) fn adopt_trial_plan(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -88,26 +101,41 @@ pub(super) fn adopt_trial_plan(
     }: AdoptedDraft,
 ) -> Result<(), DataError> {
     let year = validate_term(term_id)?.year;
-    let plans = write.rows("plan_items")?;
-    let draft = plans
-        .iter()
-        .filter(|row| is_live(row) && row["courseId"] == course_id.as_str())
-        .filter(|row| string(row, "termId").is_ok_and(|term| term.starts_with(&term_id[..5])))
-        .min_by_key(|row| row["termId"].as_str())
-        .ok_or_else(|| DataError::conflict("this draft is no longer planned"))?;
-    let draft_term = string(draft, "termId")?.to_owned();
-    if offering_year(draft).is_none_or(|from| i32::from(from) >= year) {
-        return Err("only a draft planned from an earlier year's syllabus is adopted".into());
+    let rows = plan_rows(current);
+    let drafts: Vec<_> = rows
+        .of_year(year)
+        .filter(|draft| draft.course_id == course_id)
+        .collect();
+    let (Some(first), Some(course), Some(class)) = (
+        drafts.iter().min_by_key(|draft| draft.term.quarter),
+        app_rules::workspace::records::array(current, "courses")
+            .iter()
+            .find(|course| course["id"] == course_id.as_str()),
+        write.catalog_row(&offering_id)?,
+    ) else {
+        return Ok(());
+    };
+    let trial = first
+        .offering
+        .is_some_and(|from| i32::from(from.year()) < year);
+    let quarters = drafts.iter().map(|draft| draft.term.quarter).collect();
+    let eligible = catalog_plan_terms(&class, term_id).iter().all(|term| {
+        let eligibility = catalog_course_eligibility(current, term, &class);
+        ineligibility_message(&class, eligibility).is_none()
+    });
+    if !trial
+        || OfferingId::parse(&offering_id).map(|id| i32::from(id.year())) != Some(year)
+        || !same_class(course, &quarters, &class)
+        || !eligible
+    {
+        return Ok(());
     }
-    let class = json!({ "offeringId": offering_id });
-    if offering_year(&class).map(i32::from) != Some(year) {
-        return Err("a trial draft becomes a class of its own year".into());
-    }
+    let draft_term = first.term_id;
     replace_catalog_plan(
         write,
         current,
-        (&course_id, &draft_term),
-        (&offering_id, &draft_term),
+        (&course_id, draft_term),
+        (&offering_id, draft_term),
     )
 }
 

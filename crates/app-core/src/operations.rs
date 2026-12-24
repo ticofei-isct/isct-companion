@@ -19,7 +19,7 @@ use app_local::{
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
-    finder::{FinderRequest, RequiredCoursesRequest, RequiredPlanRequest, YearPlanRequest},
+    finder::{FinderRequest, RequiredCoursesRequest, YearPlanRequest},
     views::query::WorkspaceQuery,
 };
 use app_school::session::{
@@ -240,15 +240,6 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, arguments| {
             async move { answer(&core.required_courses(parse(arguments)?).map_err(coded)?) }.boxed()
-        },
-    ));
-    list.push(single::<RequiredPlanRequest>(
-        "courses",
-        "required-plan",
-        "A department's required courses tried in the years of study they belong to",
-        Level::Read,
-        |core, _, arguments| {
-            async move { answer(&core.required_plan(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
     list.push(single::<YearPlanRequest>(

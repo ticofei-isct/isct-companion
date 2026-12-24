@@ -38,7 +38,6 @@ impl<'a> OfferingId<'a> {
 /// A live draft of the plan in one quarter.
 #[derive(Clone, Copy, Debug)]
 pub struct Draft<'a> {
-    pub id: &'a str,
     pub course_id: &'a str,
     pub term_id: &'a str,
     pub term: Term,
@@ -65,6 +64,9 @@ pub enum PlanRowProblem {
     NoCourse,
     /// Its quarter is none of `YYYY-1Q` to `YYYY-4Q`.
     BadTerm,
+    /// It names an offering that is no offering number: not a course the
+    /// person made, which names none.
+    BadOffering,
 }
 
 /// The live drafts in plan order, and the rows that could not be read.
@@ -84,16 +86,18 @@ pub fn plan_rows(workspace: &Value) -> PlanRows<'_> {
     {
         let (id, course_id, term_id) =
             (text(row, "id"), text(row, "courseId"), text(row, "termId"));
+        let offering_id = text(row, "offeringId");
+        let offering = OfferingId::parse(offering_id);
         let problem = match Term::parse(term_id) {
             _ if course_id.is_empty() => PlanRowProblem::NoCourse,
             Err(_) => PlanRowProblem::BadTerm,
+            Ok(_) if offering.is_none() && !offering_id.is_empty() => PlanRowProblem::BadOffering,
             Ok(term) => {
                 rows.drafts.push(Draft {
-                    id,
                     course_id,
                     term_id,
                     term,
-                    offering: OfferingId::parse(text(row, "offeringId")),
+                    offering,
                     state: PlanState::of(row),
                 });
                 continue;

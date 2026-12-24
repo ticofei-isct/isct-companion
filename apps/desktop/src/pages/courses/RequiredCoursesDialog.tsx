@@ -17,11 +17,17 @@ import type {
 } from "../../generated/persistence";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { creditCount, termLabel } from "../../lib/academic";
-import { classLabel, clashText, scheduleText } from "../../lib/course-query";
+import {
+  classLabel,
+  clashText,
+  scheduleText,
+  type FinderCourse,
+} from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { requiredCourses } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import { OfficialLink } from "../../components/ExternalLink";
+import { BorrowedCatalog } from "./FinderParts";
 
 type Choice = { on?: boolean; classId?: string };
 
@@ -37,6 +43,7 @@ const STATUS: Record<
   MessageKey
 > = {
   passed: "courses.required.passed",
+  held: "courses.required.held",
   ineligible: "courses.required.ineligible",
   notOffered: "courses.required.notOffered",
   needsChange: "courses.required.needsChange",
@@ -45,9 +52,11 @@ const STATUS: Record<
 const statusText = (course: RequiredCourse) =>
   course.status === "planned"
     ? `${t("courses.added")} · ${course.terms.map(termLabel).join(" / ")}`
-    : course.status === "open"
-      ? ""
-      : t(STATUS[course.status]);
+    : course.status !== "open"
+      ? t(STATUS[course.status])
+      : course.unsuggested
+        ? t(`courses.required.${course.unsuggested}`)
+        : "";
 
 /** A trial draft to change takes one of the year's classes; the rest pick
  * among theirs when there is more than one. */
@@ -57,26 +66,22 @@ const choosesClass = (course: RequiredCourse) =>
     : course.status === "open" && course.classes.length > 1;
 
 /** A department's required courses, added to the year on screen at once, and
- * the rest of its table to choose among. Core picks the classes and leaves
- * out what is passed or planned; an elective waits for the person's tick. A
- * trial draft its quarter's syllabus disagrees with changes class here, and
- * the second and third years' courses can be tried at once. */
+ * the rest of its table to choose among. Core picks the classes and says
+ * which go in by default ("Select all" takes those); what is passed, planned
+ * or held stays as it is, and an elective waits for the person's tick. A
+ * trial draft its quarter's syllabus disagrees with changes class here. */
 export function RequiredCoursesDialog({
   term,
   close,
   add,
   changeClass,
-  tryYears,
   openWeb,
 }: {
   term: TermId;
   close: () => void;
   add: (rows: FinderRowView[]) => Promise<unknown>;
-  /** Makes a trial draft (`RequiredCourse.trial`) a draft of this class. */
-  changeClass: (courseId: string, offeringId: string) => Promise<unknown>;
-  /** Tries the department's required courses in the years of study they
-   * belong to (`RequiredPlan`). */
-  tryYears: (department: string | null) => Promise<unknown>;
+  /** Swaps a trial draft (`RequiredCourse.trial`) for this class. */
+  changeClass: (courseId: string, title: string, course: FinderCourse) => void;
   /** Opens the department's study guide, which states the credits it asks
    * for. */
   openWeb: (url: string) => void;
@@ -108,6 +113,22 @@ export function RequiredCoursesDialog({
   };
   const included = (course: RequiredCourse) =>
     course.status === "open" && (choices[course.code]?.on ?? course.suggested);
+  // "Select all" ticks or clears what Core suggests, keeping the classes
+  // the person chose.
+  const suggested = (view?.courses ?? []).filter(
+    (course) => course.status === "open" && course.suggested,
+  );
+  const ticked = suggested.filter(included).length;
+  const selectAll = (on: boolean) =>
+    setChoices((current) =>
+      Object.fromEntries([
+        ...Object.entries(current),
+        ...suggested.map((course) => [
+          course.code,
+          { ...current[course.code], on },
+        ]),
+      ]),
+    );
   // Core lists a subject once: an elective is never also required.
   const rows = [...(view?.courses ?? []), ...(view?.electives ?? [])]
     .filter(included)
@@ -165,9 +186,7 @@ export function RequiredCoursesDialog({
             type="button"
             className="button"
             disabled={saving}
-            onClick={() =>
-              void run(() => changeClass(course.trial!, row.course.id))
-            }
+            onClick={() => changeClass(course.trial!, title, row.course)}
           >
             {t("courses.required.changeTo")}
           </UiButton>
@@ -188,6 +207,14 @@ export function RequiredCoursesDialog({
       title={t("courses.required.title", { year: term.slice(0, 4) })}
     >
       <div className="requiredCourses">
+        {view && (
+          <p className="requiredNote">
+            <BorrowedCatalog
+              year={Number(term.slice(0, 4))}
+              catalogYears={view.catalogYears}
+            />
+          </p>
+        )}
         <div className="modalFields">
           <Select
             aria-label={t("courses.required.department")}
@@ -226,6 +253,23 @@ export function RequiredCoursesDialog({
               : t("courses.required.chooseDepartment")}
           </p>
         )}
+        {view && view.courses.length > 0 && (
+          <Checkbox
+            checked={
+              ticked === 0
+                ? false
+                : ticked === suggested.length
+                  ? true
+                  : "indeterminate"
+            }
+            disabled={!suggested.length || saving}
+            onCheckedChange={() => selectAll(ticked < suggested.length)}
+            label={t("courses.required.selectAll", {
+              selected: ticked,
+              total: suggested.length,
+            })}
+          />
+        )}
         <ul aria-busy={query.pending}>{view?.courses.map(item)}</ul>
         {view && view.electives.length > 0 && (
           <section className="requiredElectives">
@@ -253,20 +297,6 @@ export function RequiredCoursesDialog({
           </section>
         )}
         <div className="sheetActions">
-          <UiButton
-            type="button"
-            className="button"
-            title={t("courses.required.tryYearsHint")}
-            disabled={!view?.department || saving || query.pending}
-            onClick={() =>
-              void run(async () => {
-                await tryYears(view?.department ?? null);
-                close();
-              })
-            }
-          >
-            {t("courses.required.tryYears")}
-          </UiButton>
           <UiButton type="button" className="button" onClick={close}>
             {t("common.cancel")}
           </UiButton>

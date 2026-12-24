@@ -41,7 +41,7 @@ use catalog::*;
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 use plan::*;
-pub use plan::{AdoptedDraft, PlanAdd, PlanEdit, PlanHistoryState};
+pub use plan::{AdoptedDraft, OfferingRef, PlanEdit, PlanHistoryState};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -337,7 +337,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         WorkspaceIntent::decl(cfg),
         PlanEdit::decl(cfg),
         AdoptedDraft::decl(cfg),
-        PlanAdd::decl(cfg),
+        OfferingRef::decl(cfg),
         PlanHistoryState::decl(cfg),
         EditedRow::decl(cfg),
         WorkspaceChange::decl(cfg),

@@ -1817,11 +1817,11 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  */
 ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
-export type PlanEdit = { "kind": "add", termId: string, offerings: unknown[], } | { "kind": "addMany", adds: Array<PlanAdd>, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
+export type PlanEdit = { "kind": "add", termId: string, offerings: Array<OfferingRef>, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
 
 export type AdoptedDraft = { courseId: string, offeringId: string, };
 
-export type PlanAdd = { termId: string, offerings: unknown[], };
+export type OfferingRef = { id: string, };
 
 export type PlanHistoryState = { undo: number | null, redo: number | null, };
 
@@ -1992,39 +1992,13 @@ electivePassed: number, electivePlanned: number,
 /**
  * The department's study guide, which states how many credits it asks for.
  */
-guide: string | null, reads: Array<WorkspaceChange>, seq: number, };
+guide: string | null, 
+/**
+ * The year whose syllabus each quarter is read from (`catalog_years`).
+ */
+catalogYears: [number, number, number, number], reads: Array<WorkspaceChange>, seq: number, };
 
-export type RequiredPlanRequest = { 
-/**
- * The department, the person's own when absent.
- */
-department: string | null, };
-
-export type RequiredPlan = { years: Array<RequiredYear>, 
-/**
- * The admission year is not set, so no year of study is known: nothing
- * is tried until the person sets it.
- */
-needsAdmission: boolean, reads: Array<WorkspaceChange>, seq: number, };
-
-export type RequiredYear = { year: number, level: number, state: RequiredYearState, 
-/**
- * The class of each open required course that clashes least; each lands
- * in its own quarters of the year.
- */
-adds: Array<FinderCourse>, 
-/**
- * Required courses passed, planned, held as a candidate or attended, or
- * a trial to change already: left as they are.
- */
-placed: number, 
-/**
- * Required courses left to the person, by title: none with a weekly
- * time, none offered, none they may take, or in a quarter already over.
- */
-pending: Array<string>, };
-
-export type RequiredYearState = "planned" | "over" | "noCourses";
+export type Unsuggested = "untimed" | "begun";
 
 export type RequiredCourse = { code: string, title: string, status: RequiredStatus, 
 /**
@@ -2036,14 +2010,20 @@ terms: Array<string>,
  */
 classes: Array<FinderRowView>, 
 /**
- * The class that clashes least.
+ * The class that clashes least of those still to come with a weekly
+ * time, or the first of the rest for the person to take by hand.
  */
 picked: string | null, 
 /**
- * Added unless the person says otherwise. A thesis or seminar without a
- * weekly time is theirs to choose, and so is every elective.
+ * Added unless the person says otherwise, and by "Select all": `picked`
+ * is still to come and has a weekly time. Every elective is theirs to
+ * choose.
  */
 suggested: boolean, 
+/**
+ * Why an open required course is not `suggested`.
+ */
+unsuggested: Unsuggested | null, 
 /**
  * The guide recommends it (○).
  */
@@ -2054,7 +2034,7 @@ recommended: boolean, credits: number,
  */
 trial: string | null, };
 
-export type RequiredStatus = "open" | "passed" | "planned" | "ineligible" | "notOffered" | "needsChange";
+export type RequiredStatus = "open" | "passed" | "planned" | "held" | "ineligible" | "notOffered" | "needsChange";
 
 export type YearPlanRequest = { 
 /**
@@ -2085,8 +2065,10 @@ unpaired: Array<PlannedClass>,
  */
 years: Array<number>, 
 /**
- * The year's trial drafts by course id: those planned from an earlier
- * year's syllabus before their quarter's own was published.
+ * The year's drafts checked against its own syllabus, by course id:
+ * those planned from an earlier year's before their quarter's own was
+ * published, and this year's classes the school has moved to other
+ * quarters or dropped since they were planned.
  */
 trials: { [key in string]: TrialDraft }, 
 /**
@@ -2109,13 +2091,23 @@ termId: string,
 /**
  * The year whose syllabus it was planned from.
  */
-sourceYear: number, check: TrialCheck, };
+sourceYear: number, 
+/**
+ * Planned from an earlier year's syllabus; else a class of the year
+ * itself that the syllabus has moved or dropped since.
+ */
+fromEarlierYear: boolean, check: TrialCheck, 
+/**
+ * `check` disagrees with the draft: it keeps a mark until the person
+ * changes it (`TrialCheck::needs_change`).
+ */
+needsChange: boolean, };
 
 export type UnreadablePlan = { id: string, problem: PlanRowProblem, };
 
-export type PlanRowProblem = "noCourse" | "badTerm";
+export type PlanRowProblem = "noCourse" | "badTerm" | "badOffering";
 
-export type TrialCheck = { "kind": "unpublished" } | { "kind": "matches", class: FinderCourse, } | { "kind": "changed", class: FinderCourse, } | { "kind": "classGone" } | { "kind": "notOffered" };
+export type TrialCheck = { "kind": "unpublished" } | { "kind": "matches", class: FinderCourse, } | { "kind": "changed", class: FinderCourse, } | { "kind": "unclear" } | { "kind": "classGone" } | { "kind": "notOffered" };
 
 export type QuarterPlan = { termId: string, 
 /**

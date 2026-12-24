@@ -52,7 +52,7 @@ type MeetingRow = {
   room: string;
 };
 
-export type CourseDraft = {
+type CourseDraft = {
   title: string;
   code: string;
   instructor: string;
@@ -525,7 +525,7 @@ export function CourseEditor({
   );
 }
 
-export type EventDraft = Pick<
+type EventDraft = Pick<
   PersonalEvent,
   "title" | "room" | "days" | "startTime" | "endTime" | "color"
 >;

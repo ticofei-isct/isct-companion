@@ -7,6 +7,7 @@ import {
   CircleHelp,
   Eye,
   EyeOff,
+  Minus,
   Search,
   X,
 } from "lucide-react";
@@ -462,7 +463,11 @@ export function Checkbox({
         aria-describedby={description ? `${id}-description` : undefined}
       >
         <Check.Indicator>
-          <CheckGlyph size={14} strokeWidth={2} aria-hidden />
+          {props.checked === "indeterminate" ? (
+            <Minus size={14} strokeWidth={2} aria-hidden />
+          ) : (
+            <CheckGlyph size={14} strokeWidth={2} aria-hidden />
+          )}
         </Check.Indicator>
       </Check.Root>
       {label && (

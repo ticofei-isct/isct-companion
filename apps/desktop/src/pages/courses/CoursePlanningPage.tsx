@@ -5,7 +5,7 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useFinder } from "./useFinder";
-import { requiredPlan, type FinderRowView } from "../../platform/finder-query";
+import type { FinderRowView } from "../../platform/finder-query";
 import { notify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
@@ -364,11 +364,30 @@ export function CoursePlanningPage({
               trial={trials?.[panelCourse.id]}
               adoptTrial={
                 panelDraft
-                  ? (offeringId) =>
-                      plan.adopt(
-                        [{ courseId: panelCourse.id, offeringId }],
-                        closePanel(panelCourse.id),
-                      )
+                  ? (offering) => {
+                      const trial = trials?.[panelCourse.id];
+                      const done = closePanel(panelCourse.id);
+                      // Only a matching class is adopted as it is; one at a
+                      // new time is the person's own class change.
+                      if (trial?.check.kind === "matches")
+                        plan.adopt(
+                          [
+                            {
+                              courseId: panelCourse.id,
+                              offeringId: offering.id,
+                            },
+                          ],
+                          done,
+                        );
+                      else
+                        plan.changeClass(
+                          panelCourse.id,
+                          panelCourse.title,
+                          offering,
+                          trial?.termId,
+                          done,
+                        );
+                    }
                   : undefined
               }
               draft={
@@ -382,8 +401,8 @@ export function CoursePlanningPage({
                         plan.changeClass(
                           panelCourse.id,
                           panelCourse.title,
-                          panelMove,
                           course,
+                          panelMove.draftTerm,
                         ),
                       moveTo: (to) =>
                         panelMove &&
@@ -540,12 +559,7 @@ export function CoursePlanningPage({
           term={courseTerm}
           close={() => setAddingRequired(false)}
           add={addRequiredCourses}
-          changeClass={(courseId, offeringId) =>
-            plan.adoptNow([{ courseId, offeringId }])
-          }
-          tryYears={async (department) =>
-            plan.tryRequired(await requiredPlan({ department }))
-          }
+          changeClass={plan.changeClass}
           openWeb={openWeb}
         />
       )}

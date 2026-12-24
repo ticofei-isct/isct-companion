@@ -16,7 +16,7 @@ import type {
   TimetableAxis,
   TrialDraft,
 } from "../../generated/persistence";
-import { trialMismatch, trialText } from "../../lib/trial";
+import { trialText } from "../../lib/trial";
 
 export const dayNames: MessageKey[] = [
   "common.weekdayLong.monday",
@@ -335,10 +335,11 @@ export function WeekTimetable({
                 ? t("timetable.notTheUsualRoom", { room: block.usualRoom })
                 : undefined;
               const times = `${block.startTime}–${block.endTime}`;
-              const mismatch = block.trial && trialMismatch(block.trial);
+              const mismatch = block.trial?.needsChange;
+              const trial = block.trial?.fromEarlierYear;
               const summary = [
                 block.title,
-                block.trial && t("timetable.trial"),
+                trial && t("timetable.trial"),
                 block.candidate && t("timetable.candidate"),
                 block.attending && t("timetable.attending"),
                 block.trial && trialText(block.trial),
@@ -361,7 +362,7 @@ export function WeekTimetable({
               // trial first, then its state.
               const state = (
                 <>
-                  {block.trial && (
+                  {trial && (
                     <span className="ttExamTag ttStateTag">
                       {t("timetable.trial")}
                     </span>

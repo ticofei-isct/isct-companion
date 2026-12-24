@@ -450,6 +450,7 @@ textarea.uiInput {
   color: var(--accent-ink);
 }
 .uiCheckbox[data-state="checked"],
+.uiCheckbox[data-state="indeterminate"],
 .uiRadio[data-state="checked"] {
   background: var(--accent);
   border-color: var(--accent);

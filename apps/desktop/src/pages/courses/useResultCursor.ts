@@ -6,7 +6,7 @@ import { usePlannerSides } from "./sides";
 
 /** A course of the search results and one of its cells: `finderCellId`'s
  * column, 0 its tick, 1 the course, 2 its Add. */
-export type ResultCell = { index: number; column: number };
+type ResultCell = { index: number; column: number };
 
 /**
  * The course the arrow keys are on in the search results, and its cell. The

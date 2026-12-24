@@ -39,6 +39,7 @@ import {
   STANDING,
   ConditionTag,
   pillLabel,
+  BorrowedCatalog,
 } from "./FinderParts";
 import { termLabel } from "../../lib/academic";
 
@@ -602,21 +603,7 @@ export function CourseFinder({
       <div className="finderStatus">
         {/* Quarters the school has not published yet, by the year that
             stands in for them. */}
-        {[...new Set(view?.catalogYears)]
-          .filter((catalogYear) => catalogYear !== year)
-          .map((catalogYear) => (
-            <span key={catalogYear}>
-              {t("courses.finder.borrowedCatalog", {
-                year,
-                catalogYear,
-                quarters: view!.catalogYears
-                  .flatMap((source, index) =>
-                    source === catalogYear ? [`${index + 1}Q`] : [],
-                  )
-                  .join(" "),
-              })}
-            </span>
-          ))}
+        <BorrowedCatalog year={year} catalogYears={view?.catalogYears} />
         {/* No count until Core has searched: "0 courses" would read as an
             empty catalog. */}
         {view && (
