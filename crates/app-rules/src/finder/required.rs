@@ -477,11 +477,13 @@ pub fn required_year(
 
 /// One class of each course: the one that meets the fewest courses, on the
 /// timetable or picked here, then one taught in the content language. Each
-/// pick is judged again against the others until none moves.
+/// pick is judged again against the others for three rounds.
 fn least_clashing(open: &[(usize, &[FinderRowView])], language: &str) -> Vec<(usize, usize)> {
     let mut picks: Vec<Option<usize>> = vec![None; open.len()];
-    // Three rounds settle a department's list; a tie never moves a pick, so
-    // more would only repeat.
+    // Three rounds bound the work; they do not promise the fewest clashes.
+    // Four courses of two slots each can still lose a clash in a fourth
+    // round. The clashes left stay marked on the plan, where the person
+    // changes a class by hand.
     for _ in 0..3 {
         for course in 0..open.len() {
             let rows = open[course].1;
