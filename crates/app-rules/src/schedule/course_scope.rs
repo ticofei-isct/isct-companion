@@ -1,7 +1,7 @@
 //! Which quarters a course belongs to: its placements, its LMS quarters and
 //! the term it was saved in.
 use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
-use crate::school::syllabus::valid_offering;
+use crate::schedule::plan_rows::{plan_rows, OfferingId};
 use crate::workspace::records::{array, enrolled, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,10 +27,11 @@ fn visible_courses(workspace: &Value) -> impl Iterator<Item = &Value> {
 /// The courses the live plan items of `term` name, registered or not: what a
 /// plan edit may act on. A registered one is no draft (`plan_states`).
 pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
-    array(workspace, "planItems")
-        .iter()
-        .filter(|row| visible(row) && row["termId"] == term)
-        .filter_map(|row| text(row, "courseId"))
+    plan_rows(workspace)
+        .drafts
+        .into_iter()
+        .filter(|draft| draft.term_id == term)
+        .map(|draft| draft.course_id)
         .collect()
 }
 
@@ -97,18 +98,15 @@ impl PlanState {
 pub fn plan_states<'a>(workspace: &'a Value, term: &str) -> HashMap<&'a str, PlanState> {
     let enrolled = enrolled_courses(workspace, term);
     let mut states = HashMap::new();
-    for row in array(workspace, "planItems")
-        .iter()
-        .filter(|row| visible(row) && row["termId"] == term)
-    {
-        let Some(id) = text(row, "courseId").filter(|id| !enrolled.contains(id)) else {
+    for draft in plan_rows(workspace).drafts {
+        if draft.term_id != term || enrolled.contains(draft.course_id) {
             continue;
-        };
+        }
         // Of two records of one draft, the one not simply chosen says what
         // it is.
-        let state = PlanState::of(row);
+        let state = draft.state;
         states
-            .entry(id)
+            .entry(draft.course_id)
             .and_modify(|kept| {
                 if *kept == PlanState::Planned {
                     *kept = state;
@@ -166,22 +164,15 @@ pub(crate) fn placement_actions(
                     plan_state,
                     owned,
                     timetable,
-                    borrowed_year: plan_state
-                        .and_then(|_| offering_year(course))
-                        .filter(|year| !term.starts_with(&format!("{year}-"))),
                 },
             ))
         })
         .collect()
 }
 
-/// The academic year a school offering number starts with.
-fn offering_year(course: &Value) -> Option<u16> {
-    text(course, "offeringId")
-        .filter(|id| valid_offering(id))?
-        .get(..4)?
-        .parse()
-        .ok()
+/// The academic year a row's school offering number starts with.
+pub fn offering_year(course: &Value) -> Option<u16> {
+    OfferingId::parse(text(course, "offeringId")?).map(OfferingId::year)
 }
 
 fn saved_term(course: &Value) -> Option<&str> {
@@ -333,7 +324,4 @@ pub struct CoursePlacementActions {
     /// be deleted. The school sets the rest of any other course.
     pub owned: bool,
     pub timetable: Option<CourseTimetableControl>,
-    /// The year of the syllabus this draft is planned from, when the term's
-    /// own year had none: its times and rooms are that year's.
-    pub borrowed_year: Option<u16>,
 }

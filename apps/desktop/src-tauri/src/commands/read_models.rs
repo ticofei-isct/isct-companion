@@ -35,6 +35,17 @@ pub(crate) async fn required_courses(
 }
 
 #[tauri::command]
+pub(crate) async fn required_plan(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    request: app_core::views::RequiredPlanRequest,
+) -> Result<app_core::views::RequiredPlan, CommandError> {
+    require_local_main(&webview)?;
+    let core = core_ports::core(&app);
+    run_read_command(move || core.required_plan(request).map_err(CommandError::from)).await
+}
+
+#[tauri::command]
 pub(crate) async fn year_plan(
     webview: tauri::Webview,
     app: tauri::AppHandle,

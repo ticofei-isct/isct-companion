@@ -1,7 +1,7 @@
 use super::*;
 use app_rules::{
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
-    schedule::course_scope::PlanState,
+    schedule::course_scope::{offering_year, PlanState},
     text::locale::ContentLanguage,
     workspace::{
         records::string,
@@ -73,6 +73,42 @@ pub(super) fn replace_catalog_plan(
         forget_unplaced_notes(write, current, &[course_id.into()], &removed)?;
     }
     Ok(())
+}
+
+/// Makes a trial draft of the year of `term_id`, planned from an earlier
+/// year's offering, a draft of `offering_id`, a class of that year, from the
+/// quarter it opens in (`replace_catalog_plan`).
+pub(super) fn adopt_trial_plan(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    term_id: &str,
+    AdoptedDraft {
+        course_id,
+        offering_id,
+    }: AdoptedDraft,
+) -> Result<(), DataError> {
+    let year = validate_term(term_id)?.year;
+    let plans = write.rows("plan_items")?;
+    let draft = plans
+        .iter()
+        .filter(|row| is_live(row) && row["courseId"] == course_id.as_str())
+        .filter(|row| string(row, "termId").is_ok_and(|term| term.starts_with(&term_id[..5])))
+        .min_by_key(|row| row["termId"].as_str())
+        .ok_or_else(|| DataError::conflict("this draft is no longer planned"))?;
+    let draft_term = string(draft, "termId")?.to_owned();
+    if offering_year(draft).is_none_or(|from| i32::from(from) >= year) {
+        return Err("only a draft planned from an earlier year's syllabus is adopted".into());
+    }
+    let class = json!({ "offeringId": offering_id });
+    if offering_year(&class).map(i32::from) != Some(year) {
+        return Err("a trial draft becomes a class of its own year".into());
+    }
+    replace_catalog_plan(
+        write,
+        current,
+        (&course_id, &draft_term),
+        (&offering_id, &draft_term),
+    )
 }
 
 /// The academic year an offering belongs to (its catalog's, else the year it

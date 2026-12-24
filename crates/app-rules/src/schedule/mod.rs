@@ -8,6 +8,7 @@ pub mod tasks;
 
 pub mod course_rooms;
 pub mod course_scope;
+pub mod plan_rows;
 pub mod school_reads;
 
 pub mod agenda_layout;

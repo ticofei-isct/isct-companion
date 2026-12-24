@@ -1,5 +1,6 @@
 //! A year's plan as the planner weighs it, in two reads: what each quarter
-//! adds up to (`year_plan`, always on screen), and the clashes as choices
+//! adds up to and how its trial drafts stand (`year_plan`, always on screen),
+//! and the clashes as choices
 //! with where each draft can move (`year_choices`), which weighs every other
 //! year of study and is read only while the clash list or a draft's panel
 //! is open.
@@ -7,20 +8,26 @@ use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
-use crate::finder::personal::{admission_year, meet_together, recommendation, FinderPersonal};
+use crate::finder::personal::{
+    admission_year, meet_together, recommendation, weekly, FinderPersonal,
+};
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
 use crate::schedule::course_scope::{plan_states, PlanState};
 use crate::schedule::credits::{planned_credits, PlannedClass};
 use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
+use crate::schedule::plan_rows::{
+    offering_quarters, plan_rows, OfferingId, PlanRows, UnreadablePlan,
+};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text_or_empty as text, visible};
+use crate::workspace::records::{array, text_or_empty as text};
 use crate::workspace::study_profile::{CourseEligibilityStatus, PlannedTerm};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -51,9 +58,57 @@ pub struct YearPlan {
     /// The years of study a course can be planned into, this one among them,
     /// none already over.
     pub years: Vec<i32>,
+    /// The year's trial drafts by course id: those planned from an earlier
+    /// year's syllabus before their quarter's own was published.
+    pub trials: BTreeMap<String, TrialDraft>,
+    /// Plan rows the planner could not read; the rest of the plan reads on
+    /// without them.
+    pub unreadable: Vec<UnreadablePlan>,
     pub reads: Vec<WorkspaceChange>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
+}
+
+/// A draft planned from an earlier year's syllabus. It keeps the times it was
+/// planned with until the person changes it; once its quarter's own syllabus
+/// is published, `check` says how the two compare.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TrialDraft {
+    /// Its quarter, the first for a course over several.
+    pub term_id: String,
+    /// The year whose syllabus it was planned from.
+    pub source_year: u16,
+    pub check: TrialCheck,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum TrialCheck {
+    /// Its quarter's own syllabus is not published yet.
+    Unpublished,
+    /// A class of the subject meets in the same quarters at the same times:
+    /// the draft can become a draft of it as it is.
+    Matches {
+        #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
+        class: Arc<Value>,
+    },
+    /// Its class meets in other quarters or at other times now.
+    Changed {
+        #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
+        class: Arc<Value>,
+    },
+    /// Its class is not offered, but others of the subject are: the draft's
+    /// `YearChoices::moves` lists them.
+    ClassGone,
+    /// The year offers no class of the subject.
+    NotOffered,
 }
 
 /// A year's clashes as choices, and where each of its drafts can go.
@@ -148,9 +203,14 @@ pub struct ClashMember {
     pub draft_term: Option<String>,
 }
 
-pub fn year_plan(workspace: &Value, request: &YearPlanRequest) -> Result<YearPlan, RuleError> {
+pub fn year_plan(
+    workspace: &Value,
+    catalog: &FinderCatalog,
+    request: &YearPlanRequest,
+) -> Result<YearPlan, RuleError> {
     let year = Term::parse(&request.term)?.year;
     let credits = planned_credits(workspace, year);
+    let rows = plan_rows(workspace);
     Ok(YearPlan {
         quarters: credits
             .quarters
@@ -167,9 +227,128 @@ pub fn year_plan(workspace: &Value, request: &YearPlanRequest) -> Result<YearPla
         attending: credits.attending,
         unpaired: credits.unpaired,
         years: study_years(workspace, year).collect(),
+        trials: trials(workspace, &rows, catalog, year),
+        unreadable: rows.unreadable,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
+}
+
+impl TrialCheck {
+    /// Its quarter's own syllabus disagrees with it: the person changes it.
+    pub fn needs_change(&self) -> bool {
+        matches!(
+            self,
+            Self::Changed { .. } | Self::ClassGone | Self::NotOffered
+        )
+    }
+}
+
+/// The year's drafts planned from an earlier year's syllabus, each checked
+/// against its quarter's own once that is published. A class of the same
+/// subject in the same quarters at the same times is the same class to the
+/// person, whatever its number; one with the same code elsewhere has moved.
+pub(crate) fn trials(
+    workspace: &Value,
+    rows: &PlanRows<'_>,
+    catalog: &FinderCatalog,
+    year: i32,
+) -> BTreeMap<String, TrialDraft> {
+    let mut drafts: Vec<_> = rows.of_year(year).collect();
+    drafts.sort_by_key(|draft| draft.term.quarter);
+    let mut quarters = HashMap::<&str, BTreeSet<u8>>::new();
+    for draft in &drafts {
+        quarters
+            .entry(draft.course_id)
+            .or_default()
+            .insert(draft.term.quarter);
+    }
+    let mut found = BTreeMap::new();
+    for draft in drafts {
+        let course_id = draft.course_id;
+        let Some(source_year) = draft.offering.map(OfferingId::year) else {
+            continue;
+        };
+        if i32::from(source_year) >= year || found.contains_key(course_id) {
+            continue;
+        }
+        let course = course_of(workspace, course_id);
+        let code = course.map_or("", |course| text(course, "code"));
+        let check = if !catalog.publishes(year, draft.term.quarter) || code.is_empty() {
+            TrialCheck::Unpublished
+        } else {
+            let draft = (&quarters[course_id], draft_slots(course));
+            let classes = catalog.classes(code);
+            let own: Vec<_> = classes
+                .iter()
+                .filter(|class| class.course["year"].as_i64() == Some(i64::from(year)))
+                .map(|class| &class.course)
+                .collect();
+            let same_place = |class: &&&Arc<Value>| {
+                (&offering_quarters(class), class_slots(class)) == (draft.0, draft.1.clone())
+            };
+            let same_code = |class: &&&Arc<Value>| text(class, "code") == code;
+            if let Some(class) = own.iter().filter(same_place).max_by_key(same_code) {
+                TrialCheck::Matches {
+                    class: Arc::clone(class),
+                }
+            } else if let Some(class) = own.iter().find(same_code) {
+                TrialCheck::Changed {
+                    class: Arc::clone(class),
+                }
+            } else if classes.is_empty() {
+                TrialCheck::NotOffered
+            } else {
+                TrialCheck::ClassGone
+            }
+        };
+        found.insert(
+            course_id.to_owned(),
+            TrialDraft {
+                term_id: draft.term_id.to_owned(),
+                source_year,
+                check,
+            },
+        );
+    }
+    found
+}
+
+/// The course on the plan with this id.
+fn course_of<'a>(workspace: &'a Value, id: &str) -> Option<&'a Value> {
+    array(workspace, "courses")
+        .iter()
+        .find(|course| text(course, "id") == id)
+}
+
+/// A draft's weekly slots as it was planned: day, first and last period.
+fn draft_slots(course: Option<&Value>) -> BTreeSet<(u64, u64, u64)> {
+    let meetings = course.map_or(&[][..], |course| array(course, "meetings"));
+    meetings
+        .iter()
+        .flat_map(|meeting| {
+            let periods = array(meeting, "periods");
+            let first = periods.first().and_then(Value::as_u64);
+            let last = periods.last().and_then(Value::as_u64);
+            array(meeting, "days")
+                .iter()
+                .filter_map(move |day| Some((day.as_u64()?, first?, last?)))
+        })
+        .collect()
+}
+
+/// An offering's weekly slots as `draft_slots` reads a draft's.
+fn class_slots(offering: &Value) -> BTreeSet<(u64, u64, u64)> {
+    weekly(offering)
+        .filter_map(|slot| {
+            let periods = array(slot, "periods");
+            Some((
+                slot["day"].as_u64()?,
+                periods.first()?.as_u64()?,
+                periods.last()?.as_u64()?,
+            ))
+        })
+        .collect()
 }
 
 pub fn year_choices(
@@ -293,12 +472,9 @@ fn moves(
     term: &str,
 ) -> Result<BTreeMap<String, PlanMove>, RuleError> {
     let year = Term::parse(term)?.year;
-    let prefix = format!("{year}-");
-    let mut drafts: Vec<_> = array(workspace, "planItems")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId").starts_with(&prefix))
-        .collect();
-    drafts.sort_by_key(|row| text(row, "termId") != term);
+    let rows = plan_rows(workspace);
+    let mut drafts: Vec<_> = rows.of_year(year).collect();
+    drafts.sort_by_key(|draft| draft.term_id != term);
     if drafts.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -317,14 +493,16 @@ fn moves(
     // Who may take a course is read once per quarter, for every draft.
     let mut eligibility = HashMap::new();
     let mut moves = BTreeMap::new();
-    for row in drafts {
-        let (course_id, offering_id) = (text(row, "courseId"), text(row, "offeringId"));
-        if course_id.is_empty() || offering_id.is_empty() || moves.contains_key(course_id) {
+    for draft in drafts {
+        let course_id = draft.course_id;
+        let Some(offering_id) = draft.offering.map(OfferingId::as_str) else {
+            continue;
+        };
+        if moves.contains_key(course_id) {
             continue;
         }
         let offering = catalog.offering(offering_id).map(|c| c.course.as_ref());
-        let draft_term = text(row, "termId");
-        let quarter = Term::parse(draft_term)?.quarter;
+        let (draft_term, quarter) = (draft.term_id, draft.term.quarter);
         let targets = tables
             .iter()
             .zip(&first_quarters)
@@ -350,7 +528,12 @@ fn moves(
                 MoveTarget { term_id, clashes }
             })
             .collect();
-        let code = offering.map_or("", |offering| text(offering, "code"));
+        // A class the catalog no longer lists (its year's own syllabus came
+        // out without it) keeps its code on the plan: the subject's other
+        // classes are still the way out.
+        let code = offering
+            .or(course_of(workspace, course_id))
+            .map_or("", |course| text(course, "code"));
         moves.insert(
             course_id.to_owned(),
             PlanMove {
@@ -400,9 +583,10 @@ fn member(
     term: &str,
     block: Occurrence,
 ) -> ClashMember {
-    let course = array(workspace, "courses")
-        .iter()
-        .find(|course| course["id"].as_str() == block.course_id.as_deref());
+    let course = block
+        .course_id
+        .as_deref()
+        .and_then(|id| course_of(workspace, id));
     let code = course.map_or("", |course| text(course, "code"));
     let offering = course.and_then(|course| course["offeringId"].as_str());
     let draft = block

@@ -29,6 +29,7 @@ import {
 } from "../../components/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
+import type { YearPlan } from "../../generated/persistence";
 import type { EventSlot } from "../../store/course-editors";
 
 import { useCourseNote } from "../../components/timetable/CourseNoteEditor";
@@ -87,6 +88,8 @@ function CoursesBody({
   register,
   academic,
   copyEvents,
+  trials,
+  notice,
 }: {
   data: Workspace;
   currentTerm: TermId;
@@ -134,6 +137,11 @@ function CoursesBody({
   register?: (term: TermId) => void;
   /** GPA / credits summary opened from the top toolbar. */
   academic?: ReactNode;
+  /** The year's trial drafts by course id, as Core checks them: each block
+   * of one is tagged, and marked when it needs changing. */
+  trials?: YearPlan["trials"];
+  /** A notice under the toolbar, about the plan as a whole. */
+  notice?: ReactNode;
 }) {
   // The quarter shows at once from its cached view; saving it as the
   // selected quarter waits until the person stays on one. The save is a
@@ -198,7 +206,14 @@ function CoursesBody({
   const allColumns = planningColumns(
     planning,
     term === currentTerm ? tokyoDate(new Date(now)) : undefined,
-  );
+  ).map((day) => ({
+    ...day,
+    blocks: day.blocks.map((block) => {
+      const trial =
+        block.kind === "course" && trials?.[block.courseId ?? block.id];
+      return trial ? { ...block, trial } : block;
+    }),
+  }));
   // Five days still show a weekend day the quarter meets on (Core's
   // `weekLength`).
   const columns =
@@ -355,6 +370,7 @@ function CoursesBody({
           />
         </div>
       </div>
+      {notice}
       <div className="coursesBody" data-sidebar-collapsed={finderFolded}>
         <ResizableWorkspace
           id="planner"

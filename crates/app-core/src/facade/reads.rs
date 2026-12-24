@@ -9,8 +9,8 @@ use crate::{
 };
 use app_rules::{
     finder::{
-        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearChoices, YearPlan,
-        YearPlanRequest,
+        FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, RequiredPlan,
+        RequiredPlanRequest, YearChoices, YearPlan, YearPlanRequest,
     },
     views::{query::WorkspaceQuery, widgets::WidgetDestination},
 };
@@ -35,6 +35,15 @@ impl Core {
         request: RequiredCoursesRequest,
     ) -> Result<RequiredCourses, ReadModelError> {
         self.finder.required(&self.store, request)
+    }
+
+    /// The department's required courses tried in the years of study they
+    /// belong to.
+    pub fn required_plan(
+        &self,
+        request: RequiredPlanRequest,
+    ) -> Result<RequiredPlan, ReadModelError> {
+        self.finder.required_plan(&self.store, request)
     }
 
     /// What the quarters of the year on screen add up to.

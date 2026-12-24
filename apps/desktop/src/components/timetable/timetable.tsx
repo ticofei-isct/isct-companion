@@ -14,7 +14,9 @@ import type {
   GridSlot,
   SessionMark,
   TimetableAxis,
+  TrialDraft,
 } from "../../generated/persistence";
+import { trialMismatch, trialText } from "../../lib/trial";
 
 export const dayNames: MessageKey[] = [
   "common.weekdayLong.monday",
@@ -78,6 +80,9 @@ export type Block = {
   candidate?: boolean | null;
   /** A class attended without registering: held like any other, tagged. */
   attending?: boolean | null;
+  /** A draft planned from an earlier year's syllabus: tagged, and marked
+   * when its quarter's own syllabus disagrees. */
+  trial?: TrialDraft | null;
   /** Core's place for the block on the period grid (`GridSlot`). */
   grid?: GridSlot | null;
   /** Core's current mark for the session menu; absent when it takes none. */
@@ -330,10 +335,13 @@ export function WeekTimetable({
                 ? t("timetable.notTheUsualRoom", { room: block.usualRoom })
                 : undefined;
               const times = `${block.startTime}–${block.endTime}`;
+              const mismatch = block.trial && trialMismatch(block.trial);
               const summary = [
                 block.title,
+                block.trial && t("timetable.trial"),
                 block.candidate && t("timetable.candidate"),
                 block.attending && t("timetable.attending"),
+                block.trial && trialText(block.trial),
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
@@ -346,18 +354,28 @@ export function WeekTimetable({
                 .join(" · ");
               // The block's own title explains the mark: one hint per block,
               // none nested inside it.
-              const sourceChanged = block.sourceChanged && (
+              const sourceChanged = (block.sourceChanged || mismatch) && (
                 <span className="ttSourceChanged">!</span>
               );
-              // What a draft is says so before its title, as an exam does.
-              const state = (block.candidate || block.attending) && (
-                <span className="ttExamTag ttStateTag">
-                  {t(
-                    block.candidate
-                      ? "timetable.candidate"
-                      : "timetable.attending",
+              // What a draft is says so before its title, as an exam does: a
+              // trial first, then its state.
+              const state = (
+                <>
+                  {block.trial && (
+                    <span className="ttExamTag ttStateTag">
+                      {t("timetable.trial")}
+                    </span>
                   )}
-                </span>
+                  {(block.candidate || block.attending) && (
+                    <span className="ttExamTag ttStateTag">
+                      {t(
+                        block.candidate
+                          ? "timetable.candidate"
+                          : "timetable.attending",
+                      )}
+                    </span>
+                  )}
+                </>
               );
               const button = (
                 <UiButton
@@ -371,6 +389,7 @@ export function WeekTimetable({
                     cancelled ? "cancelled" : "",
                     block.quiz ? "quiz" : "",
                     block.sourceChanged ? "sourceChanged" : "",
+                    mismatch ? "trialMismatch" : "",
                     compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",
                   ]

@@ -945,6 +945,145 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     assert_eq!(elective("attending"), (json!("open"), 0.0));
     assert_eq!(elective("candidate"), (json!("open"), 0.0));
     assert_eq!(elective("planned"), (json!("planned"), 2.0));
+
+    // Tried in the years of study at once: the second year takes the 200
+    // level and the third the 300, from each year's own catalog.
+    use app_rules::finder::{required_plan_years, required_year, RequiredYear};
+    assert_eq!(
+        required_plan_years(&workspace),
+        Some([(2026, 200), (2027, 300)])
+    );
+    assert_eq!(required_plan_years(&json!({})), None);
+    let tried = |workspace: &Value, target| {
+        let year = required_year(workspace, &catalog, &personal, target, None).unwrap();
+        let RequiredYear {
+            state,
+            adds,
+            placed,
+            pending,
+            ..
+        } = year;
+        let adds: Vec<_> = adds
+            .iter()
+            .map(|class| text(class, "id").to_owned())
+            .collect();
+        (
+            serde_json::to_value(state).unwrap(),
+            adds,
+            placed,
+            pending.len(),
+        )
+    };
+    // The open ones with a weekly time; passed and planned ones are left, and
+    // one without a time or a class waits for the person.
+    assert_eq!(
+        tried(&workspace, (2026, 200)),
+        (
+            json!("planned"),
+            vec!["202600002".into(), "202600003".into()],
+            2,
+            2
+        )
+    );
+    assert_eq!(
+        tried(&workspace, (2026, 300)),
+        (json!("planned"), vec!["202600007".into()], 0, 0)
+    );
+    // A level the guide does not list is not filled with another; a year
+    // over takes nothing.
+    assert_eq!(tried(&workspace, (2026, 400)).0, json!("noCourses"));
+    assert_eq!(tried(&workspace, (2025, 200)).0, json!("over"));
+    // A candidate keeps its course out of the adds, and so does a quarter
+    // that has begun.
+    let mut held = workspace.clone();
+    held["courses"].as_array_mut().unwrap().push(
+        json!({"id":"kept","code":"TSE.A201-01","termId":"2026-1Q","offeringId":"202600001"}),
+    );
+    held["planItems"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"k","termId":"2026-1Q","courseId":"kept","offeringId":"202600001","state":"candidate"}));
+    assert_eq!(
+        tried(&held, (2026, 200)),
+        (json!("planned"), vec!["202600003".into()], 3, 2)
+    );
+    let mut later = workspace.clone();
+    later["currentTerm"] = json!("2026-2Q");
+    assert_eq!(tried(&later, (2026, 200)).1, Vec::<String>::new());
+
+    // A trial its quarter's own syllabus disagrees with is to change, to one
+    // of the year's classes: TSE.A201-02 is gone in 2027.
+    let mut own = class("202700001", "TSE.A201-01", "1Q", Some((1, [1, 2])));
+    own["year"] = 2027.into();
+    let next = FinderCatalog::new(
+        [2027; 4],
+        vec![own],
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
+    );
+    let mut trial = workspace.clone();
+    trial["courses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"trial","code":"TSE.A201-02","termId":"2027-1Q",
+        "offeringId":"202600002","meetings":[{"days":[2],"periods":[1,2]}]}));
+    trial["planItems"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"t","termId":"2027-1Q","courseId":"trial","offeringId":"202600002"}));
+    let personal = FinderPersonal::new(&trial, &next, "2027-1Q").unwrap();
+    let request = serde_json::from_value(json!({"term":"2027-1Q","level":200})).unwrap();
+    let found = required_courses(&trial, &next, &personal, &request).unwrap();
+    let course = found
+        .courses
+        .iter()
+        .find(|row| row.code == "TSE.A201")
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(course.status).unwrap(),
+        json!("needsChange")
+    );
+    assert_eq!(course.trial.as_deref(), Some("trial"));
+    assert_eq!(ids(&course.classes), ["202700001"]);
+}
+
+/// A plan row the planner cannot read is named with its problem, and the
+/// rest of the year reads on: a quarter that is no quarter used to fail the
+/// year's moves whole.
+#[test]
+fn an_unreadable_plan_row_is_named_and_the_rest_reads_on() {
+    let offerings = [
+        class("202600001", "TSE.A201-01", "1Q", Some((1, [1, 2]))),
+        class("202600002", "TSE.A201-02", "1Q", Some((2, [1, 2]))),
+    ];
+    let workspace = json!({
+        "currentTerm":"2026-1Q",
+        "courses":[{"id":"a","code":"TSE.A201-01","termId":"2026-1Q","offeringId":"202600001"}],
+        "memberships":[],
+        "planItems":[
+            {"id":"good","termId":"2026-1Q","courseId":"a","offeringId":"202600001"},
+            {"id":"no-course","termId":"2026-1Q","courseId":"","offeringId":"202600002"},
+            {"id":"bad-term","termId":"2026-5Q","courseId":"a","offeringId":"202600001"}
+        ],
+    });
+    let catalog = FinderCatalog::new(
+        [2026; 4],
+        offerings.to_vec(),
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
+    );
+    let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
+    let request: YearPlanRequest = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
+    let plan = year_plan(&workspace, &catalog, &request).unwrap();
+    assert_eq!(
+        serde_json::to_value(&plan.unreadable).unwrap(),
+        json!([
+            {"id":"no-course","problem":"noCourse"},
+            {"id":"bad-term","problem":"badTerm"}
+        ])
+    );
+    let choices = year_choices(&workspace, &catalog, &personal, &request).unwrap();
+    assert_eq!(ids(&choices.moves["a"].classes), ["202600002"]);
 }
 
 #[test]
@@ -1106,6 +1245,155 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
 
 // The view a search reads carries only what its changes feed; without the
 // study guide in it the finder has no marks and no required courses.
+/// A draft planned from last year's syllabus is a trial while its quarter's
+/// own is not out. Once it is, each trial is checked against it: the same
+/// subject in the same quarter at the same times matches, the same class
+/// elsewhere has changed, and a class the year dropped still lists the
+/// subject's others (the plan's own code finds them once the catalog no
+/// longer has the old class). The matches become the year's classes in one
+/// step Undo takes back, keeping their state and note.
+#[test]
+fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
+    use crate::workspace::{
+        tests::mutate, AdoptedDraft, PlanEdit, WorkspaceIntent, WorkspaceService,
+    };
+    let last_year = [
+        class("202600001", "TSE.A201", "1Q", Some((1, [1, 2]))),
+        class("202600002", "TSE.A202", "1Q", Some((2, [3, 4]))),
+        class("202600003", "TSE.A203-01", "1Q", Some((3, [1, 2]))),
+        class("202600004", "TSE.A204", "1Q", Some((4, [1, 2]))),
+        class("202600005", "TSE.A205", "3Q", Some((1, [5, 6]))),
+    ];
+    let store = app_local::test_support::data("trial-drafts");
+    store.catalog_upsert_offerings(&last_year).unwrap();
+    let service = WorkspaceService::new(store.clone());
+    let cache = FinderCache::default();
+    let edit = |edit| WorkspaceIntent::EditPlan { edit };
+    mutate(
+        &service,
+        edit(PlanEdit::Add {
+            term_id: "2027-1Q".into(),
+            offerings: last_year.to_vec(),
+        }),
+    );
+    // The course each offering is planned as, and its draft's state.
+    let planned = |offering: &str| {
+        let workspace = service.read_back().unwrap().workspace;
+        let plan = workspace["planItems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|plan| plan["deletedAt"].is_null() && plan["offeringId"] == offering)
+            .cloned();
+        plan.map(|plan| (text(&plan, "courseId").to_owned(), PlanState::of(&plan)))
+    };
+    let course = |offering: &str| planned(offering).unwrap().0;
+    let request = || serde_json::from_value(json!({"term":"2027-1Q"})).unwrap();
+    // Each trial as "offering kind class", by the offering it was planned from.
+    let checks = || -> Vec<String> {
+        let trials = cache.year_plan(&store, request()).unwrap().trials;
+        let mut found: Vec<_> = last_year
+            .iter()
+            .filter_map(|row| {
+                let trial = trials.get(&planned(text(row, "id"))?.0)?;
+                assert_eq!(trial.source_year, 2026);
+                let trial = serde_json::to_value(trial).unwrap();
+                let class = trial["check"]["class"]["id"].as_str().unwrap_or("-");
+                let kind = trial["check"]["kind"].as_str().unwrap();
+                Some(format!("{} {kind} {class}", text(row, "id")))
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(
+        checks(),
+        [
+            "202600001 unpublished -",
+            "202600002 unpublished -",
+            "202600003 unpublished -",
+            "202600004 unpublished -",
+            "202600005 unpublished -",
+        ]
+    );
+
+    let own = |id: &str, code: &str, slot: (u8, [u8; 2])| {
+        let mut row = class(id, code, "1Q", Some(slot));
+        row["year"] = 2027.into();
+        row
+    };
+    store
+        .catalog_upsert_offerings(&[
+            own("202700001", "TSE.A201", (1, [1, 2])),
+            own("202700002", "TSE.A202", (5, [5, 6])),
+            own("202700003", "TSE.A203-02", (3, [3, 4])),
+        ])
+        .unwrap();
+    assert_eq!(
+        checks(),
+        [
+            "202600001 matches 202700001",
+            "202600002 changed 202700002",
+            "202600003 classGone -",
+            "202600004 notOffered -",
+            "202600005 unpublished -",
+        ]
+    );
+    let choices = cache.year_choices(&store, request()).unwrap();
+    let moves = serde_json::to_value(&choices.moves).unwrap();
+    let classes = &moves[course("202600003")]["classes"];
+    assert_eq!(classes.as_array().map(Vec::len), Some(1));
+    assert_eq!(classes[0]["course"]["id"], "202700003");
+
+    let matched = course("202600001");
+    mutate(
+        &service,
+        edit(PlanEdit::Mark {
+            course_id: matched.clone(),
+            term_id: "2027-1Q".into(),
+            state: PlanState::Candidate,
+        }),
+    );
+    mutate(
+        &service,
+        WorkspaceIntent::SetTimetableNote {
+            course_id: matched.clone(),
+            note: "ask first".into(),
+        },
+    );
+    let adopt = |course_id: String, offering_id: &str| {
+        edit(PlanEdit::Adopt {
+            term_id: "2027-1Q".into(),
+            drafts: vec![AdoptedDraft {
+                course_id,
+                offering_id: offering_id.into(),
+            }],
+        })
+    };
+    // A trial becomes a class of its own year, not another year's.
+    assert!(service
+        .apply(adopt(course("202600002"), "202600005"))
+        .is_err());
+    let adopted = mutate(&service, adopt(matched, "202700001"));
+    assert!(planned("202600001").is_none());
+    let (class, state) = planned("202700001").unwrap();
+    assert_eq!(state, PlanState::Candidate);
+    let note = adopted.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == class.as_str())
+        .map(|row| row["overrides"]["note"].clone());
+    assert_eq!(note, Some(json!("ask first")));
+    assert_eq!(checks().len(), 4);
+
+    let step = service.plan_history().undo;
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step });
+    assert!(planned("202700001").is_none());
+    assert_eq!(planned("202600001").unwrap().1, PlanState::Candidate);
+    assert_eq!(checks()[0], "202600001 matches 202700001");
+}
+
 #[test]
 fn the_stored_study_guide_reaches_the_finder() {
     let (store, cache) = planned_year("stored-guide", &[], &[]);

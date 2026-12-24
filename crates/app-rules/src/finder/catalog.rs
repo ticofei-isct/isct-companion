@@ -1,6 +1,7 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
 use crate::finder::matching::IndexedCourse;
+use crate::finder::personal::weekly;
 use crate::finder::source::CatalogYears;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
@@ -8,7 +9,8 @@ use crate::school::subjects::{printed_codes, without_class, SubjectIndex};
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-use crate::workspace::records::text_or_empty as text;
+use crate::workspace::dates::quarter_index;
+use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -125,6 +127,26 @@ impl FinderCatalog {
     /// The offering with this id.
     pub(crate) fn offering(&self, id: &str) -> Option<&IndexedCourse> {
         self.by_id.get(id).map(|index| &self.courses[*index])
+    }
+
+    /// Whether `year`'s own syllabus of a quarter (1 to 4) is out: the
+    /// quarter is planned from it, and it lists class times there. A quarter
+    /// no year has published yet is `year`'s by default (`catalog_years`),
+    /// with nothing to check a plan against.
+    pub(crate) fn publishes(&self, year: i32, quarter: u8) -> bool {
+        let index = usize::from(quarter).saturating_sub(1);
+        self.years
+            .get(index)
+            .is_some_and(|own| i32::from(*own) == year)
+            && self.courses.iter().any(|course| {
+                course.course["year"].as_i64() == Some(i64::from(year))
+                    && array(&course.course, "quarters")
+                        .iter()
+                        .filter_map(|quarter| quarter_index(quarter.as_str()?))
+                        .min()
+                        == Some(index)
+                    && weekly(&course.course).next().is_some()
+            })
     }
 }
 

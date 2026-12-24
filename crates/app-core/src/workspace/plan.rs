@@ -23,6 +23,8 @@ pub enum PlanEdit {
         #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
         offerings: Vec<Value>,
     },
+    /// Adds of several years as one step (`RequiredPlan`), all or none.
+    AddMany { adds: Vec<PlanAdd> },
     /// Takes courses' drafts out of the year of `term_id`.
     Remove {
         course_ids: Vec<String>,
@@ -45,6 +47,34 @@ pub enum PlanEdit {
         term_id: String,
         state: PlanState,
     },
+    /// Makes trial drafts of the year of `term_id`, planned from an earlier
+    /// year's syllabus, drafts of their own year's classes: each keeps its
+    /// state and note, as another class does.
+    Adopt {
+        term_id: String,
+        drafts: Vec<AdoptedDraft>,
+    },
+}
+
+/// Catalog courses to plan in a term, and in their other quarters.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PlanAdd {
+    pub term_id: String,
+    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
+    pub offerings: Vec<Value>,
+}
+
+/// A trial draft and the class of its own year it becomes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptedDraft {
+    pub course_id: String,
+    pub offering_id: String,
 }
 
 /// What Undo and Redo in the planner would take back or bring again: each
@@ -127,6 +157,11 @@ pub(super) fn edit_plan(
         PlanEdit::Add { term_id, offerings } => {
             add_catalog_courses(write, current, &term_id, offerings)?;
         }
+        PlanEdit::AddMany { adds } => {
+            for PlanAdd { term_id, offerings } in adds {
+                add_catalog_courses(write, current, &term_id, offerings)?;
+            }
+        }
         PlanEdit::Remove {
             course_ids,
             term_id,
@@ -150,6 +185,11 @@ pub(super) fn edit_plan(
             term_id,
             state,
         } => mark_course_plans(write, current, &course_id, &term_id, state)?,
+        PlanEdit::Adopt { term_id, drafts } => {
+            for draft in drafts {
+                adopt_trial_plan(write, current, &term_id, draft)?;
+            }
+        }
     }
     history.push(collapse(write.changes_since(mark)));
     Ok(())

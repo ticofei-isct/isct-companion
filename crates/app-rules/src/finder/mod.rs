@@ -34,7 +34,10 @@ pub(crate) use conditions::{condition, factors_of, live_text, Factor};
 pub use contracts::*;
 pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
-pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
+pub use required::{
+    required_courses, required_plan_years, required_year, RequiredCourses, RequiredCoursesRequest,
+    RequiredPlan, RequiredPlanRequest, RequiredYear,
+};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
 pub use year_plan::{year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest};
 
@@ -393,11 +396,19 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderPage::decl(cfg),
         RequiredCoursesRequest::decl(cfg),
         RequiredCourses::decl(cfg),
+        RequiredPlanRequest::decl(cfg),
+        RequiredPlan::decl(cfg),
+        RequiredYear::decl(cfg),
+        required::RequiredYearState::decl(cfg),
         required::RequiredCourse::decl(cfg),
         required::RequiredStatus::decl(cfg),
         YearPlanRequest::decl(cfg),
         YearPlan::decl(cfg),
         YearChoices::decl(cfg),
+        year_plan::TrialDraft::decl(cfg),
+        crate::schedule::plan_rows::UnreadablePlan::decl(cfg),
+        crate::schedule::plan_rows::PlanRowProblem::decl(cfg),
+        year_plan::TrialCheck::decl(cfg),
         year_plan::QuarterPlan::decl(cfg),
         crate::schedule::credits::PlannedClass::decl(cfg),
         year_plan::ClashGroup::decl(cfg),

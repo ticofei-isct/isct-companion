@@ -7,9 +7,10 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, required_courses, serves, validate, year_choices, year_plan, CatalogYears,
-        FinderCatalog, FinderPage, FinderPersonal, FinderRequest, RequiredCourses,
-        RequiredCoursesRequest, YearChoices, YearPlan, YearPlanRequest, FINDER_READS,
+        page, required_courses, required_plan_years, required_year, serves, validate, year_choices,
+        year_plan, CatalogYears, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
+        RequiredCourses, RequiredCoursesRequest, RequiredPlan, RequiredPlanRequest, YearChoices,
+        YearPlan, YearPlanRequest, FINDER_READS,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -114,8 +115,37 @@ impl FinderCache {
         })
     }
 
-    /// What the quarters of the year on screen add up to. It reads the plan
-    /// alone, not the catalog.
+    /// The department's required courses tried in the years of study they
+    /// belong to, each year from its own catalog.
+    pub(crate) fn required_plan(
+        &self,
+        store: &DataStore,
+        request: RequiredPlanRequest,
+    ) -> Result<RequiredPlan, ReadModelError> {
+        let seq = store.commit_seq();
+        let (workspace, _, _) = store.view(&finder_fields())?;
+        let targets = required_plan_years(&workspace);
+        let years = targets
+            .into_iter()
+            .flatten()
+            .map(|target| {
+                let term = format!("{}-1Q", target.0);
+                let department = request.department.clone();
+                self.year(store, &term, |workspace, catalog, personal, _| {
+                    required_year(workspace, catalog, personal, target, department)
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(RequiredPlan {
+            years,
+            needs_admission: targets.is_none(),
+            reads: FINDER_READS.to_vec(),
+            seq,
+        })
+    }
+
+    /// What the quarters of the year on screen add up to, and how its trial
+    /// drafts stand against the catalog; not the person's search context.
     pub(crate) fn year_plan(
         &self,
         store: &DataStore,
@@ -123,7 +153,8 @@ impl FinderCache {
     ) -> Result<YearPlan, ReadModelError> {
         let seq = store.commit_seq();
         let (workspace, _, _) = store.view(&finder_fields())?;
-        let mut found = year_plan(&workspace, &request)?;
+        let (_, catalog) = self.catalog(store, catalog_year(&request.term)?, &workspace)?;
+        let mut found = year_plan(&workspace, &catalog, &request)?;
         found.seq = seq;
         Ok(found)
     }

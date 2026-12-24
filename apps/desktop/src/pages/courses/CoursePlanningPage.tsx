@@ -5,7 +5,7 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useFinder } from "./useFinder";
-import type { FinderRowView } from "../../platform/finder-query";
+import { requiredPlan, type FinderRowView } from "../../platform/finder-query";
 import { notify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
@@ -20,6 +20,8 @@ import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
+import { TrialNotice } from "./TrialNotice";
+import { Alert } from "../../components/ui";
 import {
   PLAN_STATES,
   usePlanActions,
@@ -175,6 +177,7 @@ export function CoursePlanningPage({
   const panelDraft = panelCourse && isDraft(panelCourse.id);
   const choices = useYearChoices(courseTerm, active && !!panelDraft).value;
   const panelMove = panelCourse && choices?.moves[panelCourse.id];
+  const trials = year?.trials;
   const addRequiredCourses = async (rows: FinderRowView[]) => {
     await plan.addRequired(rows);
     // They land in every quarter; the clashes among them show in one list.
@@ -358,7 +361,16 @@ export function CoursePlanningPage({
               close={() => setPanelCourseId(null)}
               timetable={panelPlacement?.timetable}
               term={courseTerm}
-              borrowedYear={panelPlacement?.borrowedYear}
+              trial={trials?.[panelCourse.id]}
+              adoptTrial={
+                panelDraft
+                  ? (offeringId) =>
+                      plan.adopt(
+                        [{ courseId: panelCourse.id, offeringId }],
+                        closePanel(panelCourse.id),
+                      )
+                  : undefined
+              }
               draft={
                 panelDraft && panelPlacement?.planState
                   ? {
@@ -475,6 +487,23 @@ export function CoursePlanningPage({
         addTerm={() => courseEditors.addTerm(true)}
         addRequired={() => setAddingRequired(true)}
         courseActions={courseActions}
+        trials={trials}
+        notice={
+          <>
+            <TrialNotice
+              trials={trials}
+              busy={plan.busy}
+              adopt={readOnly ? undefined : (drafts) => plan.adopt(drafts)}
+            />
+            {!!year?.unreadable.length && (
+              <Alert tone="warn" role="status" className="plannerNotice">
+                {t("courses.unreadablePlans", {
+                  count: year.unreadable.length,
+                })}
+              </Alert>
+            )}
+          </>
+        }
         history={
           <PlanHistoryButtons active={active} mutate={academicIntentOrThrow} />
         }
@@ -511,6 +540,12 @@ export function CoursePlanningPage({
           term={courseTerm}
           close={() => setAddingRequired(false)}
           add={addRequiredCourses}
+          changeClass={(courseId, offeringId) =>
+            plan.adoptNow([{ courseId, offeringId }])
+          }
+          tryYears={async (department) =>
+            plan.tryRequired(await requiredPlan({ department }))
+          }
           openWeb={openWeb}
         />
       )}

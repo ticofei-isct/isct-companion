@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Menu,
   Paper,
@@ -19,14 +20,17 @@ import {
   classLabel,
   clashText,
   DAYS,
+  scheduleText,
   type FinderCourse,
 } from "../../lib/course-query";
+import { trialMismatch, trialText } from "../../lib/trial";
 import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
   PlanMove,
   PlanState,
+  TrialDraft,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
@@ -195,7 +199,8 @@ export function CoursePanel({
   readOnly,
   close,
   term,
-  borrowedYear,
+  trial,
+  adoptTrial,
   timetable,
   draft,
   showOnTimetable,
@@ -214,8 +219,12 @@ export function CoursePanel({
   close: () => void;
   /** The quarter on screen. */
   term: TermId;
-  /** The earlier year this draft's times and rooms come from. */
-  borrowedYear?: number | null;
+  /** A draft planned from an earlier year's syllabus, as Core checks it
+   * against its quarter's own. */
+  trial?: TrialDraft | null;
+  /** Makes the trial a draft of this class of its own year; absent when it
+   * cannot be changed here. */
+  adoptTrial?: (offeringId: string) => void;
   timetable?: CourseTimetableControl | null;
   /** A draft of the quarter on screen; none for a course the school placed. */
   draft?: DraftActions;
@@ -250,7 +259,37 @@ export function CoursePanel({
     }).value ?? []
   ).filter((choice) => choice.courses.some((item) => item.id === course.id));
   const exams = detail?.exams ?? [];
-  const notice = conflicts.length > 0 && (
+  // A trial checked against its quarter's syllabus says how it compares, and
+  // offers the year's class when there is one to take as it is now.
+  const checked = trial && trial.check.kind !== "unpublished" && trial;
+  const adoptable =
+    checked &&
+    (checked.check.kind === "matches" || checked.check.kind === "changed")
+      ? checked.check.class
+      : undefined;
+  const trialNotice = checked && (
+    <Alert
+      tone={trialMismatch(checked) ? "warn" : "accent"}
+      role="status"
+      className="plannerNotice"
+    >
+      <div>{trialText(checked)}</div>
+      {adoptable && adoptTrial && (
+        <Button
+          size="xs"
+          variant="light"
+          onClick={() => adoptTrial(adoptable.id)}
+        >
+          {checked.check.kind === "matches"
+            ? t("courses.trial.adopt")
+            : t("courses.trial.useNewTime", {
+                time: `${adoptable.quarters.join(" ")} ${scheduleText(adoptable)}`,
+              })}
+        </Button>
+      )}
+    </Alert>
+  );
+  const conflictNotice = conflicts.length > 0 && (
     <section
       className="coursePanelConflict"
       aria-label={t("courses.timeConflict")}
@@ -299,7 +338,12 @@ export function CoursePanel({
       subtitle={`${course.code} · ${termLabel(term)}`}
       color={course.color}
       close={close}
-      notice={notice}
+      notice={
+        <>
+          {trialNotice}
+          {conflictNotice}
+        </>
+      }
       foot={
         !readOnly && (
           <>
@@ -375,11 +419,7 @@ export function CoursePanel({
       <dl>
         <dt>{t("common.schedule")}</dt>
         <dd>
-          {borrowedYear && (
-            <small>
-              {t("courses.plannedFromSyllabus", { year: borrowedYear })}
-            </small>
-          )}
+          {trial && !checked && <small>{trialText(trial)}</small>}
           {detail &&
             (detail.meetings.length
               ? detail.meetings.map((meeting, index) => (

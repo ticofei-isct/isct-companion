@@ -39,6 +39,7 @@ const STATUS: Record<
   passed: "courses.required.passed",
   ineligible: "courses.required.ineligible",
   notOffered: "courses.required.notOffered",
+  needsChange: "courses.required.needsChange",
 };
 
 const statusText = (course: RequiredCourse) =>
@@ -48,18 +49,34 @@ const statusText = (course: RequiredCourse) =>
       ? ""
       : t(STATUS[course.status]);
 
+/** A trial draft to change takes one of the year's classes; the rest pick
+ * among theirs when there is more than one. */
+const choosesClass = (course: RequiredCourse) =>
+  course.status === "needsChange"
+    ? course.classes.length > 0
+    : course.status === "open" && course.classes.length > 1;
+
 /** A department's required courses, added to the year on screen at once, and
  * the rest of its table to choose among. Core picks the classes and leaves
- * out what is passed or planned; an elective waits for the person's tick. */
+ * out what is passed or planned; an elective waits for the person's tick. A
+ * trial draft its quarter's syllabus disagrees with changes class here, and
+ * the second and third years' courses can be tried at once. */
 export function RequiredCoursesDialog({
   term,
   close,
   add,
+  changeClass,
+  tryYears,
   openWeb,
 }: {
   term: TermId;
   close: () => void;
   add: (rows: FinderRowView[]) => Promise<unknown>;
+  /** Makes a trial draft (`RequiredCourse.trial`) a draft of this class. */
+  changeClass: (courseId: string, offeringId: string) => Promise<unknown>;
+  /** Tries the department's required courses in the years of study they
+   * belong to (`RequiredPlan`). */
+  tryYears: (department: string | null) => Promise<unknown>;
   /** Opens the department's study guide, which states the credits it asks
    * for. */
   openWeb: (url: string) => void;
@@ -81,11 +98,14 @@ export function RequiredCoursesDialog({
       ...current,
       [code]: { ...current[code], ...choice },
     }));
-  const chosenClass = (course: RequiredCourse) =>
-    course.classes.find(
-      (row) =>
-        row.course.id === (choices[course.code]?.classId ?? course.picked),
-    );
+  const chosenClass = (course: RequiredCourse) => {
+    const id = choices[course.code]?.classId ?? course.picked;
+    return id
+      ? course.classes.find((row) => row.course.id === id)
+      : course.status === "needsChange"
+        ? course.classes[0]
+        : undefined;
+  };
   const included = (course: RequiredCourse) =>
     course.status === "open" && (choices[course.code]?.on ?? course.suggested);
   // Core lists a subject once: an elective is never also required.
@@ -126,7 +146,7 @@ export function RequiredCoursesDialog({
             .filter(Boolean)
             .join(" · ")}
         />
-        {course.status === "open" && course.classes.length > 1 && (
+        {choosesClass(course) && (
           <Select
             aria-label={t("courses.required.class", {
               title: course.title,
@@ -140,9 +160,23 @@ export function RequiredCoursesDialog({
             }))}
           />
         )}
-        {course.status === "open" && row && row.clashes.length > 0 && (
-          <small className="requiredClash">{clashText(row.clashes)}</small>
+        {course.status === "needsChange" && course.trial && row && (
+          <UiButton
+            type="button"
+            className="button"
+            disabled={saving}
+            onClick={() =>
+              void run(() => changeClass(course.trial!, row.course.id))
+            }
+          >
+            {t("courses.required.changeTo")}
+          </UiButton>
         )}
+        {(course.status === "open" || course.status === "needsChange") &&
+          row &&
+          row.clashes.length > 0 && (
+            <small className="requiredClash">{clashText(row.clashes)}</small>
+          )}
       </li>
     );
   };
@@ -219,6 +253,20 @@ export function RequiredCoursesDialog({
           </section>
         )}
         <div className="sheetActions">
+          <UiButton
+            type="button"
+            className="button"
+            title={t("courses.required.tryYearsHint")}
+            disabled={!view?.department || saving || query.pending}
+            onClick={() =>
+              void run(async () => {
+                await tryYears(view?.department ?? null);
+                close();
+              })
+            }
+          >
+            {t("courses.required.tryYears")}
+          </UiButton>
           <UiButton type="button" className="button" onClick={close}>
             {t("common.cancel")}
           </UiButton>

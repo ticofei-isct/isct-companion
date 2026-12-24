@@ -1932,15 +1932,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     assert_eq!(placed_terms(&left, &course_id), ["2027-3Q", "2027-4Q"]);
     let moved = service.read_back().unwrap();
     assert_eq!(self::course(&moved, &course_id)["termId"], "2027-3Q");
-    let planned = app_rules::views::query::WorkspaceQuery::WorkspaceOverview {
-        term: "2027-3Q".into(),
-    };
-    let planned =
-        crate::read_models::schedule::query(&moved.workspace, &moved.school, planned).unwrap();
-    let app_rules::views::query::WorkspaceQueryResult::WorkspaceOverview(planned) = planned else {
-        panic!("workspace overview expected")
-    };
-    assert_eq!(planned.placements[&course_id].borrowed_year, Some(2026));
     run(&service, remove_plan("2027-3Q", &course_id)).unwrap();
     add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
 

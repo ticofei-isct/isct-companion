@@ -2,9 +2,11 @@ import { useRef, useState } from "react";
 import { notify } from "../../components/notifications/notify";
 import { t, type MessageKey } from "../../i18n";
 import type {
+  AdoptedDraft,
   PlanEdit,
   PlanMove,
   PlanState,
+  RequiredPlan,
   YearChoices,
   YearPlan,
 } from "../../generated/persistence";
@@ -23,8 +25,8 @@ import type { workspaceActions } from "../../store/workspace";
 import { editPlan, stepPlan } from "../../store/plan-edits";
 import { termLabel } from "../../lib/academic";
 
-/** What the quarters of `term`'s year add up to, for the credits bar, and
- * the years a course can be planned into. */
+/** What the quarters of `term`'s year add up to, for the credits bar, the
+ * years a course can be planned into, and how its trial drafts stand. */
 export function useYearPlan(term: string, enabled = true) {
   return useViewQuery<YearPlan>(
     ["yearPlan", term],
@@ -117,6 +119,11 @@ export function usePlanActions(
   const run = (edit: PlanEdit, message: string, then?: () => void) =>
     void step(edit, message).then(then, notify.error);
 
+  const adoption = (drafts: AdoptedDraft[]) =>
+    step(
+      { kind: "adopt", termId: term, drafts },
+      t("courses.trial.adopted", { count: drafts.length }),
+    );
   const added = (rows: FinderRowView[], termId: string, message: string) =>
     step(
       { kind: "add", termId, offerings: rows.map((row) => row.course) },
@@ -135,6 +142,52 @@ export function usePlanActions(
       finderStep.current !== null && stepPlan(mutate, true, finderStep.current),
     addRequired: (rows: FinderRowView[]) =>
       added(rows, term, t("courses.required.added", { count: rows.length })),
+    /** Adds what Core tried for each year's required courses, as one step,
+     * and says what it added and what it left to the person. */
+    tryRequired: async (found: RequiredPlan) => {
+      if (found.needsAdmission)
+        return notify.info(t("courses.required.needsAdmission"));
+      const years = found.years.filter((year) => year.adds.length > 0);
+      const count = (each: (year: RequiredPlan["years"][number]) => number) =>
+        found.years.reduce((sum, year) => sum + each(year), 0);
+      const pending = found.years.flatMap((year) => year.pending);
+      const counts = {
+        added: count((year) => year.adds.length),
+        placed: count((year) => year.placed),
+        pending: pending.length,
+        years: years
+          .map((year) =>
+            t("courses.required.triedYear", {
+              year: year.year,
+              count: year.adds.length,
+            }),
+          )
+          .join(" / "),
+      };
+      const message = [
+        t(
+          counts.added
+            ? "courses.required.tried"
+            : "courses.required.triedNone",
+          counts,
+        ),
+        pending.length > 0 &&
+          t("courses.required.pendingTitles", { titles: pending.join("、") }),
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if (!years.length) return notify.info(message);
+      await step(
+        {
+          kind: "addMany",
+          adds: years.map((year) => ({
+            termId: `${year.year}-1Q`,
+            offerings: year.adds,
+          })),
+        },
+        message,
+      );
+    },
     remove: (courseId: string, termId = term, then?: () => void) =>
       run(
         { kind: "remove", courseIds: [courseId], termId },
@@ -184,6 +237,12 @@ export function usePlanActions(
         { kind: "mark", courseId, termId: term, state },
         t(PLAN_STATES.find((item) => item.state === state)!.done, { title }),
       ),
+    /** Makes trial drafts drafts of their own year's classes, each with its
+     * state and note. */
+    adopt: (drafts: AdoptedDraft[], then?: () => void) =>
+      void adoption(drafts).then(then, notify.error),
+    /** `adopt` for a caller that shows its own failure. */
+    adoptNow: (drafts: AdoptedDraft[]) => adoption(drafts),
   };
 }
 

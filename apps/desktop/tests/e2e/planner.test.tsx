@@ -1610,6 +1610,8 @@ describe("a clashing course", () => {
                   },
                 ],
                 years: [],
+                trials: {},
+                unreadable: [],
                 reads: FINDER_READS,
                 seq: core.seq,
               }
@@ -1755,6 +1757,108 @@ describe("a clashing course", () => {
       }),
     );
   }, 60_000);
+
+  it("tags trial drafts, marks the ones to change and makes the matching ones regular", async () => {
+    const workspace = workspaceFixture({
+      courses: [eligibleCourse, clashingCourse],
+      planItems: [
+        planItemFor(eligibleCourse),
+        planItemFor(clashingCourse, {
+          id: "018f0000-0000-7000-8000-000000000003",
+        }),
+      ],
+    });
+    // Core checked both against the quarter's own syllabus: one class meets
+    // as planned, the other has moved.
+    const matched = { ...eligible, id: "202602521" };
+    const moved = {
+      ...clashing,
+      id: "202600109",
+      schedule: [{ kind: "weekly" as const, day: 4, periods: [5, 6] }],
+    };
+    const trial = (check: object) => ({
+      termId: FALLBACK,
+      sourceYear: 2025,
+      check,
+    });
+    const draft = { planState: "planned", owned: false, timetable: null };
+    app = await mountPlanner({
+      workspace,
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
+        command === "year_plan"
+          ? {
+              quarters: [],
+              attending: 0,
+              unpaired: [],
+              years: [],
+              trials: {
+                [eligibleCourse.id]: trial({ kind: "matches", class: matched }),
+                [clashingCourse.id]: trial({ kind: "changed", class: moved }),
+              },
+              unreadable: [],
+              reads: FINDER_READS,
+              seq: core.seq,
+            }
+          : command === "year_choices"
+            ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
+            : undefined,
+      ),
+      queries: plannerQueries([FALLBACK], {
+        [eligibleCourse.id]: draft,
+        [clashingCourse.id]: draft,
+      }),
+    });
+    const { host, core } = app;
+    const block = (title: string) =>
+      [...host.querySelectorAll<HTMLElement>(".ttBlock.course")].find((node) =>
+        node.textContent?.includes(title),
+      );
+    // Both say they are trials; only the moved one is marked to change.
+    const kept = await required(
+      () => block(eligibleCourse.title),
+      "the matching trial",
+    );
+    expect(kept.querySelector(".ttStateTag")?.textContent).toBe("Trial");
+    expect(kept.classList.contains("trialMismatch")).toBe(false);
+    const changed = block(clashingCourse.title)!;
+    expect(changed.classList.contains("trialMismatch")).toBe(true);
+    expect(changed.querySelector(".ttSourceChanged")?.textContent).toBe("!");
+    expect(changed.title).toContain("The 2026 timetable moved this class");
+
+    const notice = await required(
+      () =>
+        host.querySelector<HTMLElement>(".unifiedSchedule > .plannerNotice"),
+      "the trial notice",
+    );
+    expect(notice.textContent).toContain("The 2026 timetable is out for 3Q");
+    expect(notice.textContent).toContain(
+      "Trial courses that match it: 1 · that need changing: 1",
+    );
+    await click(buttonByText(notice, "Make the matching 1 regular plans")!);
+    await settled(() =>
+      expect(recordedEdit(core, "adopt")).toEqual({
+        kind: "adopt",
+        termId: FALLBACK,
+        drafts: [{ courseId: eligibleCourse.id, offeringId: matched.id }],
+      }),
+    );
+
+    // The one to change says how, and takes the class's new time.
+    await click(changed);
+    const panelNotice = await required(
+      () => host.querySelector<HTMLElement>(".coursePanel .plannerNotice"),
+      "the course's trial notice",
+    );
+    expect(panelNotice.textContent).toContain("it needs changing");
+    const useNew = [...panelNotice.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith("Use the new time:"),
+    );
+    await click(useNew!);
+    await settled(() => expect(planEdits(core, "adopt")).toHaveLength(2));
+    expect(planEdits(core, "adopt")[1]?.drafts).toEqual([
+      { courseId: clashingCourse.id, offeringId: moved.id },
+    ]);
+  }, 60_000);
 });
 
 describe("required courses", () => {
@@ -1767,6 +1871,7 @@ describe("required courses", () => {
       credits: 2,
     });
     const second = { ...clashing, id: "202600010", code: "CSC.T999-02" };
+    const moved = { ...clashing, id: "202600012", code: "CSC.T777" };
     const elective = {
       ...eligible,
       id: "202600011",
@@ -1804,6 +1909,12 @@ describe("required courses", () => {
                   picked: eligible.id,
                 }),
                 course("CSC.T001", "Done Already", { status: "passed" }),
+                // A trial its quarter's syllabus disagrees with.
+                course("CSC.T777", "Moved Lecture", {
+                  status: "needsChange",
+                  trial: "trial-course",
+                  classes: [row(moved)],
+                }),
               ],
               // The rest of the table waits for a tick.
               electives: [
@@ -1820,9 +1931,32 @@ describe("required courses", () => {
               reads: FINDER_READS,
               seq: core.seq,
             }
-          : command === "year_choices"
-            ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
-            : undefined,
+          : command === "required_plan"
+            ? {
+                years: [
+                  {
+                    year: 2027,
+                    level: 200,
+                    state: "planned",
+                    adds: [eligible],
+                    placed: 1,
+                    pending: ["Unscheduled Seminar"],
+                  },
+                  {
+                    year: 2028,
+                    level: 300,
+                    state: "noCourses",
+                    adds: [],
+                    placed: 0,
+                    pending: [],
+                  },
+                ],
+                reads: FINDER_READS,
+                seq: core.seq,
+              }
+            : command === "year_choices"
+              ? { groups: [], moves: {}, reads: FINDER_READS, seq: core.seq }
+              : undefined,
       ),
     });
     const { host, core } = app;
@@ -1836,6 +1970,14 @@ describe("required courses", () => {
       "the required courses",
     );
     expect(dialog.textContent).toContain("Passed");
+    // A trial to change takes one of the year's classes from here.
+    expect(dialog.textContent).toContain("Needs changing");
+    await click(buttonByText(dialog, "Change to this class")!);
+    await settled(() =>
+      expect(recordedEdit(core, "adopt").drafts).toEqual([
+        { courseId: "trial-course", offeringId: moved.id },
+      ]),
+    );
     await chooseOption(
       dialog.querySelector<HTMLElement>(
         `[aria-label="Class of ${clashing.title}"]`,
@@ -1864,6 +2006,24 @@ describe("required courses", () => {
     // The year's clashes come up next, here none.
     await settled(() =>
       expect(host.textContent).toContain("Nothing clashes this year."),
+    );
+
+    // The second and third years are tried at once, as one step: what Core
+    // picked for each year with any, in that year.
+    await click(buttonByText(host, "Required courses")!);
+    const again = await required(
+      () =>
+        document
+          .querySelector<HTMLElement>(".requiredCourses li")
+          ?.closest<HTMLElement>(".requiredCourses"),
+      "the required courses again",
+    );
+    await click(buttonByText(again, "Try 2nd- and 3rd-year required courses")!);
+    await settled(() =>
+      expect(recordedEdit(core, "addMany")).toEqual({
+        kind: "addMany",
+        adds: [{ termId: "2027-1Q", offerings: [eligible] }],
+      }),
     );
   }, 60_000);
 });

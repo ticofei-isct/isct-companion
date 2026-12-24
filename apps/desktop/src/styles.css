@@ -626,6 +626,12 @@ summary,
   opacity: 1;
   vertical-align: 1px;
 }
+/* A trial the year's own syllabus disagrees with: ringed in the warning
+   colour around whatever outline its state draws, beside its "!". */
+.ttBlock.trialMismatch {
+  outline: var(--planned-width) solid var(--warn);
+  outline-offset: calc(-1 * var(--planned-width));
+}
 .ttBlock.dim {
   opacity: 0.28;
 }
@@ -2605,6 +2611,19 @@ fieldset.sheetCol {
   font-weight: var(--type-heading-weight);
 }
 /* A clash is explained where the click lands, with the way out beside it. */
+/* A notice about the plan: under the planner's toolbar, and at the top of a
+   course panel above its clashes. */
+.plannerNotice {
+  margin: var(--space-3) var(--space-5) 0;
+  padding: var(--space-5) var(--space-6);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.coursePanel .plannerNotice {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin: var(--space-5) var(--space-7) 0;
+}
 .coursePanelConflict {
   display: grid;
   justify-items: start;
