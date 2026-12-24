@@ -222,8 +222,7 @@ pub(crate) fn planned_credits(workspace: &Value, year: i32) -> YearCredits {
         state: PlanState,
     }
     let mut meetings = Vec::new();
-    for quarter in 0..4 {
-        let term = format!("{year}-{}Q", quarter + 1);
+    for (quarter, term) in Term::year_terms(year).enumerate() {
         let states = plan_states(workspace, &term);
         for course in scheduled_courses(workspace, &term) {
             let id = text(&course, "id").unwrap_or_default();

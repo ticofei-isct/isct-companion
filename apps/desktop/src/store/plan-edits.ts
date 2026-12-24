@@ -7,12 +7,10 @@ import { getDesktopBridge } from "../platform/desktop-bridge";
 type Mutate = (intent: WorkspaceIntent) => Promise<unknown>;
 
 /** What Core's plan history would undo and redo, as last read. */
-const usePlanHistoryStore = create<PlanHistoryState>(() => ({
+export const usePlanHistory = create<PlanHistoryState>(() => ({
   undo: null,
   redo: null,
 }));
-
-export const usePlanHistory = () => usePlanHistoryStore();
 
 /** Reads Core's plan history again; every plan edit, Undo and Redo ends here. */
 export async function refreshPlanHistory(): Promise<PlanHistoryState> {
@@ -20,7 +18,7 @@ export async function refreshPlanHistory(): Promise<PlanHistoryState> {
   const state = bridge
     ? await bridge.planHistory()
     : { undo: null, redo: null };
-  usePlanHistoryStore.setState(state);
+  usePlanHistory.setState(state);
   return state;
 }
 

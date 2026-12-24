@@ -5,28 +5,25 @@ import type {
   ClashMember,
   PlanMove,
 } from "../../generated/persistence";
-import { classLabel, DAYS } from "../../lib/course-query";
+import { DAYS } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import { ClassMenu, MoveDraft, PlanningPanel } from "./CoursePanel";
-import { useYearPlan, type ClashChoice } from "./usePlan";
+import { DraftMoves, PlanningPanel } from "./CoursePanel";
+import { useYearPlan, type PlanActions } from "./usePlan";
 
 function Member({
   member,
   move,
-  busy,
+  plan,
   readOnly,
   open,
-  choose,
 }: {
   member: ClashMember;
   move?: PlanMove;
-  busy: boolean;
+  plan: PlanActions;
   readOnly: boolean;
   open?: () => void;
-  choose: (choice: ClashChoice) => void;
 }) {
   const { courseId, draftTerm, title } = member;
-  const draft = courseId && draftTerm ? { courseId, draftTerm, title } : null;
   return (
     <li>
       <div className="clashMember">
@@ -45,33 +42,24 @@ function Member({
       {member.courseId && !member.draftTerm && (
         <small>{t("courses.clashGroups.fixed")}</small>
       )}
-      {!readOnly && draft && (
+      {!readOnly && courseId && draftTerm && (
         <div className="clashActions">
-          <ClassMenu
-            classes={member.classes}
-            busy={busy}
-            run={(course) =>
-              choose({
-                kind: "class",
-                ...draft,
-                offeringId: course.id,
-                to: classLabel(course),
-              })
-            }
-          />
           {move && (
-            <MoveDraft
+            <DraftMoves
               move={move}
-              busy={busy}
-              run={(to) => choose({ kind: "move", ...draft, move, to })}
+              busy={plan.busy}
+              changeClass={(course) =>
+                plan.changeClass(courseId, title, move, course)
+              }
+              moveTo={(to) => plan.moveTo(courseId, title, move, to)}
             />
           )}
           <Button
             size="xs"
             variant="light"
             color="red"
-            disabled={busy}
-            onClick={() => choose({ kind: "remove", ...draft })}
+            disabled={plan.busy}
+            onClick={() => plan.remove(courseId, draftTerm)}
           >
             {t("common.remove")}
           </Button>
@@ -88,18 +76,15 @@ const titleOf = (group: ClashGroup, courseId: string) =>
 export function ClashPanel({
   term,
   readOnly,
-  busy,
+  plan,
   close,
   openCourse,
-  choose,
 }: {
   term: TermId;
   readOnly: boolean;
-  /** A choice is being saved. */
-  busy: boolean;
+  plan: PlanActions;
   close: () => void;
   openCourse: (courseId: string) => void;
-  choose: (choice: ClashChoice) => void;
 }) {
   const query = useYearPlan(term);
   const groups = query.value?.groups;
@@ -148,14 +133,13 @@ export function ClashPanel({
                   key={member.courseId ?? member.title}
                   member={member}
                   move={member.courseId ? moves?.[member.courseId] : undefined}
-                  busy={busy}
+                  plan={plan}
                   readOnly={readOnly}
                   open={
                     onScreen && member.courseId
                       ? () => openCourse(member.courseId!)
                       : undefined
                   }
-                  choose={choose}
                 />
               ))}
             </ul>

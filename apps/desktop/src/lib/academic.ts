@@ -9,6 +9,9 @@ export { JST } from "./civil-date";
 
 /** A credit count: whole, or to one place where a course over several
  * quarters counts in halves or thirds of each. */
+/** A quarter as people read it: "2026-3Q" is "2026 3Q". */
+export const termLabel = (term: string) => term.replace("-", " ");
+
 export const creditCount = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
 

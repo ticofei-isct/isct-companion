@@ -52,7 +52,7 @@ export function CourseEditors({
     ? workspaceView.placements[editorCourse.id]
     : undefined;
   const canRemovePlan =
-    workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
+    workspaceView.term === courseEditor?.term && placement?.planState != null;
   const owned = !editorCourse || Boolean(placement?.owned);
   const currentTerm = workspaceView.currentTerm;
   // A new event starts as Core lays it out: the cell's day and periods when

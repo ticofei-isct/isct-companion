@@ -2,7 +2,7 @@
 //! the term it was saved in.
 use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
 use crate::school::syllabus::valid_offering;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::{array, enrolled, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -40,11 +40,7 @@ pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str>
 pub(crate) fn enrolled_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
     array(workspace, "memberships")
         .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "termId") == Some(term)
-                && text(row, "status") != Some("withdrawn")
-        })
+        .filter(|row| enrolled(row) && text(row, "termId") == Some(term))
         .filter_map(|row| text(row, "courseId"))
         .collect()
 }
@@ -167,7 +163,6 @@ pub(crate) fn placement_actions(
             Some((
                 id.into(),
                 CoursePlacementActions {
-                    can_remove_plan: plan_state.is_some(),
                     plan_state,
                     owned,
                     timetable,
@@ -331,9 +326,8 @@ pub enum CourseTimetableControl {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
-    pub can_remove_plan: bool,
     /// What the draft is to the person; none for a course the school or the
-    /// LMS places.
+    /// LMS places, or the person made by hand: only a draft leaves the plan.
     pub plan_state: Option<PlanState>,
     /// The person made this course: every field is theirs to edit, and it can
     /// be deleted. The school sets the rest of any other course.

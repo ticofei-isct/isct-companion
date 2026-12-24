@@ -1691,10 +1691,10 @@ export type AcademicYearIndex = { currentYear: number, years: Array<number>, };
 
 export type CourseTimetableControl = { "kind": "manual", visible: boolean, } | { "kind": "lms", visible: boolean, canRestore: boolean, };
 
-export type CoursePlacementActions = { canRemovePlan: boolean, 
+export type CoursePlacementActions = { 
 /**
  * What the draft is to the person; none for a course the school or the
- * LMS places.
+ * LMS places, or the person made by hand: only a draft leaves the plan.
  */
 planState: PlanState | null, 
 /**
@@ -1839,11 +1839,6 @@ matched: Array<string>,
  * It is on the timetable an add would put it on.
  */
 placed: boolean, 
-/**
- * The quarters an add plans it into when it is not taught in the one
- * on screen; empty when it is.
- */
-elsewhere: Array<string>, 
 /**
  * What adding it would put it beside.
  */
@@ -2079,13 +2074,10 @@ export type ClashMember = {
 courseId: string | null, offeringId: string | null, title: string, code: string, recommended: Recommendation | null, 
 /**
  * The quarter its draft can be taken out of or changed in; None for a
- * course the school placed. Where it moves is `YearPlan::moves`.
+ * course the school placed. Its other classes and the years it can move
+ * to are its `YearPlan::moves`.
  */
-draftTerm: string | null, 
-/**
- * Its other classes, and what each would still clash with.
- */
-classes: Array<FinderRowView>, };
+draftTerm: string | null, };
 
 export type PlanMove = { draftTerm: string, offeringId: string, 
 /**

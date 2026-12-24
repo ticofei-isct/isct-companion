@@ -5,8 +5,7 @@ use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
-use crate::finder::personal::{recommendation, FinderPersonal};
-use crate::finder::required::meet_together;
+use crate::finder::personal::{admission_year, meet_together, recommendation, FinderPersonal};
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
@@ -131,10 +130,9 @@ pub struct ClashMember {
     pub code: String,
     pub recommended: Option<Recommendation>,
     /// The quarter its draft can be taken out of or changed in; None for a
-    /// course the school placed. Where it moves is `YearPlan::moves`.
+    /// course the school placed. Its other classes and the years it can move
+    /// to are its `YearPlan::moves`.
     pub draft_term: Option<String>,
-    /// Its other classes, and what each would still clash with.
-    pub classes: Vec<FinderRowView>,
 }
 
 pub fn year_plan(
@@ -144,9 +142,8 @@ pub fn year_plan(
     request: &YearPlanRequest,
 ) -> Result<YearPlan, RuleError> {
     let year = Term::parse(&request.term)?.year;
-    let mut terms: Vec<_> = (1..=4)
-        .map(|quarter| format!("{year}-{quarter}Q"))
-        .collect();
+    let moves = moves(workspace, catalog, personal, &request.term)?;
+    let mut terms: Vec<_> = Term::year_terms(year).collect();
     terms.sort_by_key(|term| *term != request.term);
     // The same courses often clash twice a week and in two quarters: one
     // choice settles all of it.
@@ -188,7 +185,7 @@ pub fn year_plan(
             let drafts = plan_states(workspace, term);
             let members: Vec<_> = members
                 .into_values()
-                .map(|block| member(workspace, catalog, personal, &drafts, term, block))
+                .map(|block| member(workspace, personal, &drafts, term, block))
                 .collect();
             let choices: Vec<_> = members
                 .iter()
@@ -196,24 +193,24 @@ pub fn year_plan(
                 .filter(|member| !alternation::is_half(&member.code))
                 .filter_map(|member| {
                     let offering = member.offering_id.as_deref()?;
-                    let own = catalog
-                        .courses
+                    let own = catalog.offering(offering)?;
+                    let others = member
+                        .draft_term
+                        .as_ref()
+                        .and(member.course_id.as_ref())
+                        .and_then(|id| moves.get(id))
+                        .map_or(&[][..], |planned| &planned.classes)
                         .iter()
-                        .find(|c| text(&c.course, "id") == offering)?;
-                    let others = member.classes.iter().map(|row| row.course.as_ref());
+                        .map(|row| row.course.as_ref());
                     let all: Vec<_> = std::iter::once(own.course.as_ref()).chain(others).collect();
                     Some((member, all))
                 })
                 .collect();
             let mut inseparable = Vec::new();
             for (index, (left, classes)) in choices.iter().enumerate() {
-                let subjects = catalog.subjects_of(&left.code);
                 for (right, others) in &choices[index + 1..] {
                     // Two classes of one course: only one is needed.
-                    let same = catalog
-                        .subjects_of(&right.code)
-                        .iter()
-                        .any(|subject| subjects.contains(subject));
+                    let same = catalog.same_subject(&left.code, &right.code);
                     let always = classes
                         .iter()
                         .all(|class| others.iter().all(|other| meet_together(class, other)));
@@ -231,15 +228,14 @@ pub fn year_plan(
             }
         })
         .collect();
-    let now = Term::parse(text(workspace, "currentTerm")).map_or(year, |term| term.year);
     let credits = planned_credits(workspace, year);
     Ok(YearPlan {
         quarters: credits
             .quarters
             .iter()
-            .zip(1..)
-            .map(|(planned, quarter)| QuarterPlan {
-                term_id: format!("{year}-{quarter}Q"),
+            .zip(Term::year_terms(year))
+            .map(|(planned, term_id)| QuarterPlan {
+                term_id,
                 credits: planned.chosen,
                 candidate_credits: planned.candidate,
                 candidates: planned.candidates,
@@ -248,11 +244,9 @@ pub fn year_plan(
             .collect(),
         attending: credits.attending,
         unpaired: credits.unpaired,
-        years: study_years(workspace, year)
-            .filter(|planned| *planned >= now.min(year))
-            .collect(),
+        years: study_years(workspace, year).collect(),
         groups,
-        moves: moves(workspace, catalog, personal, &request.term)?,
+        moves,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
@@ -263,8 +257,7 @@ pub fn year_plan(
 /// when the admission year is unknown.
 fn study_years(workspace: &Value, draft_year: i32) -> std::ops::RangeInclusive<i32> {
     let now = Term::parse(text(workspace, "currentTerm")).map_or(draft_year, |term| term.year);
-    let last = workspace["academicProfile"]["admissionYear"]
-        .as_i64()
+    let last = admission_year(workspace)
         .and_then(|year| i32::try_from(year).ok())
         .map_or(draft_year + 2, |admitted| admitted + 3);
     now.min(draft_year)..=last.max(draft_year + 1)
@@ -280,6 +273,14 @@ fn moves(
 ) -> Result<BTreeMap<String, PlanMove>, RuleError> {
     let year = Term::parse(term)?.year;
     let prefix = format!("{year}-");
+    let mut drafts: Vec<_> = array(workspace, "planItems")
+        .iter()
+        .filter(|row| visible(row) && text(row, "termId").starts_with(&prefix))
+        .collect();
+    drafts.sort_by_key(|row| text(row, "termId") != term);
+    if drafts.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let today = text(workspace, "currentTerm");
     let years: Vec<i32> = study_years(workspace, year)
         .filter(|y| *y != year)
@@ -292,22 +293,13 @@ fn moves(
         .zip(&first_quarters)
         .map(|(year, term)| Ok((*year, Timetable::new(workspace, term)?)))
         .collect::<Result<BTreeMap<_, _>, RuleError>>()?;
-    let mut drafts: Vec<_> = array(workspace, "planItems")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId").starts_with(&prefix))
-        .collect();
-    drafts.sort_by_key(|row| text(row, "termId") != term);
     let mut moves = BTreeMap::new();
     for row in drafts {
         let (course_id, offering_id) = (text(row, "courseId"), text(row, "offeringId"));
         if course_id.is_empty() || offering_id.is_empty() || moves.contains_key(course_id) {
             continue;
         }
-        let offering = catalog
-            .courses
-            .iter()
-            .find(|c| text(&c.course, "id") == offering_id)
-            .map(|c| c.course.as_ref());
+        let offering = catalog.offering(offering_id).map(|c| c.course.as_ref());
         let draft_term = text(row, "termId");
         let quarter = Term::parse(draft_term)?.quarter;
         let targets = tables
@@ -378,7 +370,6 @@ fn overlapping(blocks: Vec<Occurrence>) -> Result<Vec<Vec<Occurrence>>, RuleErro
 
 fn member(
     workspace: &Value,
-    catalog: &FinderCatalog,
     personal: &FinderPersonal,
     drafts: &HashMap<&str, PlanState>,
     term: &str,
@@ -393,12 +384,6 @@ fn member(
         .course_id
         .as_deref()
         .filter(|id| drafts.contains_key(id));
-    let classes = match (draft, &block.course_id) {
-        (Some(_), Some(id)) => {
-            other_classes(catalog, personal, id, code, offering.unwrap_or_default())
-        }
-        _ => Vec::new(),
-    };
     ClashMember {
         draft_term: draft.map(|_| term.to_owned()),
         offering_id: offering.map(str::to_owned),
@@ -406,7 +391,6 @@ fn member(
         code: code.to_owned(),
         recommended: recommendation(&personal.recommended, code).cloned(),
         course_id: block.course_id,
-        classes,
     }
 }
 

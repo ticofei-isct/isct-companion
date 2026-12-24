@@ -15,8 +15,8 @@ import type {
   RequiredCourses,
   RequiredStatus,
 } from "../../generated/persistence";
-import { errorText } from "../../lib/error-text";
-import { creditCount } from "../../lib/academic";
+import { useSubmissionGuard } from "../../components/use-submission-guard";
+import { creditCount, termLabel } from "../../lib/academic";
 import { classLabel, clashText, scheduleText } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { requiredCourses } from "../../platform/finder-query";
@@ -43,7 +43,7 @@ const STATUS: Record<
 
 const statusText = (course: RequiredCourse) =>
   course.status === "planned"
-    ? `${t("courses.added")} · ${course.terms.map((term) => term.replace("-", " ")).join(" / ")}`
+    ? `${t("courses.added")} · ${course.terms.map(termLabel).join(" / ")}`
     : course.status === "open"
       ? ""
       : t(STATUS[course.status]);
@@ -67,8 +67,7 @@ export function RequiredCoursesDialog({
   const [department, setDepartment] = useState<string | null>(null);
   const [level, setLevel] = useState<number | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const { busy: saving, error, run } = useSubmissionGuard();
   const query = useViewQuery<RequiredCourses>(
     ["requiredCourses", term, department, level],
     async () => {
@@ -93,17 +92,11 @@ export function RequiredCoursesDialog({
   const rows = [...(view?.courses ?? []), ...(view?.electives ?? [])]
     .filter(included)
     .flatMap((course) => chosenClass(course) ?? []);
-  const submit = async () => {
-    setSaving(true);
-    setError("");
-    try {
+  const submit = () =>
+    void run(async () => {
       await add(rows);
       close();
-    } catch (reason) {
-      setError(errorText(reason));
-      setSaving(false);
-    }
-  };
+    });
   /** One course of either list: ticked to add, with the class to add. */
   const item = (course: RequiredCourse) => {
     const row = chosenClass(course);
@@ -233,7 +226,7 @@ export function RequiredCoursesDialog({
             type="button"
             className="button primary"
             disabled={!rows.length || saving || query.pending}
-            onClick={() => void submit()}
+            onClick={submit}
           >
             {t("courses.required.add", { count: rows.length })}
           </UiButton>

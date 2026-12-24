@@ -2,7 +2,7 @@
 //! record of the person fills into a fresh one.
 use crate::error::RuleError;
 use crate::school::departments::SyllabusDepartment;
-use crate::workspace::dates::parse_civil_date;
+use crate::workspace::dates::{parse_civil_date, QUARTERS};
 use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty};
 use crate::workspace::study_profile::{
@@ -104,7 +104,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
                     index + 1
                 ))
             })?;
-        let values: Vec<_> = ["1Q", "2Q", "3Q", "4Q"]
+        let values: Vec<_> = QUARTERS
             .iter()
             .map(|q| starts.get(*q).and_then(Value::as_str))
             .collect();

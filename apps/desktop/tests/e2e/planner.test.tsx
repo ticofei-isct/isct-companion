@@ -63,7 +63,6 @@ type FinderOptions = {
   recommended?: Record<string, { group: string; mark?: string }>;
   suggestions?: FinderPage["suggestions"];
   /** Where an add puts a course not taught in the quarter on screen. */
-  elsewhere?: Record<string, string[]>;
   /** The catalog's year, when it is not the asked one's. */
   catalogYears?: FinderPage["catalogYears"];
 };
@@ -115,7 +114,6 @@ function finderPage(
           : placed
             ? "placed"
             : "open",
-      elsewhere: options.elsewhere?.[course.id] ?? [],
       clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
@@ -722,7 +720,6 @@ describe("the course planner", () => {
       handle: finderHandler({
         courses: [eligible],
         recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
-        elsewhere: { [eligible.id]: ["2026-4Q"] },
       }),
       apply: (intent, core) => {
         if (intent.kind === "editPlan" && intent.edit.kind === "add") {
@@ -1395,7 +1392,6 @@ describe("a clashing course", () => {
       // Core's placement actions for a draft kept as a candidate.
       queries: plannerQueries([FALLBACK], {
         [course.id]: {
-          canRemovePlan: true,
           planState: "candidate",
           owned: false,
           timetable: null,
@@ -1471,7 +1467,6 @@ describe("a clashing course", () => {
       // Core's placement actions for a course the person made.
       queries: plannerQueries([FALLBACK], {
         [course.id]: {
-          canRemovePlan: true,
           owned: true,
           timetable: { kind: "manual", visible: true },
         },
@@ -1553,9 +1548,6 @@ describe("a clashing course", () => {
       code: course.code,
       recommended: null,
       draftTerm,
-      classes: draftTerm
-        ? [{ course: alternative, clashes: [], credits: 2 }]
-        : [],
     });
     app = await mountPlanner({
       workspace,
@@ -1613,7 +1605,7 @@ describe("a clashing course", () => {
         // Only the other course is a draft the person can take off here.
         ...plannerQueries([FALLBACK], {
           [sectioned.id]: {
-            canRemovePlan: true,
+            planState: "planned",
             owned: false,
             timetable: null,
           },
@@ -1757,7 +1749,6 @@ describe("required courses", () => {
       course,
       matched: [],
       placed: false,
-      elsewhere: [],
       clashes: [],
       credits: 2,
     });
@@ -1909,7 +1900,6 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
     // Core's placement actions for a course the person made.
     queries: plannerQueries([FALLBACK], {
       [course.id]: {
-        canRemovePlan: true,
         owned: true,
         timetable: { kind: "manual", visible: true },
       },

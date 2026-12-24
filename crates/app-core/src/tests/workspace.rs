@@ -1889,7 +1889,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         else {
             panic!("workspace overview expected")
         };
-        view.placements[&course_id].can_remove_plan
+        view.placements[&course_id].plan_state.is_some()
     };
     assert!(overview("2026-3Q"));
     assert!(!overview("2026-2Q"));

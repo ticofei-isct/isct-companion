@@ -4,19 +4,9 @@ use super::*;
 use app_rules::workspace::{course_ids, dates::Term};
 use std::cell::RefCell;
 
-pub(super) fn put_user_record_in_transaction(
-    transaction: &rusqlite::Transaction<'_>,
-    table: &str,
-    value: Value,
-    actor: &str,
-    expected_rev: Option<u64>,
-) -> Result<Value, DataError> {
-    put_user_record_change(transaction, table, value, actor, expected_rev).map(|(stored, _)| stored)
-}
-
 /// Saves a user record and answers it as stored, with the stored row it
 /// replaced (`None` when it is new).
-fn put_user_record_change(
+pub(super) fn put_user_record_change(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     mut value: Value,
@@ -261,15 +251,10 @@ impl WorkspaceWrite<'_, '_> {
         if !DataStore::user_table(table) {
             return Err("table is not user-owned".into());
         }
-        let raw: Option<String> = self
-            .transaction
-            .query_row(
-                &format!("SELECT value FROM {table} WHERE id=?1"),
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
+        let sql = format!("SELECT value FROM {table} WHERE id=?1");
+        Ok(read_json_rows(self.transaction, table, &sql, [id])?
+            .into_iter()
+            .next())
     }
 
     /// The internal course id of a catalog offering (`course_keys`).

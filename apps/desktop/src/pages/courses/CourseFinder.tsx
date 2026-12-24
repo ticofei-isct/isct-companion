@@ -2,6 +2,7 @@ import { errorText } from "../../lib/error-text";
 import { SearchX, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  cx,
   Menu,
   Paper,
   EmptyState,
@@ -36,9 +37,10 @@ import {
   finderCellId,
   FinderSuggestions,
   STANDING,
-  TAG,
+  ConditionTag,
   pillLabel,
 } from "./FinderParts";
+import { termLabel } from "../../lib/academic";
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -118,9 +120,15 @@ export function CourseFinder({
   // A focus that is not a visit to the box opens no suggestions.
   const quiet = useRef(false);
   const sides = usePlannerSides();
+  // The list opens and closes with no suggestion picked.
   const openList = () => {
     clearTimeout(closing.current);
+    setActive(-1);
     setOpen(true);
+  };
+  const closeList = () => {
+    setActive(-1);
+    setOpen(false);
   };
   const input = finder.input;
 
@@ -255,37 +263,29 @@ export function CourseFinder({
     showUnavailable,
     view?.levels,
   ]);
-  useEffect(() => {
-    resultsRef.current?.scrollTo?.({ top: 0 });
-  }, [conditionsKey]);
   const cursor = useResultCursor({
     rows,
-    list: resultsRef,
     virtualRows,
     search: conditionsKey,
     loadMore: finder.loadMore,
-    toTimetable: sides?.toTimetable,
   });
   const at = cursor.at;
   const enterList = () => {
     setPillFocus(null);
-    setActive(-1);
-    setOpen(false);
+    closeList();
     cursor.enter();
   };
   const availableSuggestions = view?.suggestions ?? [];
   const suggestions: Suggestion[] = open ? availableSuggestions : [];
   const commit = (key: string) => {
     finder.commit(key);
-    setActive(-1);
-    setOpen(false);
+    closeList();
   };
   const apply = (s: Suggestion | undefined) => {
     if (!s) return;
     if (s.kind === "category") {
       finder.type(s.key);
-      setActive(-1);
-      setOpen(true);
+      openList();
       inputRef.current?.focus();
     } else if (s.kind === "course")
       toggle(s.row); // keep the text: several matches can be picked in a row
@@ -343,7 +343,6 @@ export function CourseFinder({
       // A closed list only opens, as typing opens it: the keys stay in the
       // box until the next Down goes into the list.
       if (!open) {
-        setActive(-1);
         openList();
         return;
       }
@@ -365,11 +364,10 @@ export function CourseFinder({
       apply(pick);
     } else if (event.key === "Escape") {
       // Closing the list first, then the typed word.
-      if (open && suggestions.length) setOpen(false);
+      if (open && suggestions.length) closeList();
       else if (input) finder.type("");
       else return;
       event.preventDefault();
-      setActive(-1);
     } else if (event.key === "Backspace" && !input && pillKeys.length) {
       removePill(pillKeys[pillKeys.length - 1]!);
     } else if (event.key === "ArrowLeft" && !input && !pillKeys.length) {
@@ -384,8 +382,7 @@ export function CourseFinder({
     activate();
     cursor.clear();
     finder.type(value, !composing.current && !composingNow);
-    setActive(-1);
-    setOpen(true);
+    openList();
   };
   const onPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
     const text = event.clipboardData.getData("text");
@@ -430,7 +427,7 @@ export function CourseFinder({
       <header>
         <div className="finderTitle">
           <b>
-            {term.replace("-", " ")}
+            {termLabel(term)}
             {summary && <small> · {summary}</small>}
           </b>
           {enabled && (
@@ -500,7 +497,6 @@ export function CourseFinder({
             inputRef.current?.focus();
             setPillFocus(null);
             cursor.clear();
-            setActive(-1);
             openList();
           }}
         >
@@ -519,11 +515,7 @@ export function CourseFinder({
                     removePill(c.key);
                   }}
                 >
-                  {c.exclude ? (
-                    <b>{t("courses.not")}</b>
-                  ) : TAG[c.type] ? (
-                    <b>{t(TAG[c.type]!)}</b>
-                  ) : null}
+                  <ConditionTag condition={c} />
                   {pillLabel(c)}
                   {LOCAL_TYPES.has(c.type) && !c.exclude && (
                     <i className="finderLocal">{t("courses.finder.local")}</i>
@@ -591,7 +583,7 @@ export function CourseFinder({
             onBlur={() => {
               setPillFocus(null);
               cursor.clear();
-              closing.current = setTimeout(() => setOpen(false), 120);
+              closing.current = setTimeout(closeList, 120);
             }}
           />
         </div>
@@ -640,11 +632,11 @@ export function CourseFinder({
       </div>
 
       <div
-        className={`finderResults${finder.stale ? " stale" : ""}`}
+        className={cx("finderResults", finder.stale && "stale")}
         id="course-finder-results"
         ref={resultsRef}
         aria-busy={firstDownload || finder.stale}
-        onClick={() => setOpen(false)}
+        onClick={closeList}
         // A result's cells never hold the focus: the box keeps the keys, so
         // the arrows go on from it after a click.
         onMouseDown={(event) => {
@@ -699,7 +691,7 @@ export function CourseFinder({
                   width: "100%",
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
-                className={`finderRowSlot${group ? " grouped" : ""}`}
+                className={cx("finderRowSlot", group && "grouped")}
               >
                 {group && groupHeading(group)}
                 <FinderResultRow
@@ -780,7 +772,7 @@ export function CourseFinder({
                   onClick={() => setTargetYear(item)}
                 >
                   {item}
-                  {item === year ? ` · ${term.replace("-", " ")}` : ""}
+                  {item === year ? ` · ${termLabel(term)}` : ""}
                 </Menu.Item>
               ))}
             </Menu.Dropdown>

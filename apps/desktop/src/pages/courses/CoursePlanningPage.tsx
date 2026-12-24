@@ -21,7 +21,7 @@ import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
 import { PLAN_STATES, usePlanActions, useYearPlan } from "./usePlan";
-import { classLabel, DAYS as FINDER_DAYS } from "../../lib/course-query";
+import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
@@ -165,8 +165,9 @@ export function CoursePlanningPage({
   const isDraft = (courseId: string) =>
     !readOnly &&
     workspaceView.term === courseTerm &&
-    Boolean(workspaceView.placements[courseId]?.canRemovePlan);
+    workspaceView.placements[courseId]?.planState != null;
   const year = useYearPlan(courseTerm, active).value;
+  const panelMove = panelCourse && year?.moves[panelCourse.id];
   const addRequiredCourses = async (rows: FinderRowView[]) => {
     await plan.addRequired(rows);
     // They land in every quarter; the clashes among them show in one list.
@@ -200,7 +201,7 @@ export function CoursePlanningPage({
       ? PLAN_STATES.map(({ state, short }) => ({
           label: t(short),
           section,
-          current: state === (placement?.planState ?? "planned"),
+          current: state === placement?.planState,
           run: () => plan.mark(courseId, block.title, state),
         }))
       : [];
@@ -350,37 +351,30 @@ export function CoursePlanningPage({
               close={() => setPanelCourseId(null)}
               timetable={panelPlacement?.timetable}
               term={courseTerm}
-              borrowedYear={
-                workspaceView.placements[panelCourse.id]?.borrowedYear
-              }
+              borrowedYear={panelPlacement?.borrowedYear}
               draft={
-                isDraft(panelCourse.id)
+                panelPlacement?.planState && isDraft(panelCourse.id)
                   ? {
-                      move: year?.moves[panelCourse.id],
-                      state: panelPlacement?.planState ?? "planned",
+                      move: panelMove,
+                      state: panelPlacement.planState,
                       busy: plan.busy,
-                      changeClass: (course) => {
-                        const move = year?.moves[panelCourse.id];
-                        if (move)
-                          plan.changeClass(
-                            panelCourse.id,
-                            panelCourse.title,
-                            move.draftTerm,
-                            course.id,
-                            classLabel(course),
-                          );
-                      },
-                      moveTo: (to) => {
-                        const move = year?.moves[panelCourse.id];
-                        if (move)
-                          plan.moveTo(
-                            panelCourse.id,
-                            panelCourse.title,
-                            move,
-                            to,
-                            closePanel(panelCourse.id),
-                          );
-                      },
+                      changeClass: (course) =>
+                        panelMove &&
+                        plan.changeClass(
+                          panelCourse.id,
+                          panelCourse.title,
+                          panelMove,
+                          course,
+                        ),
+                      moveTo: (to) =>
+                        panelMove &&
+                        plan.moveTo(
+                          panelCourse.id,
+                          panelCourse.title,
+                          panelMove,
+                          to,
+                          closePanel(panelCourse.id),
+                        ),
                       mark: (state) =>
                         plan.mark(panelCourse.id, panelCourse.title, state),
                       remove: () =>
@@ -427,10 +421,9 @@ export function CoursePlanningPage({
               <ClashPanel
                 term={courseTerm}
                 readOnly={readOnly}
-                busy={plan.busy}
+                plan={plan}
                 close={() => setClashesOpen(false)}
                 openCourse={(courseId) => setPanelCourseId(courseId)}
-                choose={plan.resolve}
               />
             )
           )
@@ -476,12 +469,7 @@ export function CoursePlanningPage({
         addRequired={() => setAddingRequired(true)}
         courseActions={courseActions}
         history={
-          readOnly ? undefined : (
-            <PlanHistoryButtons
-              active={active}
-              mutate={academicIntentOrThrow}
-            />
-          )
+          <PlanHistoryButtons active={active} mutate={academicIntentOrThrow} />
         }
         openClashes={() => {
           setPanelCourseId(null);

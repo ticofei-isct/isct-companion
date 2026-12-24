@@ -1363,10 +1363,7 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
         .map(|quarter| (quarter.chosen, quarter.candidates));
     assert_eq!(counted, [(0.0, 0), (0.0, 0), (1.0, 0), (1.0, 0)]);
     let placement = &placement_actions(&registered, "2026-4Q")["multi"];
-    assert_eq!(
-        (placement.can_remove_plan, placement.plan_state),
-        (false, None)
-    );
+    assert_eq!(placement.plan_state, None);
     // Withdrawn from in 4Q, it is a draft there again, in its own state: a
     // candidate, so the course's credits are all the registered 3Q's.
     registered["memberships"][1]["status"] = json!("withdrawn");

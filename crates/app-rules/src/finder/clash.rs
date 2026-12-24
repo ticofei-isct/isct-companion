@@ -7,6 +7,7 @@ use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
 use crate::schedule::alternation::takes_turns;
 use crate::schedule::occurrence::{planning_week, Occurrence, PlanningWeek};
+use crate::workspace::dates::Term;
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
@@ -42,13 +43,10 @@ impl<'a> Timetable<'a> {
     pub(crate) fn new(workspace: &Value, term: &'a str) -> Result<Self, RuleError> {
         // Clashes need no room names.
         let week = |term: &str| planning_week(workspace, &Rooms::default(), term);
-        let year = term.split('-').next().unwrap_or_default();
         Ok(Self {
             term,
             on_screen: week(term)?,
-            others: ["1Q", "2Q", "3Q", "4Q"]
-                .map(|quarter| format!("{year}-{quarter}"))
-                .into_iter()
+            others: Term::year_terms(Term::parse(term)?.year)
                 .filter(|other| other != term)
                 .map(|other| Ok((other.clone(), week(&other)?)))
                 .collect::<Result<_, RuleError>>()?,

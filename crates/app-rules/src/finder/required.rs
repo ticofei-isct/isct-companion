@@ -3,8 +3,9 @@
 use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
-use crate::finder::matching::IndexedCourse;
-use crate::finder::personal::{chosen_department, study_guide_rows, weekly, FinderPersonal};
+use crate::finder::personal::{
+    admission_year, chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
+};
 use crate::schedule::course_scope::{course_terms, plan_states, PlanState};
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::departments::SyllabusDepartment;
@@ -94,22 +95,6 @@ pub enum RequiredStatus {
     NotOffered,
 }
 
-/// Whether two offerings of one year meet at the same time.
-pub(crate) fn meet_together(a: &Value, b: &Value) -> bool {
-    let quarters = array(b, "quarters");
-    array(a, "quarters").iter().any(|q| quarters.contains(q))
-        && weekly(a).any(|a| {
-            weekly(b).any(|b| {
-                let bounds = |slot: &Value| {
-                    let at = |index: usize| array(slot, "periods").get(index)?.as_u64();
-                    Some((at(0)?, at(1)?))
-                };
-                a["day"] == b["day"]
-                    && matches!((bounds(a), bounds(b)), (Some((a, z)), Some((b, y))) if a <= y && b <= z)
-            })
-        })
-}
-
 pub fn required_courses(
     workspace: &Value,
     catalog: &FinderCatalog,
@@ -117,9 +102,7 @@ pub fn required_courses(
     request: &RequiredCoursesRequest,
 ) -> Result<RequiredCourses, RuleError> {
     let year = Term::parse(&request.term)?.year;
-    let admission = workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64);
+    let admission = admission_year(workspace);
     let rows: Vec<_> = study_guide_rows(workspace, None).collect();
     let guides: BTreeSet<_> = rows.iter().map(|row| text(row, "departmentId")).collect();
     let departments: Vec<_> = SyllabusDepartment::all()
@@ -185,11 +168,7 @@ pub fn required_courses(
             .is_some_and(|state| *state != PlanState::Planned)
     };
     let course = |code: &str, row: &Value| {
-        let subjects = catalog.subjects_of(code);
-        let same = |other: &Value| {
-            let named = catalog.subjects_of(text(other, "code"));
-            named.iter().any(|subject| subjects.contains(subject))
-        };
+        let same = |other: &Value| catalog.same_subject(code, text(other, "code"));
         let classes = catalog.classes(code);
         let allowed: Vec<_> = classes
             .iter()
@@ -225,23 +204,20 @@ pub fn required_courses(
             || pick(row.get("title"), catalog.language).unwrap_or_default(),
             |class| text(&class.course, "title"),
         );
-        (
-            RequiredCourse {
-                code: code.to_owned(),
-                title: title.to_owned(),
-                status,
-                terms,
-                classes: allowed
-                    .iter()
-                    .map(|class| personal.row(class, Vec::new()))
-                    .collect(),
-                picked: None,
-                suggested: false,
-                recommended: text(row, "mark") == "recommended",
-                credits: total_credits(row),
-            },
-            allowed,
-        )
+        RequiredCourse {
+            code: code.to_owned(),
+            title: title.to_owned(),
+            status,
+            terms,
+            classes: allowed
+                .iter()
+                .map(|class| personal.row(class, Vec::new()))
+                .collect(),
+            picked: None,
+            suggested: false,
+            recommended: text(row, "mark") == "recommended",
+            credits: total_credits(row),
+        }
     };
     let mut courses: Vec<_> = required
         .into_iter()
@@ -250,28 +226,28 @@ pub fn required_courses(
     let open: Vec<_> = courses
         .iter()
         .enumerate()
-        .filter(|(_, (course, _))| course.status == RequiredStatus::Open)
-        .map(|(index, (course, classes))| (index, classes.as_slice(), course.classes.as_slice()))
+        .filter(|(_, course)| course.status == RequiredStatus::Open)
+        .map(|(index, course)| (index, course.classes.as_slice()))
         .collect();
     let picks = least_clashing(&open, catalog.language.code());
     for (index, class) in picks {
-        let (course, classes) = &mut courses[index];
-        let class = &classes[class].course;
-        course.picked = Some(text(class, "id").to_owned());
-        course.suggested = weekly(class).next().is_some();
+        let course = &mut courses[index];
+        let class = course.classes[class].course.clone();
+        course.picked = Some(text(&class, "id").to_owned());
+        course.suggested = weekly(&class).next().is_some();
     }
     // An elective is weighed against the timetable alone: the person takes
     // some of them, not all.
     let electives: Vec<_> = electives
         .into_iter()
         .map(|(code, row)| {
-            let (mut course, classes) = course(code, row);
+            let mut course = course(code, row);
             if course.status == RequiredStatus::Open {
-                let open = [(0, classes.as_slice(), course.classes.as_slice())];
-                course.picked = least_clashing(&open, catalog.language.code())
+                let open = [(0, course.classes.as_slice())];
+                let picked = least_clashing(&open, catalog.language.code())
                     .first()
-                    .and_then(|(_, class)| classes.get(*class))
-                    .map(|class| text(&class.course, "id").to_owned());
+                    .map(|(_, class)| text(&course.classes[*class].course, "id").to_owned());
+                course.picked = picked;
             }
             course
         })
@@ -303,7 +279,7 @@ pub fn required_courses(
         department,
         levels: levels.into_iter().collect(),
         level,
-        courses: courses.into_iter().map(|(course, _)| course).collect(),
+        courses,
         elective_passed: sum(RequiredStatus::Passed),
         elective_planned: sum(RequiredStatus::Planned),
         electives,
@@ -316,18 +292,15 @@ pub fn required_courses(
 /// One class of each course: the one that meets the fewest courses, on the
 /// timetable or picked here, then one taught in the content language. Each
 /// pick is judged again against the others until none moves.
-fn least_clashing(
-    open: &[(usize, &[&IndexedCourse], &[FinderRowView])],
-    language: &str,
-) -> Vec<(usize, usize)> {
+fn least_clashing(open: &[(usize, &[FinderRowView])], language: &str) -> Vec<(usize, usize)> {
     let mut picks: Vec<Option<usize>> = vec![None; open.len()];
     // Three rounds settle a department's list; a tie never moves a pick, so
     // more would only repeat.
     for _ in 0..3 {
         for course in 0..open.len() {
-            let (_, classes, rows) = open[course];
+            let rows = open[course].1;
             let score = |class: usize| {
-                let offering = &classes[class].course;
+                let offering = &rows[class].course;
                 let placed = rows[class].clashes.iter().filter(|c| c.course_id.is_some());
                 let picked = picks.iter().enumerate().filter(|(other, pick)| {
                     *other != course
@@ -338,7 +311,7 @@ fn least_clashing(
                 let foreign = text(offering, "instructionLanguage") != language;
                 (placed.count() + picked.count(), foreign)
             };
-            let best = (0..classes.len()).min_by_key(|class| score(*class));
+            let best = (0..rows.len()).min_by_key(|class| score(*class));
             picks[course] = best;
         }
     }

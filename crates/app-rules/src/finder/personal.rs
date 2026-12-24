@@ -23,8 +23,29 @@ pub(crate) fn weekly(course: &Value) -> impl Iterator<Item = &Value> {
     })
 }
 pub(crate) fn overlap(slot: &Value, from: u64, to: u64) -> bool {
-    let p = array(slot, "periods");
-    matches!((p.first().and_then(Value::as_u64),p.get(1).and_then(Value::as_u64)),(Some(a),Some(b)) if a<=to && from<=b)
+    periods(slot).is_some_and(|(a, b)| a <= to && from <= b)
+}
+fn periods(slot: &Value) -> Option<(u64, u64)> {
+    let at = |index: usize| array(slot, "periods").get(index)?.as_u64();
+    Some((at(0)?, at(1)?))
+}
+
+/// Whether two offerings of one year meet at the same time.
+pub(crate) fn meet_together(a: &Value, b: &Value) -> bool {
+    let quarters = array(b, "quarters");
+    array(a, "quarters").iter().any(|q| quarters.contains(q))
+        && weekly(a).any(|a| {
+            weekly(b).any(|b| {
+                a["day"] == b["day"] && periods(b).is_some_and(|(from, to)| overlap(a, from, to))
+            })
+        })
+}
+
+/// The year the person was admitted (`academicProfile.admissionYear`).
+pub(crate) fn admission_year(workspace: &Value) -> Option<i64> {
+    workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64)
 }
 /// The study guide's marks for the person's cohort and department
 /// (`academicProfile.admissionYear`, `settings.departmentId`), by every code
@@ -77,14 +98,11 @@ pub(crate) fn study_guide_rows<'a>(
     workspace: &'a Value,
     department: Option<&'a str>,
 ) -> impl Iterator<Item = &'a Value> {
-    let admission = workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64);
+    let admission = admission_year(workspace);
     array(workspace, "recommendedCourses")
         .iter()
         .filter(move |row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("missingSince").is_none_or(Value::is_null)
+            visible(row)
                 && department
                     .is_none_or(|chosen| chosen_department(text(row, "departmentId"), chosen))
                 && admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year))
@@ -134,8 +152,6 @@ pub struct FinderPersonal {
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
     pub(crate) placed_offerings: BTreeSet<String>,
-    /// Only the rows not taught in the quarter on screen.
-    elsewhere: BTreeMap<String, Vec<String>>,
     /// The rows of a subject the person has passed.
     passed: HashSet<String>,
     /// The course levels a search lists, a setting of this device.
@@ -169,10 +185,6 @@ impl FinderPersonal {
             .filter(|course| timetable.has(course))
             .map(|course| text(course, "id").to_owned())
             .collect();
-        let elsewhere = courses()
-            .map(|course| (text(course, "id").to_owned(), timetable.elsewhere(course)))
-            .filter(|(_, terms)| !terms.is_empty())
-            .collect();
         // A candidate is not chosen yet: the slot it holds is still free.
         let with_a_course = clashes
             .iter()
@@ -204,7 +216,6 @@ impl FinderPersonal {
             eligible,
             clashes,
             placed_offerings,
-            elsewhere,
             passed,
             levels: FinderLevels::stored(workspace),
         })
@@ -242,7 +253,6 @@ impl FinderPersonal {
             course: c.course.clone(),
             matched,
             placed: self.placed_offerings.contains(id),
-            elsewhere: self.elsewhere.get(id).cloned().unwrap_or_default(),
             clashes: self.clashes.get(id).cloned().unwrap_or_default(),
             credits: total_credits(&c.course),
             eligibility: self

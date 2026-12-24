@@ -34,9 +34,8 @@ mod views;
 pub mod workspace_changes;
 mod workspace_write;
 #[cfg(any(test, feature = "test-support"))]
-#[cfg(any(test, feature = "test-support"))]
 use workspace_write::delete_user_record_change;
-use workspace_write::put_user_record_in_transaction;
+use workspace_write::put_user_record_change;
 #[cfg(feature = "agent")]
 pub use workspace_write::AgentWriteError;
 pub use workspace_write::{RowChange, WorkspaceWrite};
@@ -443,7 +442,8 @@ impl DataStore {
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
         self.write(Some(source), |transaction| {
-            put_user_record_in_transaction(transaction, table, value, source.actor(), expected_rev)
+            put_user_record_change(transaction, table, value, source.actor(), expected_rev)
+                .map(|(stored, _)| stored)
         })
     }
 

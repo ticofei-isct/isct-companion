@@ -3,7 +3,7 @@ import { Redo2, Undo2 } from "lucide-react";
 import { useEventListener } from "usehooks-ts";
 import { Button, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
-import { historyShortcut, primaryModifierLabel } from "../../lib/shortcuts";
+import { historyKeys, historyShortcut, inTextField } from "../../lib/shortcuts";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { nativeOs } from "../../platform/desktop-bridge";
 import {
@@ -30,27 +30,15 @@ export function PlanHistoryButtons({
       void stepPlan(mutate, back);
   };
   useEventListener("keydown", (event) => {
-    const target = event.target as HTMLElement | null;
-    if (
-      !active ||
-      event.defaultPrevented ||
-      target?.closest("input, textarea, [contenteditable]")
-    )
-      return;
+    if (!active || event.defaultPrevented || inTextField(event.target)) return;
     const action = historyShortcut(event, nativeOs());
     if (!action) return;
     event.preventDefault();
     step(action === "undo");
   });
-  const os = nativeOs();
-  const modifier = primaryModifierLabel(os);
   const button = (back: boolean) => {
     const label = t(back ? "common.undo" : "common.redo");
-    const keys = back
-      ? `${modifier}Z`
-      : os === "windows"
-        ? `${modifier}Y`
-        : `${modifier}⇧Z`;
+    const keys = historyKeys(back ? "undo" : "redo", nativeOs());
     const Icon = back ? Undo2 : Redo2;
     return (
       <Tooltip label={`${label} (${keys})`}>

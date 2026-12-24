@@ -8,6 +8,8 @@ import type { TermId } from "../../lib/model";
 import { scheduleQuery } from "../../platform/core-query";
 import { saveExportFile } from "../../platform/save-export";
 import { wallNow } from "../../platform/use-clock";
+import { BarLabel } from "./TimetableBar";
+import { termLabel } from "../../lib/academic";
 
 export function TimetableExportButton({
   term,
@@ -55,15 +57,14 @@ export function TimetableExportButton({
             disabled={!available}
             aria-busy={exporting}
           >
-            <CalendarArrowDown className="barShort" size={14} aria-hidden />
-            <span className="barFull">{title}</span>
+            <BarLabel icon={CalendarArrowDown} text={title} />
             <DisclosureChevron />
           </Button>
         </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Label>
-          {title} · {term.replace("-", " ")}
+          {title} · {termLabel(term)}
         </Menu.Label>
         <Menu.Item
           disabled={!canExport}

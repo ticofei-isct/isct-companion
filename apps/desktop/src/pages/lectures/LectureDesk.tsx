@@ -36,6 +36,7 @@ import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
 import { LectureExamList, LectureExamDetails } from "./LectureExams";
 import type { LectureMeeting } from "../../generated/persistence";
+import { termLabel } from "../../lib/academic";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -325,7 +326,7 @@ function LectureDeskBody({
                     .filter((item) => item.startsWith(`${year}-`))
                     .map((item) => ({
                       value: item,
-                      label: item.replace("-", " "),
+                      label: termLabel(item),
                     })),
                 }),
               ),

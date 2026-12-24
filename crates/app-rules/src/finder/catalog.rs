@@ -96,16 +96,27 @@ impl FinderCatalog {
             .collect()
     }
 
+    /// Whether two printed codes name a subject in common: two classes of
+    /// one course, or a course and its other code.
+    pub(crate) fn same_subject(&self, code: &str, other: &str) -> bool {
+        let subjects = self.subjects_of(code);
+        self.subjects_of(other)
+            .iter()
+            .any(|subject| subjects.contains(subject))
+    }
+
     /// Every class of the subject `code` names.
     pub(crate) fn classes(&self, code: &str) -> Vec<&IndexedCourse> {
-        let wanted = self.subjects_of(code);
         self.courses
             .iter()
-            .filter(|class| {
-                self.subjects_of(text(&class.course, "code"))
-                    .iter()
-                    .any(|subject| wanted.contains(subject))
-            })
+            .filter(|class| self.same_subject(code, text(&class.course, "code")))
             .collect()
+    }
+
+    /// The offering with this id.
+    pub(crate) fn offering(&self, id: &str) -> Option<&IndexedCourse> {
+        self.courses
+            .iter()
+            .find(|class| text(&class.course, "id") == id)
     }
 }

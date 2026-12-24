@@ -139,7 +139,7 @@ pub(super) fn delete_course_batch(
     }
     owned.sort_unstable();
     owned.dedup();
-    remove_course_plans(write, current, &owned)?;
+    remove_course_plans(write, current, &owned, "")?;
     for id in owned {
         write.delete("manual_courses", &id, None)?;
         remove_manual_memberships(write, current, &id)?;
@@ -155,25 +155,25 @@ pub(super) fn remove_course_plans_from_term(
     course_ids: &[String],
     term_id: &str,
 ) -> Result<Vec<Value>, DataError> {
+    require_drafts(current, course_ids.iter().map(String::as_str), term_id)?;
+    // The same offering planned into another year is another plan.
+    remove_course_plans(write, current, course_ids, &term_id[..5])
+}
+
+/// A draft is acted on from a quarter it is planned in.
+fn require_drafts<'a>(
+    current: &Value,
+    course_ids: impl IntoIterator<Item = &'a str>,
+    term_id: &str,
+) -> Result<(), DataError> {
     validate_term(term_id)?;
     let planned = planned_courses(current, term_id);
-    if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
+    if course_ids.into_iter().any(|id| !planned.contains(id)) {
         return Err(DataError::conflict(
             "This course has no draft in the displayed quarter.",
         ));
     }
-    // The same offering planned into another year is another plan.
-    let year = &term_id[..5];
-    let ids: HashSet<_> = course_ids.iter().map(String::as_str).collect();
-    remove_catalog_plans(
-        write,
-        rows(current, "planItems")?.filter(|row| {
-            row["courseId"].as_str().is_some_and(|id| ids.contains(id))
-                && row["termId"]
-                    .as_str()
-                    .is_some_and(|term| term.starts_with(year))
-        }),
-    )
+    Ok(())
 }
 
 /// Gives a course's drafts in the year of `term_id` the state `state`, from
@@ -185,12 +185,7 @@ pub(super) fn mark_course_plans(
     term_id: &str,
     state: PlanState,
 ) -> Result<(), DataError> {
-    validate_term(term_id)?;
-    if !planned_courses(current, term_id).contains(course_id) {
-        return Err(DataError::conflict(
-            "This course has no draft in the displayed quarter.",
-        ));
-    }
+    require_drafts(current, [course_id], term_id)?;
     let plans = rows(current, "planItems")?.filter(|row| row["courseId"] == course_id);
     mark_year_plans(write, plans, &term_id[..5], state)
 }
@@ -224,18 +219,17 @@ pub(super) fn mark_year_plans<'a>(
 
 /// A course taken out of the plan forgets its note once nothing places it any
 /// more, so planning it again starts without the old note. A plan in another
-/// year, or a registration, keeps it. Answers each note it cleared, as it was.
+/// year, or a registration, keeps it.
 pub(super) fn forget_unplaced_notes(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
     removed: &[Value],
-) -> Result<Vec<(String, Value)>, DataError> {
+) -> Result<(), DataError> {
     let removed: HashSet<_> = removed
         .iter()
         .filter_map(|row| row["id"].as_str())
         .collect();
-    let mut cleared = Vec::new();
     for course_id in course_ids {
         let placed = rows(current, "planItems")?
             .chain(rows(current, "memberships")?)
@@ -244,13 +238,11 @@ pub(super) fn forget_unplaced_notes(
                     && row["courseId"] == course_id.as_str()
                     && row["id"].as_str().is_none_or(|id| !removed.contains(id))
             });
-        let note = note_of(write, current, course_id)?;
-        if !placed && note.is_string() {
+        if !placed && note_of(write, current, course_id)?.is_string() {
             set_note(write, current, course_id, Value::Null)?;
-            cleared.push((course_id.clone(), note));
         }
     }
-    Ok(cleared)
+    Ok(())
 }
 
 /// The course as an override edits it: as the workspace shows it, else, for
@@ -296,18 +288,22 @@ pub(super) fn set_note(
     put_course_override(write, &course, [("note", note)])
 }
 
+/// Removes the drafts of `course_ids` whose quarter starts with `year`
+/// ("2027-"; "" for every year), answering each as it was.
 fn remove_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
-) -> Result<(), DataError> {
+    year: &str,
+) -> Result<Vec<Value>, DataError> {
     let ids: HashSet<_> = course_ids.iter().map(String::as_str).collect();
     remove_catalog_plans(
         write,
-        rows(current, "planItems")?
-            .filter(|row| row["courseId"].as_str().is_some_and(|id| ids.contains(id))),
+        rows(current, "planItems")?.filter(|row| {
+            row["courseId"].as_str().is_some_and(|id| ids.contains(id))
+                && row["termId"].as_str().unwrap_or_default().starts_with(year)
+        }),
     )
-    .map(|_| ())
 }
 
 fn remove_manual_memberships(

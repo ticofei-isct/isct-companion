@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from "lucide-react";
-import { Checkbox, UiButton } from "../../components/ui";
+import { Checkbox, cx, UiButton } from "../../components/ui";
 import {
   clashText,
   scheduleText,
@@ -36,10 +36,10 @@ const GROUP_NAMES: Record<string, MessageKey> = {
   "Official recommendations": "courses.finder.group.recommended",
   "Other official filters": "courses.finder.group.other",
 };
-export const groupName = (name: string) =>
+const groupName = (name: string) =>
   GROUP_NAMES[name] ? t(GROUP_NAMES[name]) : name;
 
-export const TAG: Partial<Record<Condition["type"], MessageKey>> = {
+const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   quarter: "common.quarter",
   time: "courses.time",
   code: "courses.code",
@@ -50,6 +50,21 @@ export const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   kind: "courses.type",
   credits: "courses.credits",
 };
+
+/** What a condition is, in bold before its value: "not" for an exclusion,
+ * else its kind ("Quarter", "Time") when it has one. A pill and a suggestion
+ * name it alike. */
+export function ConditionTag({ condition }: { condition: Condition }) {
+  const tag = condition.exclude ? "courses.not" : TAG[condition.type];
+  return tag ? <b>{t(tag)}</b> : null;
+}
+
+/** How many courses a suggestion would leave; none when it is not counted. */
+function Count({ count }: { count: number }) {
+  return count >= 0 ? (
+    <small className={count ? "" : "zero"}>{count}</small>
+  ) : null;
+}
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
@@ -173,16 +188,10 @@ export function FinderSuggestions({
               {s.kind === "condition" && (
                 <>
                   <span>
-                    {s.condition.exclude ? (
-                      <b>{t("courses.not")}</b>
-                    ) : TAG[s.condition.type] ? (
-                      <b>{t(TAG[s.condition.type]!)}</b>
-                    ) : null}
+                    <ConditionTag condition={s.condition} />
                     <Highlight text={pillLabel(s.condition)} query={query} />
                   </span>
-                  {s.count >= 0 && (
-                    <small className={s.count ? "" : "zero"}>{s.count}</small>
-                  )}
+                  <Count count={s.count} />
                 </>
               )}
               {s.kind === "course" && (
@@ -221,9 +230,7 @@ export function FinderSuggestions({
                       ? `${t("courses.not")} “${query}”`
                       : `${t("courses.searchFor")} “${query}”`}
                   </span>
-                  {s.count >= 0 && (
-                    <small className={s.count ? "" : "zero"}>{s.count}</small>
-                  )}
+                  <Count count={s.count} />
                 </>
               )}
             </div>
@@ -304,7 +311,13 @@ export function FinderResultRow({
   const clashes = placed ? [] : row.clashes;
   return (
     <div
-      className={`finderRow${placed ? " placed" : ""}${row.standing === "passed" ? " passed" : ""}${active ? " active" : ""}${cursor === undefined ? "" : " cursor"}`}
+      className={cx(
+        "finderRow",
+        placed && "placed",
+        row.standing === "passed" && "passed",
+        active && "active",
+        cursor !== undefined && "cursor",
+      )}
     >
       <Checkbox
         id={finderCellId(course.id, 0)}
@@ -361,7 +374,7 @@ export function FinderResultRow({
         <i
           id={finderCellId(course.id, 2)}
           data-cursor={cursor === 2 || undefined}
-          className={`finderPlaced${saving ? " saving" : ""}`}
+          className={cx("finderPlaced", saving && "saving")}
           aria-busy={saving}
         >
           {saving ? t("courses.addedSaving") : t("courses.added")}

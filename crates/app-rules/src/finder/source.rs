@@ -1,6 +1,7 @@
 //! Which year's syllabus each quarter of a year is planned from. The school
 //! publishes a year's courses in parts, so a quarter it has not published yet
 //! borrows the newest one it has.
+use crate::workspace::dates::quarter_index;
 use crate::workspace::records::array;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -33,13 +34,7 @@ pub fn catalog_years(year: u16, counts: &CatalogCounts) -> CatalogYears {
 pub fn serves(years: &CatalogYears, offering: &Value) -> bool {
     let first = array(offering, "quarters")
         .iter()
-        .filter_map(|quarter| match quarter.as_str()? {
-            "1Q" => Some(0),
-            "2Q" => Some(1),
-            "3Q" => Some(2),
-            "4Q" => Some(3),
-            _ => None,
-        })
+        .filter_map(|quarter| quarter_index(quarter.as_str()?))
         .min()
         .unwrap_or(0);
     offering["year"].as_u64() == Some(u64::from(years[first]))

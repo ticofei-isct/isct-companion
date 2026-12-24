@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import type { FinderRowView } from "../../platform/finder-query";
 import { finderCellId } from "./FinderParts";
+import { usePlannerSides } from "./sides";
 
 /** A course of the search results and one of its cells: `finderCellId`'s
  * column, 0 its tick, 1 the course, 2 its Add. */
@@ -18,20 +19,17 @@ export type ResultCell = { index: number; column: number };
  */
 export function useResultCursor({
   rows,
-  list,
   virtualRows,
   search,
   loadMore,
-  toTimetable,
 }: {
   rows: FinderRowView[];
-  list: React.RefObject<HTMLDivElement | null>;
   virtualRows: Virtualizer<HTMLDivElement, Element>;
   /** Changes with the search's conditions. */
   search: string;
   loadMore: () => void;
-  toTimetable?: () => boolean;
 }) {
+  const toTimetable = usePlannerSides()?.toTimetable;
   const [cursor, setCursor] = useState<ResultCell | null>(null);
   const back = useRef<ResultCell | null>(null);
   const at =
@@ -44,11 +42,12 @@ export function useResultCursor({
   useEffect(() => {
     setCursor(null);
     back.current = null;
-  }, [search]);
+    virtualRows.scrollElement?.scrollTo?.({ top: 0 });
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   // The course the keys are on stays in view, below the group heading held
   // at the top.
   useEffect(() => {
-    const scroller = list.current;
+    const scroller = virtualRows.scrollElement;
     const item = at && virtualRows.measurementsCache[at.index];
     if (!scroller || !item) return;
     const heading =

@@ -14,7 +14,7 @@ import { t } from "../../i18n";
 import { OfficialLink } from "../../components/ExternalLink";
 import type { ClassGroupChoice, Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
-import { creditText } from "../../lib/academic";
+import { creditText, termLabel } from "../../lib/academic";
 import {
   classLabel,
   clashText,
@@ -25,7 +25,6 @@ import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
-  FinderRowView,
   PlanMove,
   PlanState,
 } from "../../generated/persistence";
@@ -94,31 +93,35 @@ export function PlanningPanel({
   );
 }
 
-/** Moves a draft to its quarter of another year, chosen from a menu that
- * says beside each what it would clash with there. The course panel and the
- * year's clashes share it. */
-export function MoveDraft({
-  move,
-  busy = false,
-  run,
+/** A menu of other places for a draft, each with what it would clash with
+ * there: none, or its times unknown (`clashes` null). */
+function DraftMenu({
+  label,
+  items,
+  busy,
 }: {
-  move: PlanMove;
-  busy?: boolean;
-  run: (termId: string) => void;
+  label: string;
+  items: {
+    key: string;
+    text: string;
+    clashes: FinderClash[] | null;
+    run: () => void;
+  }[];
+  busy: boolean;
 }) {
-  if (!move.targets.length) return null;
+  if (!items.length) return null;
   return (
     <Menu position="top-start">
       <Menu.Target>
         <Button size="xs" variant="light" disabled={busy}>
-          {t("courses.clashGroups.moveTo")}
+          {label}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
-        {move.targets.map(({ termId, clashes }) => (
-          <Menu.Item key={termId} onClick={() => run(termId)}>
+        {items.map(({ key, text, clashes, run }) => (
+          <Menu.Item key={key} onClick={run}>
             {[
-              termId.replace("-", " "),
+              text,
               clashes === null
                 ? t("courses.clashGroups.moveTimesUnknown")
                 : clashText(clashes) || t("courses.clashGroups.noClash"),
@@ -130,37 +133,43 @@ export function MoveDraft({
   );
 }
 
-/** Swaps a draft for another class of its course, chosen from a menu that
- * says beside each what it would still clash with. The course panel and the
- * year's clashes share it. */
-export function ClassMenu({
-  classes,
-  busy = false,
-  run,
+/** A draft's ways to another place: another class of its course, or its
+ * quarter of another year. The course panel and the year's clashes share
+ * them. */
+export function DraftMoves({
+  move,
+  busy,
+  changeClass,
+  moveTo,
 }: {
-  classes: FinderRowView[];
-  busy?: boolean;
-  run: (course: FinderCourse) => void;
+  move: PlanMove;
+  busy: boolean;
+  changeClass: (course: FinderCourse) => void;
+  moveTo: (termId: string) => void;
 }) {
-  if (!classes.length) return null;
   return (
-    <Menu position="top-start">
-      <Menu.Target>
-        <Button size="xs" variant="light" disabled={busy}>
-          {t("courses.clashGroups.changeClass")}
-        </Button>
-      </Menu.Target>
-      <Menu.Dropdown>
-        {classes.map(({ course, clashes }) => (
-          <Menu.Item key={course.id} onClick={() => run(course)}>
-            {[
-              classLabel(course),
-              clashText(clashes) || t("courses.clashGroups.noClash"),
-            ].join(" · ")}
-          </Menu.Item>
-        ))}
-      </Menu.Dropdown>
-    </Menu>
+    <>
+      <DraftMenu
+        label={t("courses.clashGroups.changeClass")}
+        busy={busy}
+        items={move.classes.map(({ course, clashes }) => ({
+          key: course.id,
+          text: classLabel(course),
+          clashes,
+          run: () => changeClass(course),
+        }))}
+      />
+      <DraftMenu
+        label={t("courses.clashGroups.moveTo")}
+        busy={busy}
+        items={move.targets.map(({ termId, clashes }) => ({
+          key: termId,
+          text: termLabel(termId),
+          clashes,
+          run: () => moveTo(termId),
+        }))}
+      />
+    </>
   );
 }
 
@@ -287,7 +296,7 @@ export function CoursePanel({
   return (
     <PlanningPanel
       title={course.title}
-      subtitle={`${course.code} · ${term.replace("-", " ")}`}
+      subtitle={`${course.code} · ${termLabel(term)}`}
       color={course.color}
       close={close}
       notice={notice}
@@ -297,18 +306,12 @@ export function CoursePanel({
             {draft && (
               <div className="coursePanelDraft">
                 {draft.move && (
-                  <>
-                    <ClassMenu
-                      classes={draft.move.classes}
-                      busy={draft.busy}
-                      run={draft.changeClass}
-                    />
-                    <MoveDraft
-                      move={draft.move}
-                      busy={draft.busy}
-                      run={draft.moveTo}
-                    />
-                  </>
+                  <DraftMoves
+                    move={draft.move}
+                    busy={draft.busy}
+                    changeClass={draft.changeClass}
+                    moveTo={draft.moveTo}
+                  />
                 )}
                 <Tooltip
                   label={`${t("courses.candidateHint")} · ${t("courses.attendingHint")}`}

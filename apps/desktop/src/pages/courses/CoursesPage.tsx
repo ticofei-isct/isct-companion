@@ -15,7 +15,6 @@ import {
   ClipboardCheck,
   ListChecks,
   RefreshCw,
-  type LucideIcon,
 } from "lucide-react";
 import {
   useLocalStorage,
@@ -35,8 +34,9 @@ import type { EventSlot } from "../../store/course-editors";
 import { useCourseNote } from "../../components/timetable/CourseNoteEditor";
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
-import { UiButton } from "../../components/ui";
+import { cx, UiButton } from "../../components/ui";
 import { YearQuarterPicker } from "./YearQuarterPicker";
+import { BarButton, BarLabel } from "./TimetableBar";
 import { TimetableExportButton } from "./TimetableExportButton";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
@@ -49,19 +49,7 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
-
-/** A toolbar action's words, and the icon they fold into when the bar is
- * narrow: `foldEarly` actions fold first, `foldLate` ones only at half a
- * screen (`.timetableBar` in styles.css). The button carries the words as
- * its name and hint either way. */
-function BarLabel({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
-  return (
-    <>
-      <Icon className="barShort" size={14} aria-hidden />
-      <span className="barFull">{text}</span>
-    </>
-  );
-}
+import { termLabel } from "../../lib/academic";
 
 /** How long a quarter stays on screen before it is saved as the selected one. */
 const QUARTER_SAVE_DELAY = 700;
@@ -120,7 +108,7 @@ function CoursesBody({
   addTerm: () => void;
   /** Opens the department's required courses to add. */
   addRequired: () => void;
-  /** Undo and Redo over the plan's edits. */
+  /** Undo and Redo over the plan's edits, shown while it can be edited. */
   history?: ReactNode;
   /** A course's own right-click entries, after its note's. */
   courseActions?: (block: Block) => BlockAction[];
@@ -179,6 +167,12 @@ function CoursesBody({
       action(...args);
     };
   const canEdit = !readOnly;
+  const intensiveLabel = (
+    <BarLabel
+      short={t("timetable.intensiveUnscheduledShort")}
+      text={t("timetable.intensiveUnscheduled")}
+    />
+  );
   const { noteActions, noteEditor } = useCourseNote();
   const terms = overview?.allTerms ?? [currentTerm];
   const planningQuery = useScheduleQueries<[PlanningWeek]>(
@@ -269,26 +263,21 @@ function CoursesBody({
           )}
           {canEdit && history}
           {canEdit && (
-            <Tooltip label={t("courses.required.open")}>
-              <UiButton
-                className="button foldLate"
-                aria-label={t("courses.required.open")}
-                onClick={addRequired}
-              >
-                <BarLabel icon={ListChecks} text={t("courses.required.open")} />
-              </UiButton>
-            </Tooltip>
+            <BarButton
+              icon={ListChecks}
+              label={t("courses.required.open")}
+              fold="foldLate"
+              onClick={addRequired}
+            />
           )}
           {register && canEdit && (
-            <Tooltip label={t("courses.openWebRegistrationWithThis")}>
-              <UiButton
-                className="button foldLate"
-                aria-label={t("courses.register")}
-                onClick={() => register(term)}
-              >
-                <BarLabel icon={ClipboardCheck} text={t("courses.register")} />
-              </UiButton>
-            </Tooltip>
+            <BarButton
+              icon={ClipboardCheck}
+              label={t("courses.register")}
+              hint={t("courses.openWebRegistrationWithThis")}
+              fold="foldLate"
+              onClick={() => register(term)}
+            />
           )}
           {readOnly && (
             <Badge
@@ -322,7 +311,7 @@ function CoursesBody({
               onClick={async () => {
                 const confirmed = await confirmAction(
                   t("courses.removeEmptyQuarterConfirm", {
-                    term: term.replace("-", " "),
+                    term: termLabel(term),
                   }),
                   t("common.remove"),
                 );
@@ -345,20 +334,17 @@ function CoursesBody({
             >
               {t("courses.copyCountWeeklyEventsFrom", {
                 count: planning.carryOver.count,
-                term: planning.carryOver.termId.replace("-", " "),
+                term: termLabel(planning.carryOver.termId),
               })}
             </Button>
           )}
           {canEdit && (
-            <Tooltip label={t("courses.weeklyEvent")}>
-              <UiButton
-                className="button foldEarly"
-                aria-label={t("courses.weeklyEvent")}
-                onClick={() => openEvent(undefined, term)}
-              >
-                <BarLabel icon={CalendarPlus} text={t("courses.weeklyEvent")} />
-              </UiButton>
-            </Tooltip>
+            <BarButton
+              icon={CalendarPlus}
+              label={t("courses.weeklyEvent")}
+              fold="foldEarly"
+              onClick={() => openEvent(undefined, term)}
+            />
           )}
           <WorkspaceSidebarToggle
             panel={finderPanel}
@@ -388,7 +374,10 @@ function CoursesBody({
                   {canEdit && onIntensive ? (
                     <UiButton
                       type="button"
-                      className={`intensiveToggle foldLate${intensiveActive ? " active" : ""}`}
+                      className={cx(
+                        "intensiveToggle foldLate",
+                        intensiveActive && "active",
+                      )}
                       aria-pressed={Boolean(intensiveActive)}
                       title={`${t("courses.findIntensiveCourses")} · ${t(
                         "timetable.slotAppendHint",
@@ -398,22 +387,10 @@ function CoursesBody({
                         onIntensive(event.metaKey || event.ctrlKey),
                       )}
                     >
-                      <span className="barFull">
-                        {t("timetable.intensiveUnscheduled")}
-                      </span>
-                      <span className="barShort">
-                        {t("timetable.intensiveUnscheduledShort")}
-                      </span>
+                      {intensiveLabel}
                     </UiButton>
                   ) : (
-                    <b className="foldLate">
-                      <span className="barFull">
-                        {t("timetable.intensiveUnscheduled")}
-                      </span>
-                      <span className="barShort">
-                        {t("timetable.intensiveUnscheduledShort")}
-                      </span>
-                    </b>
+                    <b className="foldLate">{intensiveLabel}</b>
                   )}
                   <div>
                     {unscheduled.map((course) => (

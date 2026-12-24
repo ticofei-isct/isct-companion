@@ -1,18 +1,22 @@
 import { useRef, useState } from "react";
 import { notify } from "../../components/notifications/notify";
 import { t, type MessageKey } from "../../i18n";
-import { CircleCheck, CircleDashed, Eye, type LucideIcon } from "lucide-react";
 import type {
   PlanEdit,
   PlanMove,
   PlanState,
   YearPlan,
 } from "../../generated/persistence";
-import { scheduleText } from "../../lib/course-query";
+import {
+  classLabel,
+  scheduleText,
+  type FinderCourse,
+} from "../../lib/course-query";
 import { yearPlan, type FinderRowView } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
 import { editPlan, stepPlan } from "../../store/plan-edits";
+import { termLabel } from "../../lib/academic";
 
 /** The year of `term` as Core weighs it: each quarter's credits, the clashes
  * with their ways out, and where each draft can move or change class. One
@@ -29,36 +33,28 @@ export function useYearPlan(term: string, enabled = true) {
 }
 
 /** A draft's states, in the order offered: chosen for the plan, kept as a
- * candidate, attended without registering. `label` names the action that
- * sets it, `short` the state itself, `done` what the notice says. */
+ * candidate, attended without registering. `short` names the state, as the
+ * timetable tags it, and `done` is what the notice says once it is set. */
 export const PLAN_STATES = [
   {
     state: "planned",
-    label: "timetable.markChosen",
     short: "timetable.planned",
     done: "courses.candidateChosen",
-    icon: CircleCheck,
   },
   {
     state: "candidate",
-    label: "timetable.markCandidate",
     short: "timetable.candidate",
     done: "courses.candidateMarked",
-    icon: CircleDashed,
   },
   {
     state: "attending",
-    label: "timetable.markAttending",
     short: "timetable.attending",
     done: "courses.attendingMarked",
-    icon: Eye,
   },
 ] as const satisfies readonly {
   state: PlanState;
-  label: MessageKey;
   short: MessageKey;
   done: MessageKey;
-  icon: LucideIcon;
 }[];
 
 /** What an add put where: each course with the year, quarters and times it
@@ -76,26 +72,6 @@ const addedText = (rows: FinderRowView[], termId: string) => {
         titles: rows.map((item) => item.course.title).join("、"),
       });
 };
-
-/** What the year's clashes ask for: another class or another year, or no
- * plan. */
-export type ClashChoice =
-  | {
-      kind: "class";
-      courseId: string;
-      title: string;
-      draftTerm: string;
-      offeringId: string;
-      to: string;
-    }
-  | {
-      kind: "move";
-      courseId: string;
-      title: string;
-      move: PlanMove;
-      to: string;
-    }
-  | { kind: "remove"; courseId: string; title: string; draftTerm: string };
 
 /**
  * Every change the planner makes to the plan. Each is one step of Core's
@@ -122,27 +98,24 @@ export function usePlanActions(
   const run = (edit: PlanEdit, message: string, then?: () => void) =>
     void step(edit, message).then(then, notify.error);
 
-  const moved = (title: string, to: string) =>
-    t("courses.clashGroups.moved", { title, term: to.replace("-", " ") });
-  const actions = {
+  const added = (rows: FinderRowView[], termId: string, message: string) =>
+    step(
+      { kind: "add", termId, offerings: rows.map((row) => row.course) },
+      message,
+    );
+  return {
     busy,
     /** Plans the rows in `termId` (the quarter on screen unless another
      * year is chosen); each lands in its own quarters of that year. */
     add: async (rows: FinderRowView[], termId = term) => {
-      finderStep.current = await step(
-        { kind: "add", termId, offerings: rows.map((row) => row.course) },
-        addedText(rows, termId),
-      );
+      finderStep.current = await added(rows, termId, addedText(rows, termId));
     },
     // An add that changed nothing has no step: there is nothing to take
     // back, and an Undo of the top step would take back another edit.
     undoAdd: async () =>
       finderStep.current !== null && stepPlan(mutate, true, finderStep.current),
     addRequired: (rows: FinderRowView[]) =>
-      step(
-        { kind: "add", termId: term, offerings: rows.map((row) => row.course) },
-        t("courses.required.added", { count: rows.length }),
-      ),
+      added(rows, term, t("courses.required.added", { count: rows.length })),
     remove: (courseId: string, termId = term, then?: () => void) =>
       run(
         { kind: "remove", courseIds: [courseId], termId },
@@ -164,46 +137,35 @@ export function usePlanActions(
           offeringId: move.offeringId,
           toTermId: to,
         },
-        moved(title, to),
+        t("courses.clashGroups.moved", { title, term: termLabel(to) }),
         then,
       ),
+    /** Swaps a draft for another class of its course, in its quarter. */
     changeClass: (
       courseId: string,
       title: string,
-      draftTerm: string,
-      offeringId: string,
-      to: string,
+      move: PlanMove,
+      course: FinderCourse,
     ) =>
       run(
         {
           kind: "replace",
           courseId,
-          termId: draftTerm,
-          offeringId,
-          toTermId: draftTerm,
+          termId: move.draftTerm,
+          offeringId: course.id,
+          toTermId: move.draftTerm,
         },
-        t("courses.clashGroups.classChanged", { title, to }),
+        t("courses.clashGroups.classChanged", {
+          title,
+          to: classLabel(course),
+        }),
       ),
     mark: (courseId: string, title: string, state: PlanState) =>
       run(
         { kind: "mark", courseId, termId: term, state },
         t(PLAN_STATES.find((item) => item.state === state)!.done, { title }),
       ),
-    resolve: (choice: ClashChoice) => {
-      const { courseId, title } = choice;
-      if (choice.kind === "remove") actions.remove(courseId, choice.draftTerm);
-      else if (choice.kind === "class")
-        actions.changeClass(
-          courseId,
-          title,
-          choice.draftTerm,
-          choice.offeringId,
-          choice.to,
-        );
-      else actions.moveTo(courseId, title, choice.move, choice.to);
-    },
   };
-  return actions;
 }
 
 export type PlanActions = ReturnType<typeof usePlanActions>;

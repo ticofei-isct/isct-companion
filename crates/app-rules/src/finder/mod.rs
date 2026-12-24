@@ -251,23 +251,26 @@ pub fn page(
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
     let live = live_text(&request.input, &ctx);
-    let mut matches = run(&visible, &parsed.factors, &ctx, &live);
     // Grouped by how each stands, each group in its recommended order.
-    matches.sort_by_cached_key(|m| personal.standing(m.course));
-    let mut standings = Vec::<StandingCount>::new();
-    for standing in matches.iter().map(|m| personal.standing(m.course)) {
-        match standings.last_mut() {
-            Some(last) if last.standing == standing => last.count += 1,
-            _ => standings.push(StandingCount { standing, count: 1 }),
-        }
-    }
+    let mut matches: Vec<_> = run(&visible, &parsed.factors, &ctx, &live)
+        .into_iter()
+        .map(|m| (personal.standing(m.course), m))
+        .collect();
+    matches.sort_by_key(|(standing, _)| *standing);
+    let standings = matches
+        .chunk_by(|(a, _), (b, _)| a == b)
+        .map(|group| StandingCount {
+            standing: group[0].0,
+            count: group.len(),
+        })
+        .collect();
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
     let rows = matches
         .into_iter()
         .skip(offset)
         .take(request.limit as usize)
-        .map(|m| personal.row(m.course, m.matched))
+        .map(|(_, m)| personal.row(m.course, m.matched))
         .collect();
     let commit_key =
         if request.input.ends_with(char::is_whitespace) && !request.input.trim().is_empty() {

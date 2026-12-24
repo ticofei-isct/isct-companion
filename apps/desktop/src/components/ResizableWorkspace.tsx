@@ -121,7 +121,6 @@ export function WorkspaceSidebarToggle({
   controls,
   side = "first",
   label = t("common.toggleSidebar"),
-  className,
   onToggle,
 }: {
   panel: RefObject<PanelImperativeHandle | null>;
@@ -131,7 +130,6 @@ export function WorkspaceSidebarToggle({
   /** Which panel it folds: the first sits on the left. */
   side?: "first" | "second";
   label?: string;
-  className?: string;
   onToggle?: () => void;
 }) {
   const Icon = side === "first" ? PanelLeft : PanelRight;
@@ -139,7 +137,7 @@ export function WorkspaceSidebarToggle({
     <Tooltip label={label}>
       <button
         type="button"
-        className={`workspaceSidebarToggle${className ? ` ${className}` : ""}`}
+        className="workspaceSidebarToggle"
         aria-label={label}
         aria-expanded={!collapsed}
         aria-controls={controls}

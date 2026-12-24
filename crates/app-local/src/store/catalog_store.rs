@@ -3,6 +3,7 @@ use app_rules::finder::{catalog_years, CatalogCounts, CatalogYears};
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
 use app_rules::workspace::contracts::Offering;
+use app_rules::workspace::dates::quarter_index;
 use app_rules::workspace::records::string_field;
 
 impl DataStore {
@@ -306,8 +307,7 @@ pub(super) fn catalog_years_in(
         .collect::<Result<Vec<(u16, _, u16)>, _>>()?;
     let mut counts = CatalogCounts::new();
     for (own, quarter, timed) in rows {
-        let index = ["1Q", "2Q", "3Q", "4Q"].iter().position(|q| *q == quarter);
-        if let Some(index) = index {
+        if let Some(index) = quarter_index(&quarter) {
             counts.entry(own).or_default()[index] = timed;
         }
     }

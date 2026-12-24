@@ -217,7 +217,6 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     .unwrap();
     assert_eq!(page.placed_offering_ids, ["202602421"]);
     let row = |id: &str| page.rows.iter().find(|row| row.course["id"] == id).unwrap();
-    assert_eq!(row("202602427").elsewhere, ["2026-3Q"]);
     assert_eq!(
         row("202602427").clashes[0].term_id.as_deref(),
         Some("2026-3Q")
@@ -977,7 +976,11 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .find(|member| member["offeringId"] == "202600001")
         .unwrap();
     assert_eq!(member["draftTerm"], "2026-1Q");
-    let classes = member["classes"].as_array().unwrap();
+    // Its other classes are the year's moves for it, as the course panel's.
+    let moves = serde_json::to_value(&found.moves).unwrap();
+    let classes = moves[member["courseId"].as_str().unwrap()]["classes"]
+        .as_array()
+        .unwrap();
     assert_eq!(classes.len(), 1);
     assert_eq!(classes[0]["course"]["id"], "202600002");
     assert_eq!(classes[0]["clashes"], json!([]));
