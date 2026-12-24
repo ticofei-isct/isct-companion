@@ -6,11 +6,13 @@ use crate::schedule::credits::declared_term_credits;
 use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
+use crate::workspace::academic_profile::admission_year;
 use crate::workspace::colors::display_color;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -34,6 +36,9 @@ pub struct WorkspaceOverview {
     pub enrolled_course_ids: Vec<String>,
     pub placements: std::collections::BTreeMap<String, CoursePlacementActions>,
     pub all_terms: Vec<String>,
+    /// The quarter on screen is one the person added, which they may remove
+    /// once it is empty; the quarters always listed are not.
+    pub own_term: bool,
     pub default_finder_keys: Vec<String>,
 }
 
@@ -51,6 +56,9 @@ pub(crate) struct WorkspaceTerms {
     pub(crate) planning: String,
     pub(crate) shown: Term,
     pub(crate) available: Vec<String>,
+    /// The quarters listed whatever they hold: the current academic year's,
+    /// and once the admission year is known the four years from it.
+    pub(crate) standing: BTreeSet<String>,
 }
 
 pub(crate) fn workspace_terms(
@@ -75,6 +83,14 @@ pub(crate) fn workspace_terms(
             .map(str::to_owned),
     );
     available.retain(|term| Term::parse(term).is_ok());
+    let standing: BTreeSet<_> = admission_year(workspace)
+        .map(|first| first..=first + 3)
+        .into_iter()
+        .flatten()
+        .chain([current_term.year])
+        .flat_map(|year| (1..=4).map(move |quarter| Term { year, quarter }.to_string()))
+        .collect();
+    available.extend(standing.iter().cloned());
     available.insert(current.to_owned());
     let planning = if available.contains(selected) {
         selected
@@ -92,6 +108,7 @@ pub(crate) fn workspace_terms(
         planning: planning.into(),
         shown: Term::parse(shown)?,
         available: available.into_iter().collect(),
+        standing,
     })
 }
 
@@ -153,6 +170,8 @@ pub(crate) fn workspace_overview(
         colors,
         enrolled_course_ids,
         placements: course_scope::placement_actions(workspace, &term),
+        own_term: !terms.standing.contains(&term)
+            && array(workspace, "terms").contains(&Value::String(term.clone())),
         all_terms: terms.available,
         default_finder_keys,
     })

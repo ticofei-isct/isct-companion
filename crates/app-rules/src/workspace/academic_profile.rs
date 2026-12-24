@@ -12,6 +12,14 @@ use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
+/// The year the person was admitted (`academicProfile.admissionYear`).
+pub(crate) fn admission_year(workspace: &Value) -> Option<i32> {
+    workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64)
+        .and_then(|year| i32::try_from(year).ok())
+}
+
 pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
     let input = profile
         .as_object()

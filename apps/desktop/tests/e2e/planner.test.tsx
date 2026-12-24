@@ -1247,7 +1247,7 @@ describe("course eligibility", () => {
     await settled(() => expect(host.textContent).toContain("Only When Shown"));
     expect(add.disabled).toBe(true);
 
-    // The level buttons start with both on (every level). Clicking 400+
+    // The level buttons start with both on (every level). Clicking 400–600
     // keeps 100–300 alone, at once; this device stores it, and Core's next
     // page reads it. The last one on cannot be turned off.
     const level = (label: string) =>
@@ -1255,9 +1255,9 @@ describe("course eligibility", () => {
         ...host.querySelectorAll<HTMLButtonElement>(".finderLevels button"),
       ].find((button) => button.textContent === label)!;
     expect(level("100–300").dataset.state).toBe("on");
-    expect(level("400+").dataset.state).toBe("on");
-    await click(level("400+"));
-    expect(level("400+").dataset.state).toBe("off");
+    expect(level("400–600").dataset.state).toBe("on");
+    await click(level("400–600"));
+    expect(level("400–600").dataset.state).toBe("off");
     await settled(() =>
       expect(core.workspace.settings.finderLevels).toBe("lower"),
     );
@@ -1269,12 +1269,12 @@ describe("course eligibility", () => {
     await click(level("100–300"));
     expect(level("100–300").dataset.state).toBe("on");
     // Both on again is every level, which clears the setting.
-    await click(level("400+"));
+    await click(level("400–600"));
     await settled(() =>
       expect(core.workspace.settings.finderLevels).toBeUndefined(),
     );
     expect(level("100–300").dataset.state).toBe("on");
-    expect(level("400+").dataset.state).toBe("on");
+    expect(level("400–600").dataset.state).toBe("on");
   }, 60_000);
 
   it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {

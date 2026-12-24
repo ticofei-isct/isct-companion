@@ -200,6 +200,7 @@ export function overviewFor(
     enrolledCourseIds: active.map((row) => row.id),
     placements: {},
     allTerms: [TERM],
+    ownTerm: false,
     defaultFinderKeys: [],
     ...overrides,
   };

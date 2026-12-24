@@ -6,6 +6,7 @@ use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::subjects::{printed_codes, SubjectIndex};
+use crate::workspace::academic_profile::admission_year;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
@@ -41,12 +42,6 @@ pub(crate) fn meet_together(a: &Value, b: &Value) -> bool {
         })
 }
 
-/// The year the person was admitted (`academicProfile.admissionYear`).
-pub(crate) fn admission_year(workspace: &Value) -> Option<i64> {
-    workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64)
-}
 /// The study guide's marks for the person's cohort and department
 /// (`academicProfile.admissionYear`, `settings.departmentId`), by every code
 /// they name: a row's printed `code`, its `codeAlias`, and every other code
@@ -105,7 +100,7 @@ pub(crate) fn study_guide_rows<'a>(
             visible(row)
                 && department
                     .is_none_or(|chosen| chosen_department(text(row, "departmentId"), chosen))
-                && admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year))
+                && admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year.into()))
         })
 }
 

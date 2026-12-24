@@ -887,7 +887,7 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
             guide("TSE.A203", 200, "required"), guide("TSE.A204", 200, "required"),
             guide("TSE.A205", 200, "required"), guide("TSE.A206", 200, "required"),
             guide("TSE.A207", 200, "recommended"), guide("TSE.A208", 200, ""),
-            guide("TSE.A301", 300, "required"),
+            guide("TSE.A301", 300, "required"), guide("TSE.A101", 100, ""),
         ],
     });
     let catalog = FinderCatalog::new(

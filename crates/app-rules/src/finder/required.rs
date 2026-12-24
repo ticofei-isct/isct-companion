@@ -4,7 +4,7 @@ use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{
-    admission_year, chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
+    chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
 };
 use crate::finder::year_plan::trials;
 use crate::schedule::course_scope::{course_terms, plan_states, PlanState};
@@ -12,6 +12,7 @@ use crate::schedule::credits::{passed, total_credits};
 use crate::schedule::plan_rows::{offering_quarters, plan_rows};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
+use crate::workspace::academic_profile::admission_year;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
@@ -164,13 +165,16 @@ pub fn required_courses(
     }
     electives.retain(|code, _| !required.contains_key(code));
     let level_of = |row: &Value| row["level"].as_u64().and_then(|n| u16::try_from(n).ok());
+    // The list plans the second year on; the first year's courses are not
+    // the person's to place.
     let levels: BTreeSet<_> = required
         .values()
         .chain(electives.values())
         .filter_map(|row| level_of(row))
+        .filter(|level| *level >= 200)
         .collect();
     let studied = admission
-        .and_then(|admitted| u16::try_from(i64::from(year) - admitted + 1).ok())
+        .and_then(|admitted| u16::try_from(year - admitted + 1).ok())
         .map(|studied| studied.saturating_mul(100));
     let level = request
         .level
@@ -360,7 +364,9 @@ pub fn required_courses(
         array(workspace, "departments")
             .iter()
             .filter(|row| visible(row))
-            .filter(|row| admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year)))
+            .filter(|row| {
+                admission.is_none_or(|year| row["admissionYear"].as_i64() == Some(year.into()))
+            })
             .find(|row| {
                 text(row, "id")
                     .rsplit(':')

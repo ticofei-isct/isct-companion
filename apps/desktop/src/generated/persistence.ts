@@ -1709,7 +1709,12 @@ export type WorkspaceOverview = { term: string, currentTerm: string, selectedTer
 /**
  * The quarter's lecture roster, including courses with no meeting time.
  */
-termCourseIds: Array<string>, declaredCredits: number | null, termCredits: number, colors: { [key in string]: string }, enrolledCourseIds: Array<string>, placements: { [key in string]: CoursePlacementActions }, allTerms: Array<string>, defaultFinderKeys: Array<string>, };
+termCourseIds: Array<string>, declaredCredits: number | null, termCredits: number, colors: { [key in string]: string }, enrolledCourseIds: Array<string>, placements: { [key in string]: CoursePlacementActions }, allTerms: Array<string>, 
+/**
+ * The quarter on screen is one the person added, which they may remove
+ * once it is empty; the quarters always listed are not.
+ */
+ownTerm: boolean, defaultFinderKeys: Array<string>, };
 
 export type ExamCourse = { courseId: string, title: string, instructor: string, 
 /**

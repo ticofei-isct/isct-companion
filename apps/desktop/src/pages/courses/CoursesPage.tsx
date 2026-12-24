@@ -221,7 +221,10 @@ function CoursesBody({
       ? allColumns
       : allColumns.slice(0, planning?.weekLength ?? 5);
   const removable =
-    !courseCount && !events.length && (data.terms ?? []).includes(term);
+    !courseCount &&
+    !events.length &&
+    overview.term === term &&
+    overview.ownTerm;
   // The arrow keys move across the timetable side and the search side.
   const sides = useSideKeys(finderPanel);
   const openCourse = unfolding(open);

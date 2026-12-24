@@ -600,7 +600,9 @@ summary,
   font-weight: var(--type-block-weight);
   line-height: 1.4;
   opacity: 1;
-  vertical-align: 1px;
+  /* On the title's baseline: hidden overflow would set it at the box's
+     bottom edge instead, lifting the tag. */
+  overflow: visible;
   white-space: nowrap;
 }
 /* A quiz's tag, and a draft's (候选, 旁听), are outlined. */
@@ -624,7 +626,7 @@ summary,
   line-height: 1.4;
   text-align: center;
   opacity: 1;
-  vertical-align: 1px;
+  overflow: visible;
 }
 /* A trial the year's own syllabus disagrees with: ringed in the warning
    colour around whatever outline its state draws, beside its "!". */

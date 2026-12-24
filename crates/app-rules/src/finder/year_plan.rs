@@ -8,9 +8,7 @@ use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
-use crate::finder::personal::{
-    admission_year, meet_together, recommendation, weekly, FinderPersonal,
-};
+use crate::finder::personal::{meet_together, recommendation, weekly, FinderPersonal};
 use crate::finder::Recommendation;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
@@ -20,6 +18,7 @@ use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::schedule::plan_rows::{
     offering_quarters, plan_rows, OfferingId, PlanRows, UnreadablePlan,
 };
+use crate::workspace::academic_profile::admission_year;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text};
@@ -508,9 +507,7 @@ pub fn year_choices(
 /// when the admission year is unknown.
 fn study_years(workspace: &Value, draft_year: i32) -> std::ops::RangeInclusive<i32> {
     let now = Term::parse(text(workspace, "currentTerm")).map_or(draft_year, |term| term.year);
-    let last = admission_year(workspace)
-        .and_then(|year| i32::try_from(year).ok())
-        .map_or(draft_year + 2, |admitted| admitted + 3);
+    let last = admission_year(workspace).map_or(draft_year + 2, |admitted| admitted + 3);
     now.min(draft_year)..=last.max(draft_year + 1)
 }
 

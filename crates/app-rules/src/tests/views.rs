@@ -363,6 +363,30 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);
+
+    // The current academic year is always listed, empty or not, and once
+    // the admission year is known so are its four years. Only a quarter the
+    // person added beyond them is theirs to remove.
+    let quarters = |view: &WorkspaceOverview| {
+        let mut years = std::collections::BTreeMap::<&str, usize>::new();
+        for term in &view.all_terms {
+            *years.entry(&term[..4]).or_default() += 1;
+        }
+        years
+            .into_iter()
+            .map(|(year, n)| format!("{year}:{n}"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(quarters(&view), ["2026:4", "2027:1"]);
+    data["academicProfile"]["admissionYear"] = json!(2024);
+    data["terms"] = json!(["2026-2Q", "2028-1Q"]);
+    let admitted = overview(&data, "2028-1Q");
+    assert_eq!(
+        quarters(&admitted),
+        ["2024:4", "2025:4", "2026:4", "2027:4", "2028:1"]
+    );
+    assert!(admitted.own_term);
+    assert!(!overview(&data, "2026-2Q").own_term);
 }
 
 #[test]
