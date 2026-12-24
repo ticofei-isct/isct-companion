@@ -1349,15 +1349,20 @@ describe("a clashing course", () => {
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
     });
-    await click(
-      await required(
-        () =>
-          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-            (item) => item.textContent?.includes("Add note"),
-          ),
-        "the menu's note entry",
-      ),
+    const entry = await required(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (item) => item.textContent?.includes("Add note"),
+        ),
+      "the menu's note entry",
     );
+    // The school's course is not the person's to delete.
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].map(
+        (item) => item.textContent,
+      ),
+    ).not.toContain("Delete");
+    await click(entry);
     const dialog = await required(
       () => document.querySelector<HTMLElement>('[role="dialog"]'),
       "the note form",
@@ -1378,6 +1383,76 @@ describe("a clashing course", () => {
       courseId: course.id,
       note: "Bring the laptop",
     });
+  }, 60_000);
+
+  it("deletes a course the person made from its right-click menu, once confirmed", async () => {
+    const course = meetingCourse({
+      periods: [1, 2],
+      startTime: "08:50",
+      endTime: "10:30",
+    });
+    app = await mountPlanner({
+      workspace: workspaceFixture({
+        courses: [course],
+        planItems: [planItemFor(course)],
+      }),
+      // Core's placement actions for a course the person made.
+      queries: plannerQueries([FALLBACK], {
+        [course.id]: {
+          canRemovePlan: true,
+          owned: true,
+          timetable: { kind: "manual", visible: true },
+        },
+      }),
+    });
+    const { host, core } = app;
+    const block = await required(
+      () => host.querySelector<HTMLElement>(".ttBlock.course"),
+      "the course on the timetable",
+    );
+    const remove = async () => {
+      await act(async () => {
+        block.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      return required(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+            (item) => item.textContent === "Delete",
+          ),
+        "the menu's Delete",
+      );
+    };
+    // Set apart in the danger colour; Cancel keeps the course.
+    const entry = await remove();
+    expect(entry.dataset.danger).toBe("true");
+    await click(entry);
+    await click(
+      await required(
+        () => buttonByText(document.body, "Cancel"),
+        "the confirmation's Cancel",
+      ),
+    );
+    expect(core.intents.map((intent) => intent.kind)).not.toContain(
+      "deleteCourseBatch",
+    );
+    await click(await remove());
+    await click(
+      await required(
+        () =>
+          buttonByText(
+            document.querySelector<HTMLElement>('[role="dialog"]')!,
+            "Delete",
+          ),
+        "the confirmation's Delete",
+      ),
+    );
+    await settled(() =>
+      expect(recordedIntent(core, "deleteCourseBatch").courses).toEqual([
+        { id: course.id, version: course.editVersion },
+      ]),
+    );
   }, 60_000);
 
   it("explains a placed clash where the course is clicked and offers every way out", async () => {

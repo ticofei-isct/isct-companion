@@ -386,6 +386,8 @@ export type ContextAction = {
   /** Actions of one section sit together under its name; a line parts
    * sections, named or not. */
   section?: string;
+  /** Destroys something: set apart from the others, in the danger colour. */
+  danger?: boolean;
   run: () => void;
 };
 /**
@@ -409,8 +411,11 @@ export function ContextMenu({
       <ContextMenuPrimitive.Portal container={layer}>
         <ContextMenuPrimitive.Content className="uiMenu">
           {actions.map((action, index) => {
+            const before = actions[index - 1];
             const opens =
-              index === 0 || actions[index - 1].section !== action.section;
+              !before ||
+              before.section !== action.section ||
+              Boolean(before.danger) !== Boolean(action.danger);
             const Icon = action.current ? Check : action.icon;
             return (
               <Fragment key={action.label}>
@@ -424,6 +429,7 @@ export function ContextMenu({
                 )}
                 <ContextMenuPrimitive.Item
                   className="uiMenuItem"
+                  data-danger={action.danger || undefined}
                   onSelect={action.run}
                 >
                   <span>

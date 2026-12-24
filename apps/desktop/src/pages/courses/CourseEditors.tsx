@@ -7,6 +7,7 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import type { NewEventDraft } from "../../generated/persistence";
+import type { Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
@@ -15,6 +16,16 @@ import { editPlan } from "../../store/plan-edits";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseEditor, EventEditor, TermDialog } from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
+
+/** Deletes a course the person made, with its notice. Its editor and the
+ * timetable's right-click menu share it; each asks first. */
+export async function deleteOwnedCourse(
+  mutate: typeof workspaceActions.mutate,
+  course: Course,
+) {
+  await mutate({ kind: "deleteCourseBatch", courses: [editedRow(course)] });
+  notify.info(t("app.courseDeleted"));
+}
 
 /** The course, event, intensive-dates and new-term editors. The shell mounts
  * this once; pages open an editor through `courseEditors`. */
@@ -123,13 +134,12 @@ export function CourseEditors({
           onDelete={
             editorCourse && (placement?.owned || canRemovePlan)
               ? async () => {
-                  if (placement?.owned) {
-                    await academicIntentOrThrow({
-                      kind: "deleteCourseBatch",
-                      courses: [editedRow(editorCourse)],
-                    });
-                    notify.info(t("app.courseDeleted"));
-                  } else
+                  if (placement?.owned)
+                    await deleteOwnedCourse(
+                      academicIntentOrThrow,
+                      editorCourse,
+                    );
+                  else
                     await editPlan(
                       academicIntentOrThrow,
                       {

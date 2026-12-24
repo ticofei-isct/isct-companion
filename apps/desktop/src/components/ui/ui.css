@@ -636,6 +636,12 @@ textarea.uiInput {
   color: var(--accent);
   background: var(--accent-soft);
 }
+/* A destructive entry swaps danger in for the accent, as a button does. */
+.uiMenuItem[data-danger] {
+  --accent: var(--danger);
+  --accent-soft: var(--danger-soft);
+  color: var(--danger);
+}
 .uiSelectOption[data-disabled]:not([data-disabled="false"]),
 .uiSelectOption[aria-disabled="true"] {
   opacity: 0.5;

@@ -25,6 +25,8 @@ import { classLabel, DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
+import { deleteOwnedCourse } from "./CourseEditors";
+import { Trash2 } from "lucide-react";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
@@ -178,18 +180,48 @@ export function CoursePlanningPage({
     isDraft(courseId)
       ? () => plan.remove(courseId, courseTerm, closePanel(courseId))
       : undefined;
-  /** The right-click entries that choose a draft, keep it as a candidate or
-   * mark it attended without registering; the one it is now is checked. */
-  const draftActions = (block: Block): BlockAction[] => {
+  /** A course's right-click entries after its note's. A draft's choose it,
+   * keep it as a candidate or mark it attended without registering, the one
+   * it is now checked; a course the person made can be deleted, as from its
+   * editor. */
+  const courseActions = (block: Block): BlockAction[] => {
     const courseId = block.courseId ?? block.id;
-    if (block.kind !== "course" || !isDraft(courseId)) return [];
+    if (block.kind !== "course" || readOnly) return [];
     const now = workspaceView.placements[courseId]?.planState ?? "planned";
-    return PLAN_STATES.map(({ state, label, icon }) => ({
-      label: t(label),
-      icon,
-      current: state === now,
-      run: () => plan.mark(courseId, block.title, state),
-    }));
+    const states = isDraft(courseId)
+      ? PLAN_STATES.map(({ state, label, icon }) => ({
+          label: t(label),
+          icon,
+          current: state === now,
+          run: () => plan.mark(courseId, block.title, state),
+        }))
+      : [];
+    const course = data.courses.find((item) => item.id === courseId);
+    if (!course || !workspaceView.placements[courseId]?.owned) return states;
+    const remove = async () => {
+      if (
+        !(await confirmAction(
+          t("courses.deleteTitleThisCannotBe", { title: course.title }),
+          t("common.delete"),
+        ))
+      )
+        return;
+      try {
+        await deleteOwnedCourse(academicIntentOrThrow, course);
+        closePanel(courseId)();
+      } catch (error) {
+        notify.error(error);
+      }
+    };
+    return [
+      ...states,
+      {
+        label: t("common.delete"),
+        icon: Trash2,
+        danger: true,
+        run: () => void remove(),
+      },
+    ];
   };
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
@@ -431,7 +463,7 @@ export function CoursePlanningPage({
         intensiveActive={finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
         addRequired={() => setAddingRequired(true)}
-        draftActions={draftActions}
+        courseActions={courseActions}
         history={
           readOnly ? undefined : (
             <PlanHistoryButtons

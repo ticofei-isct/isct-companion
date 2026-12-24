@@ -84,7 +84,7 @@ function CoursesBody({
   openEvent,
   addTerm,
   addRequired,
-  draftActions,
+  courseActions,
   history,
   openClashes,
   side,
@@ -122,8 +122,8 @@ function CoursesBody({
   addRequired: () => void;
   /** Undo and Redo over the plan's edits. */
   history?: ReactNode;
-  /** A draft's own right-click entries, after its note's. */
-  draftActions?: (block: Block) => BlockAction[];
+  /** A course's own right-click entries, after its note's. */
+  courseActions?: (block: Block) => BlockAction[];
   /** Shows the year's clashes over the search panel. */
   openClashes: () => void;
   /** The syllabus search panel. */
@@ -463,7 +463,7 @@ function CoursesBody({
                   canEdit
                     ? (block) => [
                         ...noteActions(block),
-                        ...(draftActions?.(block) ?? []),
+                        ...(courseActions?.(block) ?? []),
                       ]
                     : undefined
                 }
