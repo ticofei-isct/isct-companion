@@ -125,22 +125,33 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
         .unwrap()
         .fetched_at
         .unwrap();
-    let due_at = |now| {
+    // Judged against the index it was read from: fresh for a year.
+    let due_at = |now, index| {
+        let scope = FileScope::AdmissionYear(2025);
+        let key = reference_key("departments", scope);
         store
             .write(None, |transaction| {
-                reference_due(
-                    transaction,
-                    &reference_key("departments", FileScope::AdmissionYear(2025)),
-                    "departments",
-                    FileScope::AdmissionYear(2025),
-                    now,
-                )
-                .map(|(due, _)| due)
+                reference_due_from_index(transaction, (&key, "departments", scope), now, index)
+                    .map(|(due, _)| due)
             })
             .unwrap()
     };
-    assert_eq!(due_at(fetched + chrono::Duration::days(364)), Due::Fresh);
-    assert_eq!(due_at(fetched + chrono::Duration::days(365)), Due::Stale);
+    let days = chrono::Duration::days;
+    assert_eq!(due_at(fetched + days(364), INDEX), Due::Fresh);
+    assert_eq!(due_at(fetched + days(365), INDEX), Due::Stale);
+    // Another index's copy, or one whose rows are gone, is read again at
+    // once.
+    assert_eq!(due_at(fetched + days(1), PUBLIC_INDEX), Due::Stale);
+    store
+        .write(None, |transaction| {
+            for table in ["departments", "recommended_courses"] {
+                let sql = format!("DELETE FROM {table} WHERE id LIKE 'cohort:2025:%'");
+                transaction.execute(&sql, [])?;
+            }
+            Ok::<_, DataError>(())
+        })
+        .unwrap();
+    assert_eq!(due_at(fetched + days(1), INDEX), Due::Stale);
 }
 
 #[test]

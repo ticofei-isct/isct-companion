@@ -331,6 +331,17 @@ pub(crate) fn reference_due(
     scope: FileScope,
     now: DateTime<Utc>,
 ) -> Result<(Due, Option<DateTime<Utc>>), DataError> {
+    reference_due_from_index(connection, (key, kind, scope), now, PUBLIC_INDEX)
+}
+
+/// `reference_due` for a key read from `index_url`: a file taken from
+/// another index, or whose stored rows are gone, is stale however recent.
+pub(crate) fn reference_due_from_index(
+    connection: &Connection,
+    (key, kind, scope): (&Key, &str, FileScope),
+    now: DateTime<Utc>,
+    index_url: &str,
+) -> Result<(Due, Option<DateTime<Utc>>), DataError> {
     let stored = StoredFile::read(connection, key, kind, scope)?;
     let ttl = if kind == "departments" {
         Some(DEPARTMENTS_TTL)
@@ -338,7 +349,7 @@ pub(crate) fn reference_due(
         freshness::ttl(key, Term::Current)
     };
     let due = match freshness::due(stored.state.as_ref(), ttl, now) {
-        Due::Fresh if stored.validator(PUBLIC_INDEX).is_none() => Due::Stale,
+        Due::Fresh if stored.validator(index_url).is_none() => Due::Stale,
         due => due,
     };
     let stale_at = (due == Due::Fresh)
