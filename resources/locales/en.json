@@ -1903,5 +1903,10 @@
   "courses.required.electivesHint": "The department asks for a number of credits from its table, required courses included, not for each course; the study guide states how many. None is ticked for you.",
   "courses.required.electiveCredits": "Electives at this level: {{passed}} credits passed, {{planned}} planned",
   "courses.required.guide": "Study guide",
-  "courses.required.recommended": "Recommended"
+  "courses.required.recommended": "Recommended",
+  "courses.required.chooseClass": "Choose a class",
+  "courses.required.group.humanities": "Liberal arts (humanities)",
+  "courses.required.group.socialSciences": "Liberal arts (social sciences)",
+  "courses.required.group.interdisciplinary": "Liberal arts (interdisciplinary)",
+  "courses.required.groupHint": "Required elective: take one course (1 credit) from this group."
 }

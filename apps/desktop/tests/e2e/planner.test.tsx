@@ -1891,6 +1891,18 @@ describe("required courses", () => {
       code: "CSC.T353",
       title: "Elective Lecture",
     };
+    const offered = (id: string, code: string, title: string) => ({
+      ...eligible,
+      id,
+      code,
+      title,
+    });
+    const english = [
+      offered("202600020", "LAE.E111-01", "English 1"),
+      offered("202600021", "LAE.E111-02", "English 1"),
+    ];
+    const philosophy = offered("202600022", "LAH.H101", "Philosophy A");
+    const art = offered("202600023", "LAH.H102", "Art A");
     const course = (code: string, title: string, rest: object) => ({
       code,
       title,
@@ -1932,6 +1944,10 @@ describe("required courses", () => {
                   trial: "trial-course",
                   classes: [row(moved)],
                 }),
+                // A first-year course comes without a class.
+                course("LAE.E111", "English 1", {
+                  classes: english.map(row),
+                }),
               ],
               // The rest of the table waits for a tick.
               electives: [
@@ -1940,6 +1956,17 @@ describe("required courses", () => {
                   picked: elective.id,
                   recommended: true,
                 }),
+              ],
+              groups: [
+                {
+                  kind: "humanities",
+                  courses: [philosophy, art].map((offering) =>
+                    course(offering.code, offering.title, {
+                      classes: [row(offering)],
+                      picked: offering.id,
+                    }),
+                  ),
+                },
               ],
               electivePassed: 4,
               electivePlanned: 0,
@@ -2004,7 +2031,8 @@ describe("required courses", () => {
     expect(allState()).toEqual(["false", "Select all required (0/2)"]);
     expect(buttonByText(dialog, "Add 0 courses")?.disabled).toBe(true);
     await click(all);
-    const electives = dialog.querySelector<HTMLElement>(".requiredElectives")!;
+    const [electives, humanities] =
+      dialog.querySelectorAll<HTMLElement>(".requiredSection");
     expect(electives.textContent).toContain(
       "Electives (the rest of the table)",
     );
@@ -2016,12 +2044,28 @@ describe("required courses", () => {
     const tick = electives.querySelector<HTMLElement>('[role="checkbox"]')!;
     expect(tick.getAttribute("aria-checked")).toBe("false");
     await click(tick);
-    await click(buttonByText(dialog, "Add 3 courses")!);
+    // A course without a class cannot be ticked until one is picked, which
+    // ticks it.
+    expect(rowTick("LAE.E111").hasAttribute("disabled")).toBe(true);
+    await chooseOption(
+      dialog.querySelector<HTMLElement>('[aria-label="Class of English 1"]')!,
+      english[1].id,
+    );
+    expect(rowTick("LAE.E111").getAttribute("aria-checked")).toBe("true");
+    // Of a 文系教養 group one course goes in: ticking another clears the
+    // first.
+    expect(humanities.textContent).toContain("Liberal arts (humanities)");
+    await click(rowTick("LAH.H101"));
+    await click(rowTick("LAH.H102"));
+    expect(rowTick("LAH.H101").getAttribute("aria-checked")).toBe("false");
+    await click(buttonByText(dialog, "Add 5 courses")!);
     await settled(() =>
       expect(recordedEdit(core, "add").offerings).toEqual([
         { id: second.id },
         { id: eligible.id },
+        { id: english[1].id },
         { id: elective.id },
+        { id: art.id },
       ]),
     );
     // The year's clashes come up next, here none.

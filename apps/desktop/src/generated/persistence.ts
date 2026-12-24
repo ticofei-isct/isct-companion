@@ -1970,7 +1970,8 @@ export type RequiredCoursesRequest = {
  */
 term: string, 
 /**
- * The department, the person's own when absent.
+ * The department, or "first-year" for the first year's courses; the
+ * person's own when absent, and the first year's in their first year.
  */
 department: string | null, 
 /**
@@ -1981,9 +1982,15 @@ level: number | null, };
 
 export type RequiredCourses = { 
 /**
- * The departments the person's admission year has a study guide for.
+ * The departments the person's admission year has a study guide for,
+ * after the first year's courses when it has those.
  */
 departments: Array<FinderDepartment>, department: string | null, levels: Array<number>, level: number | null, courses: Array<RequiredCourse>, 
+/**
+ * The first year's 文系教養 groups, one course of each to take. A group
+ * one of whose courses is passed or planned lists that alone.
+ */
+groups: Array<RequiredGroup>, 
 /**
  * The table's other courses (選択科目). The guide asks for a number of
  * credits from the whole table, not for each of them, and states it only
@@ -2038,6 +2045,10 @@ recommended: boolean, credits: number,
  * its course id, to change it to one of `classes`.
  */
 trial: string | null, };
+
+export type RequiredGroup = { kind: LiberalArtsGroup, courses: Array<RequiredCourse>, };
+
+export type LiberalArtsGroup = "humanities" | "socialSciences" | "interdisciplinary";
 
 export type RequiredStatus = "open" | "passed" | "planned" | "held" | "ineligible" | "notOffered" | "needsChange";
 

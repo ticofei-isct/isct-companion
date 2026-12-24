@@ -1903,5 +1903,10 @@
   "courses.required.electivesHint": "学系要求从付表的课里修满一定学分（含必修），不是每门都要修；具体学分数见学修案内。这里不会自动勾选。",
   "courses.required.electiveCredits": "本番台选择科目：已修 {{passed}} 学分，已排 {{planned}} 学分",
   "courses.required.guide": "学修案内",
-  "courses.required.recommended": "推荐"
+  "courses.required.recommended": "推荐",
+  "courses.required.chooseClass": "选择班",
+  "courses.required.group.humanities": "文系教养科目（人文学）",
+  "courses.required.group.socialSciences": "文系教养科目（社会科学）",
+  "courses.required.group.interdisciplinary": "文系教养科目（融合）",
+  "courses.required.groupHint": "选择必修：从本类选一门（1 学分）。"
 }

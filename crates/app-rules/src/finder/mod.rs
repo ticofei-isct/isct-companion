@@ -22,6 +22,7 @@ mod catalog;
 pub mod clash;
 mod conditions;
 mod contracts;
+mod first_year;
 mod matching;
 mod personal;
 mod required;
@@ -395,6 +396,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         RequiredCourses::decl(cfg),
         required::Unsuggested::decl(cfg),
         required::RequiredCourse::decl(cfg),
+        required::RequiredGroup::decl(cfg),
+        required::LiberalArtsGroup::decl(cfg),
         required::RequiredStatus::decl(cfg),
         YearPlanRequest::decl(cfg),
         YearPlan::decl(cfg),

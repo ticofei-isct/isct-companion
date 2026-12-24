@@ -58,6 +58,19 @@ const statusText = (course: RequiredCourse) =>
         ? t(`courses.required.${course.unsuggested}`)
         : "";
 
+/** The quarters of the class to add, or of every class while none is
+ * picked. */
+const quarters = (course: RequiredCourse, row?: FinderRowView) =>
+  row
+    ? row.course.quarters
+    : course.status === "open"
+      ? [
+          ...new Set(
+            course.classes.flatMap(({ course: entry }) => entry.quarters),
+          ),
+        ].sort()
+      : [];
+
 /** A trial draft to change takes one of the year's classes; the rest pick
  * among theirs when there is more than one. */
 const choosesClass = (course: RequiredCourse) =>
@@ -69,7 +82,9 @@ const choosesClass = (course: RequiredCourse) =>
  * the rest of its table to choose among. Core picks the classes and says
  * which go in by default ("Select all" takes those); what is passed, planned
  * or held stays as it is, and an elective waits for the person's tick. A
- * trial draft its quarter's syllabus disagrees with changes class here. */
+ * trial draft its quarter's syllabus disagrees with changes class here. The
+ * first year's courses come without a class, and picking one ticks the
+ * course; of each 文系教養 group one course goes in. */
 export function RequiredCoursesDialog({
   term,
   close,
@@ -98,9 +113,18 @@ export function RequiredCoursesDialog({
     },
   );
   const view = query.value;
-  const choose = (code: string, choice: Choice) =>
+  const choose = (code: string, choice: Choice, group?: RequiredCourse[]) =>
     setChoices((current) => ({
       ...current,
+      // A group counts one course: ticking one clears the others.
+      ...(choice.on && group
+        ? Object.fromEntries(
+            group.map((other) => [
+              other.code,
+              { ...current[other.code], on: false },
+            ]),
+          )
+        : {}),
       [code]: { ...current[code], ...choice },
     }));
   const chosenClass = (course: RequiredCourse) => {
@@ -130,7 +154,11 @@ export function RequiredCoursesDialog({
       ]),
     );
   // Core lists a subject once: an elective is never also required.
-  const rows = [...(view?.courses ?? []), ...(view?.electives ?? [])]
+  const rows = [
+    ...(view?.courses ?? []),
+    ...(view?.electives ?? []),
+    ...(view?.groups.flatMap((group) => group.courses) ?? []),
+  ]
     .filter(included)
     .flatMap((course) => chosenClass(course) ?? []);
   const submit = () =>
@@ -138,16 +166,18 @@ export function RequiredCoursesDialog({
       await add(rows);
       close();
     });
-  /** One course of either list: ticked to add, with the class to add. */
-  const item = (course: RequiredCourse) => {
+  /** One course of any list: ticked to add, with the class to add. */
+  const item = (course: RequiredCourse, group?: RequiredCourse[]) => {
     const row = chosenClass(course);
     const title = row?.course.title ?? course.title;
     return (
       <li key={course.code}>
         <Checkbox
           checked={included(course)}
-          disabled={course.status !== "open" || saving}
-          onCheckedChange={(on) => choose(course.code, { on: on === true })}
+          disabled={course.status !== "open" || !row || saving}
+          onCheckedChange={(on) =>
+            choose(course.code, { on: on === true }, group)
+          }
           label={
             course.recommended ? (
               <>
@@ -160,7 +190,7 @@ export function RequiredCoursesDialog({
           }
           description={[
             course.code,
-            row && row.course.quarters.join(" "),
+            quarters(course, row).join(" "),
             row && scheduleText(row.course),
             statusText(course),
           ]
@@ -173,8 +203,11 @@ export function RequiredCoursesDialog({
               title: course.title,
             })}
             value={row?.course.id ?? null}
+            placeholder={t("courses.required.chooseClass")}
             disabled={saving}
-            onChange={(classId) => choose(course.code, { classId })}
+            onChange={(classId) =>
+              choose(course.code, { classId, on: true }, group)
+            }
             data={course.classes.map(({ course: entry }) => ({
               value: entry.id,
               label: classLabel(entry),
@@ -253,7 +286,7 @@ export function RequiredCoursesDialog({
               : t("courses.required.chooseDepartment")}
           </p>
         )}
-        {view && view.courses.length > 0 && (
+        {suggested.length > 0 && (
           <Checkbox
             checked={
               ticked === 0
@@ -262,7 +295,7 @@ export function RequiredCoursesDialog({
                   ? true
                   : "indeterminate"
             }
-            disabled={!suggested.length || saving}
+            disabled={saving}
             onCheckedChange={() => selectAll(ticked < suggested.length)}
             label={t("courses.required.selectAll", {
               selected: ticked,
@@ -270,9 +303,11 @@ export function RequiredCoursesDialog({
             })}
           />
         )}
-        <ul aria-busy={query.pending}>{view?.courses.map(item)}</ul>
+        <ul aria-busy={query.pending}>
+          {view?.courses.map((course) => item(course))}
+        </ul>
         {view && view.electives.length > 0 && (
-          <section className="requiredElectives">
+          <section className="requiredSection">
             <h3>{t("courses.required.electives")}</h3>
             <p className="requiredNote">
               {t("courses.required.electivesHint")}
@@ -293,9 +328,20 @@ export function RequiredCoursesDialog({
                 </>
               )}
             </p>
-            <ul aria-busy={query.pending}>{view.electives.map(item)}</ul>
+            <ul aria-busy={query.pending}>
+              {view.electives.map((course) => item(course))}
+            </ul>
           </section>
         )}
+        {view?.groups.map((group) => (
+          <section key={group.kind} className="requiredSection">
+            <h3>{t(`courses.required.group.${group.kind}`)}</h3>
+            <p className="requiredNote">{t("courses.required.groupHint")}</p>
+            <ul aria-busy={query.pending}>
+              {group.courses.map((course) => item(course, group.courses))}
+            </ul>
+          </section>
+        ))}
         <div className="sheetActions">
           <UiButton type="button" className="button" onClick={close}>
             {t("common.cancel")}

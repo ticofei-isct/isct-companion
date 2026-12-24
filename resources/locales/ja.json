@@ -1903,5 +1903,10 @@
   "courses.required.electivesHint": "系は付表の科目から一定の単位数（必修を含む）を求めており、全科目ではありません。単位数は学修案内を確認してください。自動では選択しません。",
   "courses.required.electiveCredits": "この番台の選択科目：修得 {{passed}} 単位、予定 {{planned}} 単位",
   "courses.required.guide": "学修案内",
-  "courses.required.recommended": "推奨"
+  "courses.required.recommended": "推奨",
+  "courses.required.chooseClass": "クラスを選択",
+  "courses.required.group.humanities": "文系教養科目（人文学）",
+  "courses.required.group.socialSciences": "文系教養科目（社会科学）",
+  "courses.required.group.interdisciplinary": "文系教養科目（融合）",
+  "courses.required.groupHint": "選択必修：この区分から 1 科目（1 単位）を履修します。"
 }

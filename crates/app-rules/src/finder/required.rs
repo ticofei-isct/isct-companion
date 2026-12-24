@@ -3,6 +3,7 @@
 use crate::error::RuleError;
 use crate::finder::catalog::{FinderCatalog, FinderDepartment};
 use crate::finder::contracts::FinderRowView;
+use crate::finder::first_year;
 use crate::finder::personal::{
     chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
 };
@@ -29,7 +30,8 @@ use ts_rs::TS;
 pub struct RequiredCoursesRequest {
     /// The quarter on screen; its academic year is planned.
     pub term: String,
-    /// The department, the person's own when absent.
+    /// The department, or "first-year" for the first year's courses; the
+    /// person's own when absent, and the first year's in their first year.
     #[serde(default)]
     pub department: Option<String>,
     /// 200 for second-year courses, 300 for third-year ones; the year of
@@ -44,12 +46,16 @@ pub struct RequiredCoursesRequest {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RequiredCourses {
-    /// The departments the person's admission year has a study guide for.
+    /// The departments the person's admission year has a study guide for,
+    /// after the first year's courses when it has those.
     pub departments: Vec<FinderDepartment>,
     pub department: Option<String>,
     pub levels: Vec<u16>,
     pub level: Option<u16>,
     pub courses: Vec<RequiredCourse>,
+    /// The first year's 文系教養 groups, one course of each to take. A group
+    /// one of whose courses is passed or planned lists that alone.
+    pub groups: Vec<RequiredGroup>,
     /// The table's other courses (選択科目). The guide asks for a number of
     /// credits from the whole table, not for each of them, and states it only
     /// in its PDF.
@@ -94,6 +100,24 @@ pub struct RequiredCourse {
     pub trial: Option<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RequiredGroup {
+    pub kind: LiberalArtsGroup,
+    pub courses: Vec<RequiredCourse>,
+}
+
+/// The kinds of 文系教養 the first year takes one 100-level course of each.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum LiberalArtsGroup {
+    Humanities,
+    SocialSciences,
+    Interdisciplinary,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -133,24 +157,41 @@ pub fn required_courses(
     let admission = admission_year(workspace);
     let rows: Vec<_> = study_guide_rows(workspace, None).collect();
     let guides: BTreeSet<_> = rows.iter().map(|row| text(row, "departmentId")).collect();
-    let departments: Vec<_> = SyllabusDepartment::all()
-        .iter()
-        .filter(|department| guides.contains(department.id.as_str()))
-        .map(|department| FinderDepartment::shown(department, catalog.language))
+    let has_first_year = admission.is_none_or(|year| year == first_year::ADMISSION_YEAR);
+    let departments: Vec<_> = has_first_year
+        .then(|| first_year::department(catalog.language))
+        .into_iter()
+        .chain(
+            SyllabusDepartment::all()
+                .iter()
+                .filter(|department| guides.contains(department.id.as_str()))
+                .map(|department| FinderDepartment::shown(department, catalog.language)),
+        )
         .collect();
+    let studied = admission
+        .and_then(|admitted| u16::try_from(year - admitted + 1).ok())
+        .map(|studied| studied.saturating_mul(100));
     let own = workspace
         .pointer("/settings/departmentId")
         .and_then(Value::as_str);
     let department = request
         .department
         .as_deref()
+        .or_else(|| (has_first_year && studied == Some(100)).then_some(first_year::ID))
         .or(own)
         .filter(|id| !id.is_empty())
         .map(str::to_owned);
+    let first_year = has_first_year && department.as_deref() == Some(first_year::ID);
     // One subject once, though the guide may list it in two groups; a
     // subject required in one is required.
     let mut required = BTreeMap::new();
     let mut electives = BTreeMap::new();
+    // The first year's courses have no row of the guide's tables: their
+    // titles and credits are the syllabus's.
+    let unlisted = Value::Null;
+    if first_year {
+        required.extend(first_year::REQUIRED.map(|code| (code, &unlisted)));
+    }
     if let Some(department) = &department {
         for &row in rows
             .iter()
@@ -173,9 +214,6 @@ pub fn required_courses(
         .filter_map(|row| level_of(row))
         .filter(|level| *level >= 200)
         .collect();
-    let studied = admission
-        .and_then(|admitted| u16::try_from(year - admitted + 1).ok())
-        .map(|studied| studied.saturating_mul(100));
     let level = request
         .level
         .or(studied)
@@ -310,32 +348,74 @@ pub fn required_courses(
         .into_iter()
         .map(|(code, row)| course(code, row))
         .collect();
-    let open: Vec<_> = courses
-        .iter()
-        .enumerate()
-        .filter(|(_, course)| course.status == RequiredStatus::Open)
-        .map(|(index, course)| (index, &course.classes[..ready_count(course)]))
-        .collect();
-    for (index, class) in least_clashing(&open, language) {
-        let course = &mut courses[index];
-        course.picked = Some(id(&course.classes[class]));
-        course.suggested = true;
-    }
-    for course in courses
-        .iter_mut()
-        .filter(|course| course.status == RequiredStatus::Open && course.picked.is_none())
-    {
-        let timed = course
-            .classes
-            .iter()
-            .any(|row| weekly(&row.course).next().is_some());
-        course.unsuggested = Some(if timed {
-            Unsuggested::Begun
-        } else {
-            Unsuggested::Untimed
+    // A first-year course has a class for each group of students, which the
+    // person picks: only a course of one class comes picked, and they are
+    // listed by quarter.
+    let first_year_classes = |courses: &mut Vec<RequiredCourse>| {
+        for course in courses.iter_mut() {
+            if let [class] = &course.classes[..] {
+                course.picked = Some(id(class));
+            }
+        }
+        courses.sort_by_cached_key(|course| {
+            let quarters = course
+                .classes
+                .iter()
+                .map(|row| offering_quarters(&row.course));
+            quarters.min()
         });
-        course.picked = course.classes.first().map(id);
+    };
+    if first_year {
+        first_year_classes(&mut courses);
+    } else {
+        let open: Vec<_> = courses
+            .iter()
+            .enumerate()
+            .filter(|(_, course)| course.status == RequiredStatus::Open)
+            .map(|(index, course)| (index, &course.classes[..ready_count(course)]))
+            .collect();
+        for (index, class) in least_clashing(&open, language) {
+            let course = &mut courses[index];
+            course.picked = Some(id(&course.classes[class]));
+            course.suggested = true;
+        }
+        for course in courses
+            .iter_mut()
+            .filter(|course| course.status == RequiredStatus::Open && course.picked.is_none())
+        {
+            let timed = course
+                .classes
+                .iter()
+                .any(|row| weekly(&row.course).next().is_some());
+            course.unsuggested = Some(if timed {
+                Unsuggested::Begun
+            } else {
+                Unsuggested::Untimed
+            });
+            course.picked = course.classes.first().map(id);
+        }
     }
+    let met = |course: &RequiredCourse| {
+        matches!(
+            course.status,
+            RequiredStatus::Passed | RequiredStatus::Planned | RequiredStatus::NeedsChange
+        )
+    };
+    let groups = first_year::GROUPS
+        .iter()
+        .filter(|_| first_year)
+        .map(|(kind, codes)| {
+            let mut courses: Vec<_> = codes.iter().map(|code| course(code, &unlisted)).collect();
+            if courses.iter().any(met) {
+                courses.retain(met);
+            }
+            first_year_classes(&mut courses);
+            RequiredGroup {
+                kind: *kind,
+                courses,
+            }
+        })
+        .collect();
     // An elective is weighed against the timetable alone: the person takes
     // some of them, not all.
     let mut electives: Vec<_> = electives
@@ -383,6 +463,7 @@ pub fn required_courses(
         levels: levels.into_iter().collect(),
         level,
         courses,
+        groups,
         elective_passed: sum(RequiredStatus::Passed),
         elective_planned: sum(RequiredStatus::Planned),
         electives,

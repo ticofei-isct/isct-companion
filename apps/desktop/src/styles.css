@@ -2611,12 +2611,13 @@ fieldset.sheetCol {
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
-/* The rest of the department's table, below the required courses. */
-.requiredElectives {
+/* A list below the required courses: the rest of the department's table, or
+   a 文系教養 group of the first year. */
+.requiredSection {
   display: grid;
   gap: var(--space-4);
 }
-.requiredElectives h3 {
+.requiredSection h3 {
   font-size: calc(var(--type-heading-size) * var(--text));
   font-weight: var(--type-heading-weight);
 }

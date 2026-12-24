@@ -899,8 +899,10 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
     let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
     let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
-    // The second year of someone admitted in 2025.
+    // The second year of someone admitted in 2025, whose first year's study
+    // guide the list does not have.
     assert_eq!((found.level, found.levels), (Some(200), vec![200, 300]));
+    assert!(found.departments.iter().all(|row| row.id != "first-year"));
     let read = serde_json::to_value(&found.courses).unwrap();
     let rows: Vec<_> = read
         .as_array()
@@ -1032,6 +1034,84 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     );
     assert_eq!(course.trial.as_deref(), Some("trial"));
     assert_eq!(ids(&course.classes), ["202700001"]);
+}
+
+#[test]
+fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
+    let offerings = [
+        class("202600001", "LAE.E111", "1Q", Some((1, [1, 2]))),
+        class("202600002", "LAS.M101-01", "2Q", Some((2, [1, 2]))),
+        class("202600003", "LAS.M101-02", "2Q", Some((3, [1, 2]))),
+        class("202600004", "LAH.H101", "4Q", Some((1, [5, 6]))),
+        class("202600005", "LAH.H102", "3Q", Some((1, [5, 6]))),
+        class("202600006", "LAH.S101", "3Q", Some((1, [5, 6]))),
+        class("202600007", "LAH.S102", "2Q", Some((1, [5, 6]))),
+    ];
+    let workspace = json!({
+        "currentTerm":"2025-4Q",
+        "academicProfile":{"admissionYear":2026},
+        "settings":{"departmentId":"transdisciplinary"},
+        "courses":[], "memberships":[], "planItems":[], "recommendedCourses":[],
+        "grades":[{"id":"g","code":"LAH.H101","result":"80"}],
+    });
+    let catalog = FinderCatalog::new(
+        [2026; 4],
+        offerings.to_vec(),
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
+    );
+    let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
+    let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
+    let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
+    // The first year of someone admitted in 2026 is the first year's list.
+    assert_eq!(found.department.as_deref(), Some("first-year"));
+    assert_eq!(found.departments[0].id, "first-year");
+    assert!(found.levels.is_empty());
+    let shown = |courses: &Value| -> Vec<String> {
+        let courses = courses.as_array().unwrap().iter();
+        courses
+            .filter(|course| course["status"] != "notOffered")
+            .map(|course| {
+                let picked = course["picked"].as_str().unwrap_or("-");
+                format!(
+                    "{} {picked} {}",
+                    course["code"].as_str().unwrap(),
+                    course["suggested"]
+                )
+            })
+            .collect()
+    };
+    let read = serde_json::to_value(&found).unwrap();
+    // By quarter, nothing ticked, and a class picked only where there is
+    // one: which of several is the person's, the guide does not say.
+    assert_eq!(
+        shown(&read["courses"]),
+        ["LAE.E111 202600001 false", "LAS.M101 - false"]
+    );
+    let groups: Vec<_> = read["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| (group["kind"].clone(), shown(&group["courses"])))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            // A course passed meets its group: the rest are not listed.
+            (
+                json!("humanities"),
+                vec!["LAH.H101 202600004 false".to_owned()]
+            ),
+            (
+                json!("socialSciences"),
+                vec![
+                    "LAH.S102 202600007 false".to_owned(),
+                    "LAH.S101 202600006 false".to_owned()
+                ]
+            ),
+            (json!("interdisciplinary"), vec![]),
+        ]
+    );
 }
 
 /// A plan row the planner cannot read is named with its problem, and the
