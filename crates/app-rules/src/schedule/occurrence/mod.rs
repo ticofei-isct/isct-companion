@@ -18,7 +18,7 @@ mod planning;
 pub mod problems;
 
 pub(crate) use change::{names_session, session_date};
-pub(crate) use conflicts::{mark_conflicts, overlap};
+pub(crate) use conflicts::{clash, mark_conflicts, overlap};
 pub use contracts::{GridSlot, Occurrence, OccurrenceKind, ScheduleIntensiveDay, SessionMark};
 pub(crate) use courses::covering_meetings;
 pub use courses::{extra_class_dates, registration_courses, scheduled_courses};

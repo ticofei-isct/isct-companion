@@ -15,7 +15,7 @@ use crate::rooms::Rooms;
 use crate::schedule::alternation;
 use crate::schedule::course_scope::{plan_states, PlanState};
 use crate::schedule::credits::{planned_credits, PlannedClass};
-use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
+use crate::schedule::occurrence::{clash, planning_week, Occurrence};
 use crate::schedule::plan_rows::{
     offering_quarters, plan_rows, OfferingId, PlanRows, UnreadablePlan,
 };
@@ -431,8 +431,7 @@ pub fn year_choices(
     let mut found: Vec<(BTreeMap<String, Occurrence>, Vec<ClashSlot>)> = Vec::new();
     for term in &terms {
         for day in planning_week(workspace, &Rooms::default(), term)?.days {
-            let chosen = day.blocks.into_iter().filter(|b| b.candidate != Some(true));
-            for blocks in overlapping(chosen.collect())? {
+            for blocks in overlapping(day.blocks)? {
                 let slot = ClashSlot {
                     term_id: term.clone(),
                     day: day.day,
@@ -619,7 +618,8 @@ fn ends(block: &Occurrence) -> &str {
     }
 }
 
-/// A day's blocks, those that run into each other together.
+/// A day's blocks, those that clash with each other together, as the
+/// timetable marks them (`clash`).
 fn overlapping(blocks: Vec<Occurrence>) -> Result<Vec<Vec<Occurrence>>, RuleError> {
     let mut groups = Vec::<Vec<Occurrence>>::new();
     for block in blocks {
@@ -627,7 +627,7 @@ fn overlapping(blocks: Vec<Occurrence>) -> Result<Vec<Vec<Occurrence>>, RuleErro
         for index in (0..groups.len()).rev() {
             let mut meets = false;
             for other in &groups[index] {
-                meets = meets || overlap(other, &block)?;
+                meets = meets || clash(other, &block)?;
             }
             if meets {
                 joined.splice(0..0, groups.remove(index));
