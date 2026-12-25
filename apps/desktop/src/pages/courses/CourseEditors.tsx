@@ -1,4 +1,5 @@
 import { editedRow } from "../../lib/workspace-intents";
+import { termYear } from "../../lib/academic";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
@@ -192,7 +193,7 @@ export function CourseEditors({
       {addingTerm && (
         <TermDialog
           existing={workspaceView.allTerms}
-          defaultYear={Number(currentTerm.slice(0, 4))}
+          defaultYear={termYear(currentTerm)}
           onClose={() => courseEditors.addTerm(false)}
           onAdd={async (term) => {
             try {

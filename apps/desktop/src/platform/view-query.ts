@@ -43,6 +43,21 @@ export function useShownTogether<T extends readonly unknown[]>(
   return refreshing ? shown : values;
 }
 
+/** A Core view that names what it read (`reads`, `seq`), as `useViewQuery`
+ * caches it under `key`. */
+export function useCoreView<
+  T extends { reads: readonly WorkspaceChange[]; seq: number },
+>(key: QueryKey, load: () => Promise<T>, enabled = true): QueryState<T> {
+  return useViewQuery<T>(
+    key,
+    async () => {
+      const value = await load();
+      return { value, reads: value.reads, seq: value.seq };
+    },
+    enabled,
+  );
+}
+
 /** Core's answer to `key`, cached until Core says what it read changed
  * (`query-client`). While a new key or a refresh loads, the last answer
  * stays on screen; a late answer for an old key never replaces it. */

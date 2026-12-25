@@ -266,7 +266,7 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
 /// 2027 publishes a quarter, that quarter alone changes over.
 #[test]
 fn a_quarter_not_published_yet_is_planned_from_the_year_before() {
-    use crate::workspace::{tests::mutate, WorkspaceIntent, WorkspaceService};
+    use crate::workspace::{tests::mutate, WorkspaceService};
     use app_rules::schedule::occurrence::scheduled_courses;
     let store = app_local::test_support::data("finder-next-year");
     store
@@ -287,15 +287,7 @@ fn a_quarter_not_published_yet_is_planned_from_the_year_before() {
     );
     assert!(empty.placed_offering_ids.is_empty());
 
-    let added = mutate(
-        &service,
-        WorkspaceIntent::EditPlan {
-            edit: crate::workspace::PlanEdit::Add {
-                term_id: "2027-3Q".into(),
-                offerings: refs(&[science("202602427")]),
-            },
-        },
-    );
+    let added = mutate(&service, add_rows("2027-3Q", &[science("202602427")]));
     let planned = scheduled_courses(&added.workspace, "2027-3Q");
     assert_eq!(planned.len(), 1);
     assert_eq!(planned[0]["offeringId"], "202602427");
@@ -733,13 +725,10 @@ fn planned_year(name: &str, offerings: &[Value], planned: &[&str]) -> (DataStore
     (store, FinderCache::default())
 }
 
-/// The stored offerings `rows` as a plan add names them.
-fn refs(rows: &[Value]) -> Vec<crate::workspace::OfferingRef> {
-    rows.iter()
-        .map(|row| crate::workspace::OfferingRef {
-            id: text(row, "id").to_owned(),
-        })
-        .collect()
+/// Plans the stored offerings `rows` from `term` (`add_ids`).
+fn add_rows(term: &str, rows: &[Value]) -> crate::workspace::WorkspaceIntent {
+    let ids: Vec<_> = rows.iter().map(|row| text(row, "id")).collect();
+    crate::workspace::tests::add_ids(term, &ids)
 }
 
 /// Plans `offerings` from `term` as chosen. A quarter that has begun by
@@ -751,15 +740,7 @@ fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
         .iter()
         .map(|row| text(row, "id").to_owned())
         .collect();
-    mutate(
-        &service,
-        WorkspaceIntent::EditPlan {
-            edit: PlanEdit::Add {
-                term_id: term.into(),
-                offerings: refs(&offerings),
-            },
-        },
-    );
+    mutate(&service, add_rows(term, &offerings));
     let workspace = service.read_back().unwrap().workspace;
     for plan in workspace["planItems"].as_array().unwrap() {
         if plan["deletedAt"].is_null() && ids.iter().any(|id| plan["offeringId"] == id.as_str()) {
@@ -1299,15 +1280,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .as_str()
         .unwrap()
         .to_owned();
-    mutate(
-        &service,
-        WorkspaceIntent::EditPlan {
-            edit: crate::workspace::PlanEdit::Add {
-                term_id: "2027-1Q".into(),
-                offerings: refs(&offerings[2..3]),
-            },
-        },
-    );
+    mutate(&service, add_rows("2027-1Q", &offerings[2..3]));
     let request = || serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
     let plan = cache.year_plan(&store, request()).unwrap();
     // A search adds to any of these years; the moves below go to the others.
@@ -1437,13 +1410,7 @@ fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
     let service = WorkspaceService::new(store.clone());
     let cache = FinderCache::default();
     let edit = |edit| WorkspaceIntent::EditPlan { edit };
-    mutate(
-        &service,
-        edit(PlanEdit::Add {
-            term_id: "2027-1Q".into(),
-            offerings: refs(&last_year),
-        }),
-    );
+    mutate(&service, add_rows("2027-1Q", &last_year));
     // The course each offering is planned as, and its draft's state.
     let planned = |offering: &str| {
         let workspace = service.read_back().unwrap().workspace;

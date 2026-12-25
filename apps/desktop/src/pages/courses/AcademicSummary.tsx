@@ -13,7 +13,7 @@ import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
 import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
-import { creditCount } from "../../lib/academic";
+import { creditCount, termQuarter, termYear } from "../../lib/academic";
 import type { GpaSummary } from "../../lib/model";
 import type {
   PlannedClass,
@@ -67,12 +67,12 @@ export function AcademicSummary({
     ? formatTimestamp(availability.checkedAt, intlLocale(i18n.language))
     : undefined;
   const [opened, setOpened] = useState(false);
-  const yearLabel = t("courses.planCredits.label", { year: term.slice(0, 4) });
+  const yearLabel = t("courses.planCredits.label", { year: termYear(term) });
   const yearCredits = sum(year, (quarter) => quarter.credits);
   const candidateCredits = sum(year, (quarter) => quarter.candidateCredits);
   const unpairedText = t("courses.planCredits.unpaired", {
     classes: unpaired
-      .map((item) => `${item.termId.slice(5)} ${item.title}`)
+      .map((item) => `${termQuarter(item.termId)} ${item.title}`)
       .join(" · "),
   });
   return (
@@ -91,7 +91,7 @@ export function AcademicSummary({
         </span>
         <Tooltip
           label={t("courses.planCredits.compactHint", {
-            year: term.slice(0, 4),
+            year: termYear(term),
           })}
         >
           <span className="barShort">
@@ -169,7 +169,7 @@ export function AcademicSummary({
                         key={quarter.termId}
                         aria-current={quarter.termId === term || undefined}
                       >
-                        <span>{quarter.termId.slice(5)}</span>
+                        <span>{termQuarter(quarter.termId)}</span>
                         <b className="num">{creditCount(quarter.credits)}</b>
                         {quarter.candidates > 0 && (
                           <small>

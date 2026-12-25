@@ -12,6 +12,7 @@ import type {
   FinderCourse,
 } from "../generated/persistence";
 import { t, type MessageKey } from "../i18n";
+import { termQuarter } from "./academic";
 
 type ConditionType = Condition["type"];
 /** Weekday kanji by ISO day (1 = 月), as 教務 and the syllabus write slots. */
@@ -22,7 +23,9 @@ export const LOCAL_TYPES = new Set<ConditionType>(["free"]);
  * when that is not the one on screen. */
 export const clashText = ([first, ...rest]: FinderClash[]) => {
   if (!first) return "";
-  const title = [first.termId?.slice(5), first.title].filter(Boolean).join(" ");
+  const title = [first.termId && termQuarter(first.termId), first.title]
+    .filter(Boolean)
+    .join(" ");
   return rest.length
     ? t("courses.clashesWithMore", { title, more: rest.length })
     : t("courses.clashesWith", { title });

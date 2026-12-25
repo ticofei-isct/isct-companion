@@ -20,6 +20,19 @@ pub(crate) fn admission_year(workspace: &Value) -> Option<i32> {
         .and_then(|year| i32::try_from(year).ok())
 }
 
+/// The four years of a degree from the person's admission.
+pub(crate) fn degree_years(workspace: &Value) -> Option<std::ops::RangeInclusive<i32>> {
+    admission_year(workspace).map(|admitted| admitted..=admitted + 3)
+}
+
+/// The department the person chose (`settings.departmentId`), if any.
+pub(crate) fn department_setting(workspace: &Value) -> Option<&str> {
+    workspace
+        .pointer("/settings/departmentId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+}
+
 pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
     let input = profile
         .as_object()

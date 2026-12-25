@@ -6,7 +6,7 @@ use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
 use crate::schedule::credits::{passed, total_credits};
 use crate::school::subjects::{printed_codes, SubjectIndex};
-use crate::workspace::academic_profile::admission_year;
+use crate::workspace::academic_profile::{admission_year, department_setting};
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
@@ -53,11 +53,7 @@ pub(crate) fn study_guide_marks(
     eligible: impl Fn(&str) -> bool,
 ) -> BTreeMap<String, Recommendation> {
     let mut marks: BTreeMap<String, Recommendation> = BTreeMap::new();
-    let Some(department) = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    else {
+    let Some(department) = department_setting(workspace) else {
         return marks;
     };
     for row in study_guide_rows(workspace, Some(department)) {
@@ -147,7 +143,8 @@ pub struct FinderPersonal {
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
     pub(crate) placed_offerings: BTreeSet<String>,
-    /// The rows of a subject the person has passed.
+    /// The subjects the person has passed, and their rows.
+    passed_subjects: HashSet<String>,
     passed: HashSet<String>,
     /// The course levels a search lists, a setting of this device.
     pub(crate) levels: FinderLevels,
@@ -185,15 +182,16 @@ impl FinderPersonal {
             .iter()
             .filter(|(_, clashes)| clashes.iter().any(chosen_course))
             .map(|(id, _)| id);
-        let subjects: HashSet<&str> = array(workspace, "grades")
+        let passed_subjects: HashSet<String> = array(workspace, "grades")
             .iter()
             .filter(|grade| visible(grade) && passed(grade) == Some(true))
             .flat_map(|grade| catalog.subjects_of(text(grade, "code")))
+            .map(str::to_owned)
             .collect();
         let passed = catalog
             .courses
             .iter()
-            .filter(|c| c.names(|subject| subjects.contains(subject)))
+            .filter(|c| c.names(|subject| passed_subjects.contains(subject)))
             .map(|c| text(&c.course, "id").to_owned())
             .collect();
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();
@@ -206,6 +204,7 @@ impl FinderPersonal {
             eligible,
             clashes,
             placed_offerings,
+            passed_subjects,
             passed,
             levels: FinderLevels::stored(workspace),
         })
@@ -234,6 +233,21 @@ impl FinderPersonal {
         self.eligibility
             .get(id)
             .is_some_and(|result| result.status == CourseEligibilityStatus::Ineligible)
+    }
+    /// Whether the person has passed `subject`.
+    pub(crate) fn passed_subject(&self, subject: &str) -> bool {
+        self.passed_subjects.contains(subject)
+    }
+    /// The classes among `classes` the person may take, as rows.
+    pub(crate) fn allowed_rows<'a>(
+        &self,
+        classes: impl IntoIterator<Item = &'a IndexedCourse>,
+    ) -> Vec<FinderRowView> {
+        classes
+            .into_iter()
+            .filter(|class| !self.ineligible(text(&class.course, "id")))
+            .map(|class| self.row(class, Vec::new()))
+            .collect()
     }
     /// One result as its row shows it.
     pub(crate) fn row(&self, c: &IndexedCourse, matched: Vec<String>) -> FinderRowView {

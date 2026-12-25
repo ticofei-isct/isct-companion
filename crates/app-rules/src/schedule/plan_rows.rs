@@ -122,9 +122,18 @@ impl<'a> PlanRows<'a> {
 
 /// The quarters (1 to 4) a catalog offering is held in.
 pub fn offering_quarters(offering: &Value) -> BTreeSet<u8> {
+    quarter_numbers(offering).collect()
+}
+
+/// The first quarter (1 to 4) a catalog offering is held in: a course over
+/// several quarters goes by it.
+pub fn first_quarter(offering: &Value) -> Option<u8> {
+    quarter_numbers(offering).min()
+}
+
+fn quarter_numbers(offering: &Value) -> impl Iterator<Item = u8> + '_ {
     array(offering, "quarters")
         .iter()
         .filter_map(|quarter| quarter_index(quarter.as_str()?))
         .filter_map(|index| u8::try_from(index + 1).ok())
-        .collect()
 }

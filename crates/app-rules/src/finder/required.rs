@@ -8,18 +8,18 @@ use crate::finder::personal::{
     chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
 };
 use crate::finder::year_plan::trials;
-use crate::schedule::course_scope::{course_terms, enrolled_courses, plan_states, PlanState};
+use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
 use crate::schedule::credits::{grade_terms, passed, total_credits};
-use crate::schedule::plan_rows::{offering_quarters, plan_rows};
+use crate::schedule::plan_rows::{first_quarter, offering_quarters, plan_rows};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
-use crate::workspace::academic_profile::admission_year;
+use crate::workspace::academic_profile::{admission_year, department_setting};
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -198,14 +198,11 @@ pub fn required_courses(
     let studied = admission
         .and_then(|admitted| u16::try_from(year - admitted + 1).ok())
         .map(|studied| studied.saturating_mul(100));
-    let own = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str);
     let department = request
         .department
         .as_deref()
         .or_else(|| (table.is_some() && studied == Some(100)).then_some(first_year::ID))
-        .or(own)
+        .or(department_setting(workspace))
         .filter(|id| !id.is_empty())
         .map(str::to_owned);
     let first_year = department.as_deref() == Some(first_year::ID);
@@ -231,8 +228,8 @@ pub fn required_courses(
     }
     electives.retain(|code, _| !required.contains_key(code));
     let level_of = |row: &Value| row["level"].as_u64().and_then(|n| u16::try_from(n).ok());
-    // The list plans the second year on; the first year's courses are not
-    // the person's to place.
+    // A department's guide is planned the second year on, one level at a
+    // time; the first year's list is its table whole.
     let levels: BTreeSet<_> = required
         .values()
         .chain(electives.values())
@@ -244,8 +241,10 @@ pub fn required_courses(
         .or(studied)
         .filter(|level| levels.contains(level))
         .or_else(|| levels.first().copied());
-    required.retain(|_, row| level_of(row) == level);
-    electives.retain(|_, row| level_of(row) == level);
+    if !first_year {
+        required.retain(|_, row| level_of(row) == level);
+        electives.retain(|_, row| level_of(row) == level);
+    }
 
     // What is already over does not count as planned: a course registered
     // then awaits that quarter's grade, and failed there is open again.
@@ -255,22 +254,24 @@ pub fn required_courses(
         current if !current.is_empty() && current < first.as_str() => current,
         _ => first.as_str(),
     };
-    // A candidate, or a class sat in on without registering, plans nothing:
-    // only a registered course or a chosen draft does.
-    let unchosen = |course: &Value, term: &str| {
-        plan_states(workspace, term)
-            .get(text(course, "id"))
-            .is_some_and(|state| *state != PlanState::Planned)
-    };
+    // Each quarter's courses, those registered there and its drafts, read
+    // once for every course the guide lists.
+    let quarters: Vec<_> = course_ids_by_term(workspace)
+        .into_iter()
+        .map(|(term, courses)| Quarter {
+            registered: enrolled_courses(workspace, &term),
+            drafts: plan_states(workspace, &term),
+            term,
+            courses,
+        })
+        .collect();
     let trials = trials(workspace, &plan_rows(workspace), catalog, year);
     // A class is picked for the person only while it is still to come and
     // meets weekly; a quarter begun is past registering (`PlanState::new_in`).
     let unready = |row: &FinderRowView| {
-        let begun = offering_quarters(&row.course)
-            .first()
-            .is_some_and(|quarter| {
-                PlanState::new_in(workspace, &format!("{year}-{quarter}Q")) == PlanState::Attending
-            });
+        let begun = first_quarter(&row.course).is_some_and(|quarter| {
+            PlanState::new_in(workspace, &format!("{year}-{quarter}Q")) == PlanState::Attending
+        });
         if begun {
             Some(Unready::Begun)
         } else if weekly(&row.course).next().is_none() {
@@ -279,43 +280,32 @@ pub fn required_courses(
             None
         }
     };
-    let ready = |row: &FinderRowView| unready(row).is_none();
     let id = |row: &FinderRowView| text(&row.course, "id").to_owned();
-    // The subjects each course on the plan and each passed grade names, read
-    // once for every subject the guide lists.
+    // The subjects each course on the plan names, read once for every
+    // subject the guide lists.
     let courses: Vec<_> = array(workspace, "courses")
         .iter()
         .filter(|course| visible(course))
         .map(|course| (course, catalog.subjects_of(text(course, "code"))))
         .collect();
-    // The subjects passed, and each subject's quarters with a result, so a
-    // course failed once and taken again awaits the new quarter's.
-    let grades: Vec<_> = array(workspace, "grades")
+    // Each subject's quarters with a result, so a course failed once and
+    // taken again awaits the new quarter's.
+    let mut decided = HashMap::<&str, HashSet<String>>::new();
+    for grade in array(workspace, "grades")
         .iter()
-        .filter(|grade| visible(grade))
-        .filter_map(|grade| Some((grade, passed(grade)?)))
-        .collect();
-    let passed_subjects: HashSet<_> = grades
-        .iter()
-        .filter(|(_, pass)| *pass)
-        .flat_map(|(grade, _)| catalog.subjects_of(text(grade, "code")))
-        .collect();
-    let mut decided = HashSet::new();
-    for (grade, _) in &grades {
-        for term in grade_terms(grade) {
-            for subject in catalog.subjects_of(text(grade, "code")) {
-                decided.insert((subject, term.clone()));
-            }
+        .filter(|grade| visible(grade) && passed(grade).is_some())
+    {
+        for subject in catalog.subjects_of(text(grade, "code")) {
+            decided
+                .entry(subject)
+                .or_default()
+                .extend(grade_terms(grade));
         }
     }
     let course = |code: &str, row: &Value| {
         let subjects = catalog.subjects_of(code);
         let classes = catalog.classes(code);
-        let allowed: Vec<_> = classes
-            .iter()
-            .copied()
-            .filter(|class| !personal.ineligible(text(&class.course, "id")))
-            .collect();
+        let allowed = personal.allowed_rows(classes.iter().copied());
         let mine: Vec<_> = courses
             .iter()
             .filter(|(_, named)| named.iter().any(|subject| subjects.contains(subject)))
@@ -323,28 +313,30 @@ pub fn required_courses(
             .collect();
         // The quarters it is planned in from now on, those over it was
         // registered in with no result yet, and whether a candidate or a
-        // class sat in on holds it instead.
+        // class sat in on holds it instead: only a registered course or a
+        // chosen draft plans it.
         let (mut terms, mut awaiting, mut held) = (Vec::new(), Vec::new(), false);
         for course in &mine {
-            for term in course_terms(workspace, course) {
-                if term.as_str() < current
-                    && enrolled_courses(workspace, &term).contains(text(course, "id"))
-                {
-                    if !subjects
-                        .iter()
-                        .any(|subject| decided.contains(&(*subject, term.clone())))
-                    {
-                        awaiting.push(term);
+            let id = text(course, "id");
+            for quarter in quarters
+                .iter()
+                .filter(|quarter| quarter.courses.contains(id))
+            {
+                let term = &quarter.term;
+                if term.as_str() < current && quarter.registered.contains(id) {
+                    let graded = subjects.iter().any(|subject| {
+                        decided
+                            .get(subject)
+                            .is_some_and(|terms| terms.contains(term))
+                    });
+                    if !graded {
+                        awaiting.push(term.clone());
                     }
-                    continue;
-                }
-                if term.as_str() < from {
-                    continue;
-                }
-                if unchosen(course, &term) {
-                    held = true;
-                } else {
-                    terms.push(term);
+                } else if term.as_str() >= from {
+                    match quarter.drafts.get(id) {
+                        Some(state) if *state != PlanState::Planned => held = true,
+                        _ => terms.push(term.clone()),
+                    }
                 }
             }
         }
@@ -363,7 +355,7 @@ pub fn required_courses(
             .map(str::to_owned);
         let status = if subjects
             .iter()
-            .any(|subject| passed_subjects.contains(subject))
+            .any(|subject| personal.passed_subject(subject))
         {
             RequiredStatus::Passed
         } else if trial.is_some() {
@@ -387,14 +379,15 @@ pub fn required_courses(
         );
         // The classes ready to pick come first; the rest stay to take by hand.
         let mut classes: Vec<_> = allowed
-            .iter()
-            .map(|class| personal.row(class, Vec::new()))
+            .into_iter()
+            .map(|row| (unready(&row), row))
             .collect();
-        classes.sort_by_key(|row| !ready(row));
+        classes.sort_by_key(|(unready, _)| unready.is_some());
         let unready = classes
             .iter()
-            .filter_map(|row| Some((id(row), unready(row)?)))
+            .filter_map(|(unready, row)| Some((id(row), (*unready)?)))
             .collect();
+        let classes: Vec<_> = classes.into_iter().map(|(_, row)| row).collect();
         RequiredCourse {
             code: code.to_owned(),
             title: title.to_owned(),
@@ -404,8 +397,12 @@ pub fn required_courses(
             } else {
                 terms
             },
+            // A trial to change takes its first class unless the person
+            // picks another.
+            picked: (status == RequiredStatus::NeedsChange)
+                .then(|| classes.first().map(id))
+                .flatten(),
             classes,
-            picked: None,
             suggested: false,
             unready,
             recommended: text(row, "mark") == "recommended",
@@ -413,8 +410,6 @@ pub fn required_courses(
             trial,
         }
     };
-    let ready_count =
-        |course: &RequiredCourse| course.classes.iter().take_while(|row| ready(row)).count();
     let language = catalog.language.code();
     let mut courses: Vec<_> = required
         .into_iter()
@@ -444,7 +439,7 @@ pub fn required_courses(
             .iter()
             .enumerate()
             .filter(|(_, course)| course.status == RequiredStatus::Open)
-            .map(|(index, course)| (index, &course.classes[..ready_count(course)]))
+            .map(|(index, course)| (index, ready(course)))
             .collect();
         for (index, class) in least_clashing(&open, language) {
             let course = &mut courses[index];
@@ -494,8 +489,7 @@ pub fn required_courses(
         .iter_mut()
         .filter(|course| course.status == RequiredStatus::Open)
     {
-        let ready = &course.classes[..ready_count(course)];
-        let picked = least_clashing(&[(0, ready)], language)
+        let picked = least_clashing(&[(0, ready(course))], language)
             .first()
             .map(|(_, class)| id(&course.classes[*class]))
             .or_else(|| course.classes.first().map(id));
@@ -558,6 +552,25 @@ pub fn required_courses(
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
+}
+
+/// One quarter as the list reads it: the courses it holds, those registered
+/// there, and the state of each draft (`plan_states`).
+struct Quarter<'a> {
+    term: String,
+    courses: HashSet<&'a str>,
+    registered: HashSet<&'a str>,
+    drafts: HashMap<&'a str, PlanState>,
+}
+
+/// The classes of `course` ready to pick, which come first.
+fn ready(course: &RequiredCourse) -> &[FinderRowView] {
+    let count = course
+        .classes
+        .iter()
+        .take_while(|row| !course.unready.contains_key(text(&row.course, "id")))
+        .count();
+    &course.classes[..count]
 }
 
 /// One class of each course: the one that meets the fewest courses, on the

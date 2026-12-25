@@ -1,4 +1,5 @@
 import type { TrialDraft } from "../generated/persistence";
+import { termYear } from "./academic";
 import { t, type MessageKey } from "../i18n";
 
 const CHECK_TEXT: Record<TrialDraft["check"]["kind"], MessageKey> = {
@@ -17,5 +18,5 @@ export const trialText = (trial: TrialDraft) =>
     year:
       trial.check.kind === "unpublished"
         ? trial.sourceYear
-        : trial.termId.slice(0, 4),
+        : termYear(trial.termId),
   });

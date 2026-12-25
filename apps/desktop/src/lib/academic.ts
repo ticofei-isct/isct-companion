@@ -7,11 +7,17 @@ import type { Assignment } from "./model";
 import type { MessageKey } from "../i18n";
 export { JST } from "./civil-date";
 
-/** A credit count: whole, or to one place where a course over several
- * quarters counts in halves or thirds of each. */
 /** A quarter as people read it: "2026-3Q" is "2026 3Q". */
 export const termLabel = (term: string) => term.replace("-", " ");
 
+/** The academic year of a quarter: 2026 for "2026-3Q". */
+export const termYear = (term: string) => Number(term.slice(0, 4));
+
+/** A quarter within its year: "3Q" for "2026-3Q". */
+export const termQuarter = (term: string) => term.slice(5);
+
+/** A credit count: whole, or to one place where a course over several
+ * quarters counts in halves or thirds of each. */
 export const creditCount = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
 

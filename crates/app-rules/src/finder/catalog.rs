@@ -4,13 +4,13 @@ use crate::finder::matching::IndexedCourse;
 use crate::finder::personal::weekly;
 use crate::finder::source::CatalogYears;
 use crate::rooms::Rooms;
+use crate::schedule::plan_rows::first_quarter;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::{printed_codes, without_class, SubjectIndex};
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-use crate::workspace::dates::quarter_index;
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -61,6 +61,11 @@ pub struct FinderCatalog {
     pub(crate) language: ContentLanguage,
     /// Each row's place in `courses` by offering id.
     by_id: HashMap<String, usize>,
+    /// The places of the classes of each subject, in catalog order.
+    by_subject: HashMap<String, Vec<usize>>,
+    /// Per quarter: whether its year's own syllabus lists class times there
+    /// (`publishes`).
+    timed: [bool; 4],
 }
 impl FinderCatalog {
     pub fn new(
@@ -70,9 +75,11 @@ impl FinderCatalog {
         rooms: &Rooms,
     ) -> Self {
         let language = rooms.language();
+        let mut by_subject = HashMap::<String, Vec<usize>>::new();
         let courses = offerings
             .into_iter()
-            .map(|course| {
+            .enumerate()
+            .map(|(index, course)| {
                 // The demo scene's offerings have no syllabus page.
                 #[cfg(not(feature = "demo"))]
                 let course = {
@@ -81,8 +88,13 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                let named = subjects_named(&subjects, text(&course, "code"));
-                let named = named.into_iter().map(str::to_owned).collect();
+                let named: Vec<_> = subjects_named(&subjects, text(&course, "code"))
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect();
+                for subject in &named {
+                    by_subject.entry(subject.clone()).or_default().push(index);
+                }
                 IndexedCourse::new(course, named, rooms)
             })
             .collect::<Vec<_>>();
@@ -91,12 +103,22 @@ impl FinderCatalog {
             .enumerate()
             .map(|(index, class)| (text(&class.course, "id").to_owned(), index))
             .collect();
+        let mut timed = [false; 4];
+        for class in &courses {
+            let course = &class.course;
+            if let Some(index) = first_quarter(course).map(|quarter| usize::from(quarter - 1)) {
+                timed[index] |= course["year"].as_i64() == Some(i64::from(years[index]))
+                    && weekly(course).next().is_some();
+            }
+        }
         Self {
             years,
             courses,
             subjects,
             language,
             by_id,
+            by_subject,
+            timed,
         }
     }
 
@@ -115,12 +137,20 @@ impl FinderCatalog {
             .any(|subject| subjects.contains(subject))
     }
 
-    /// Every class of the subject `code` names.
+    /// Every class of the subject `code` names, in catalog order.
     pub(crate) fn classes(&self, code: &str) -> Vec<&IndexedCourse> {
-        let subjects = self.subjects_of(code);
-        self.courses
-            .iter()
-            .filter(|class| class.names(|subject| subjects.contains(&subject)))
+        let mut places: Vec<_> = self
+            .subjects_of(code)
+            .into_iter()
+            .filter_map(|subject| self.by_subject.get(subject))
+            .flatten()
+            .copied()
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        places
+            .into_iter()
+            .map(|place| &self.courses[place])
             .collect()
     }
 
@@ -138,15 +168,7 @@ impl FinderCatalog {
         self.years
             .get(index)
             .is_some_and(|own| i32::from(*own) == year)
-            && self.courses.iter().any(|course| {
-                course.course["year"].as_i64() == Some(i64::from(year))
-                    && array(&course.course, "quarters")
-                        .iter()
-                        .filter_map(|quarter| quarter_index(quarter.as_str()?))
-                        .min()
-                        == Some(index)
-                    && weekly(&course.course).next().is_some()
-            })
+            && self.timed.get(index) == Some(&true)
     }
 }
 

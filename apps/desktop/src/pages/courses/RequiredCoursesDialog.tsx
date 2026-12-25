@@ -16,7 +16,7 @@ import type {
   RequiredStatus,
 } from "../../generated/persistence";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { creditCount, termLabel } from "../../lib/academic";
+import { creditCount, termLabel, termYear } from "../../lib/academic";
 import {
   classLabel,
   clashText,
@@ -25,7 +25,7 @@ import {
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { requiredCourses } from "../../platform/finder-query";
-import { useViewQuery } from "../../platform/view-query";
+import { useCoreView } from "../../platform/view-query";
 import { OfficialLink } from "../../components/ExternalLink";
 import { BorrowedCatalog } from "./FinderParts";
 
@@ -39,7 +39,7 @@ const levelLabel = (level: number) =>
       : t("courses.required.level.other", { level });
 
 const STATUS: Record<Exclude<RequiredStatus, "open">, MessageKey> = {
-  passed: "courses.required.passed",
+  passed: "courses.finder.standing.passed",
   planned: "courses.added",
   awaiting: "courses.required.awaiting",
   held: "courses.required.held",
@@ -107,12 +107,9 @@ export function RequiredCoursesDialog({
   const [level, setLevel] = useState<number | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const { busy: saving, error, run } = useSubmissionGuard();
-  const query = useViewQuery<RequiredCourses>(
+  const query = useCoreView<RequiredCourses>(
     ["requiredCourses", term, department, level],
-    async () => {
-      const value = await requiredCourses({ term, department, level });
-      return { value, reads: value.reads, seq: value.seq };
-    },
+    () => requiredCourses({ term, department, level }),
   );
   const view = query.value;
   const choose = (code: string, choice: Choice, group?: RequiredCourse[]) =>
@@ -131,11 +128,7 @@ export function RequiredCoursesDialog({
     }));
   const chosenClass = (course: RequiredCourse) => {
     const id = choices[course.code]?.classId ?? course.picked;
-    return id
-      ? course.classes.find((row) => row.course.id === id)
-      : course.status === "needsChange"
-        ? course.classes[0]
-        : undefined;
+    return id ? course.classes.find((row) => row.course.id === id) : undefined;
   };
   const included = (course: RequiredCourse) =>
     course.status === "open" && (choices[course.code]?.on ?? course.suggested);
@@ -195,7 +188,7 @@ export function RequiredCoursesDialog({
             course.recommended ? (
               <>
                 {title}{" "}
-                <Tag tone="accent">{t("courses.required.recommended")}</Tag>
+                <Tag tone="accent">{t("courses.finder.condition.recommended")}</Tag>
               </>
             ) : (
               title
@@ -262,21 +255,21 @@ export function RequiredCoursesDialog({
       opened
       onClose={close}
       size="lg"
-      title={t("courses.required.title", { year: term.slice(0, 4) })}
+      title={t("courses.required.title", { year: termYear(term) })}
     >
       <div className="requiredCourses">
         {view && (
           <p className="requiredNote">
             <BorrowedCatalog
-              year={Number(term.slice(0, 4))}
+              year={termYear(term)}
               catalogYears={view.catalogYears}
             />
           </p>
         )}
         <div className="modalFields">
           <Select
-            aria-label={t("courses.required.department")}
-            placeholder={t("courses.required.department")}
+            aria-label={t("settings.main.department")}
+            placeholder={t("settings.main.department")}
             value={view?.department ?? null}
             onChange={(id) => {
               setDepartment(id);

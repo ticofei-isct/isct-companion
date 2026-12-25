@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buttonByText,
+  menuItems,
   click,
   chooseOption,
   courseFor,
@@ -62,7 +63,6 @@ type FinderOptions = {
   eligibility?: Record<string, { status: string; reason: string }>;
   recommended?: Record<string, { group: string; mark?: string }>;
   suggestions?: FinderPage["suggestions"];
-  /** Where an add puts a course not taught in the quarter on screen. */
   /** The catalog's year, when it is not the asked one's. */
   catalogYears?: FinderPage["catalogYears"];
 };
@@ -245,13 +245,11 @@ function pills(host: HTMLElement): string[] {
   return textOf(host, ".finderPill").map((text) => text.replace(/×$/, ""));
 }
 
-/** The intent the scripted host accepted, narrowed to the kind asked for. */
 /** The open menu's entry whose text starts with `text`. */
 const menuItem = (text: string) =>
-  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-    (item) => item.textContent?.startsWith(text),
-  );
+  menuItems().find((item) => item.textContent?.startsWith(text));
 
+/** The intent the scripted host accepted, narrowed to the kind asked for. */
 function recordedIntent<K extends WorkspaceIntent["kind"]>(
   core: FakeCore,
   kind: K,
@@ -1350,18 +1348,11 @@ describe("a clashing course", () => {
       );
     });
     const entry = await required(
-      () =>
-        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent?.includes("Add note"),
-        ),
+      () => menuItems().find((item) => item.textContent?.includes("Add note")),
       "the menu's note entry",
     );
     // The school's course is not the person's to delete.
-    expect(
-      [...document.querySelectorAll('[role="menuitem"]')].map(
-        (item) => item.textContent,
-      ),
-    ).not.toContain("Delete");
+    expect(menuItems().map((item) => item.textContent)).not.toContain("Delete");
     await click(entry);
     const dialog = await required(
       () => document.querySelector<HTMLElement>('[role="dialog"]'),
@@ -1413,9 +1404,7 @@ describe("a clashing course", () => {
         );
       });
       return required(() => {
-        const items = [
-          ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-        ];
+        const items = menuItems();
         return items.length ? items : undefined;
       }, "the draft's menu");
     };
@@ -1487,10 +1476,7 @@ describe("a clashing course", () => {
         );
       });
       return required(
-        () =>
-          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-            (item) => item.textContent === "Delete",
-          ),
+        () => menuItems().find((item) => item.textContent === "Delete"),
         "the menu's Delete",
       );
     };
@@ -1949,6 +1935,7 @@ describe("required courses", () => {
                   status: "needsChange",
                   trial: "trial-course",
                   classes: [row(moved)],
+                  picked: moved.id,
                 }),
                 // A first-year course comes without a class.
                 course("LAE.E111", "English 1", {

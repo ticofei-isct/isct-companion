@@ -1,4 +1,5 @@
 import { Alert, Button } from "../../components/ui";
+import { termQuarter, termYear } from "../../lib/academic";
 import type { AdoptedDraft, YearPlan } from "../../generated/persistence";
 import { t } from "../../i18n";
 
@@ -28,7 +29,7 @@ export function TrialNotice({
   );
   const changes = checked.filter(({ trial }) => trial.needsChange).length;
   const quarters = [
-    ...new Set(checked.map(({ trial }) => trial.termId.slice(5))),
+    ...new Set(checked.map(({ trial }) => termQuarter(trial.termId))),
   ].sort();
   return (
     <Alert
@@ -36,7 +37,7 @@ export function TrialNotice({
       role="status"
       className="plannerNotice"
       title={t("courses.trial.notice", {
-        year: first.trial.termId.slice(0, 4),
+        year: termYear(first.trial.termId),
         quarters: quarters.join(" / "),
       })}
       end={

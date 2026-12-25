@@ -51,9 +51,6 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   credits: "courses.credits",
 };
 
-/** What a condition is, in bold before its value: "not" for an exclusion,
- * else its kind ("Quarter", "Time") when it has one. A pill and a suggestion
- * name it alike. */
 /** The quarters of `year` the school has not published yet, one line per
  * earlier year whose syllabus stands in for them (Core's `catalogYears`). */
 export function BorrowedCatalog({
@@ -80,6 +77,9 @@ export function BorrowedCatalog({
     ));
 }
 
+/** What a condition is, in bold before its value: "not" for an exclusion,
+ * else its kind ("Quarter", "Time") when it has one. A pill and a suggestion
+ * name it alike. */
 export function ConditionTag({ condition }: { condition: Condition }) {
   const tag = condition.exclude ? "courses.not" : TAG[condition.type];
   return tag ? <b>{t(tag)}</b> : null;

@@ -19,20 +19,19 @@ import {
   yearPlan,
   type FinderRowView,
 } from "../../platform/finder-query";
-import { useViewQuery } from "../../platform/view-query";
+import { useCoreView } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
 import { editPlan, stepPlan } from "../../store/plan-edits";
-import { termLabel } from "../../lib/academic";
+import { termLabel, termYear } from "../../lib/academic";
 
 /** What the quarters of `term`'s year add up to, for the credits bar, the
- * years a course can be planned into, and how its trial drafts stand. */
+ * years a course can be planned into, and how its trial drafts stand: one
+ * read for every quarter of the year. */
 export function useYearPlan(term: string, enabled = true) {
-  return useViewQuery<YearPlan>(
-    ["yearPlan", term],
-    async () => {
-      const value = await yearPlan({ term });
-      return { value, reads: value.reads, seq: value.seq };
-    },
+  const year = termYear(term);
+  return useCoreView<YearPlan>(
+    ["yearPlan", year],
+    () => yearPlan({ term: `${year}-1Q` }),
     enabled,
   );
 }
@@ -42,12 +41,9 @@ export function useYearPlan(term: string, enabled = true) {
  * weighs every other year of study for it, so it is read only while one of
  * them is open. */
 export function useYearChoices(term: string, enabled = true) {
-  return useViewQuery<YearChoices>(
+  return useCoreView<YearChoices>(
     ["yearChoices", term],
-    async () => {
-      const value = await yearChoices({ term });
-      return { value, reads: value.reads, seq: value.seq };
-    },
+    () => yearChoices({ term }),
     enabled,
   );
 }
@@ -80,7 +76,7 @@ export const PLAN_STATES = [
 /** What an add put where: each course with the year, quarters and times it
  * landed in, so one added by mistake can be found. */
 const addedText = (rows: FinderRowView[], termId: string) => {
-  const year = termId.slice(0, 4);
+  const year = termYear(termId);
   const [row] = rows;
   return rows.length === 1 && row
     ? t("courses.addedOne", {

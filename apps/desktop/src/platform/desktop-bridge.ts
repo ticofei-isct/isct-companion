@@ -284,8 +284,9 @@ export interface DesktopBridge
   finderQuery(request: FinderRequest): Promise<FinderPage>;
   /** A department's required courses against the plan of a year. */
   requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
-  /** The clashes of a year with the ways out of each. */
+  /** What a year's quarters add up to, and how its trial drafts stand. */
   yearPlan(request: YearPlanRequest): Promise<YearPlan>;
+  /** The clashes of a year with the ways out of each. */
   yearChoices(request: YearPlanRequest): Promise<YearChoices>;
   /** What the planner's Undo and Redo would act on now. */
   planHistory(): Promise<PlanHistoryState>;

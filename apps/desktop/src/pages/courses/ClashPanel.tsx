@@ -6,6 +6,7 @@ import type {
   PlanMove,
 } from "../../generated/persistence";
 import { DAYS } from "../../lib/course-query";
+import { termQuarter, termYear } from "../../lib/academic";
 import type { TermId } from "../../lib/model";
 import { DraftMoves, PlanningPanel } from "./CoursePanel";
 import { useYearChoices, type PlanActions } from "./usePlan";
@@ -29,14 +30,14 @@ function Member({
       <div className="clashMember">
         {open ? (
           <UiButton type="button" className="textButton" onClick={open}>
-            {member.title}
+            {title}
           </UiButton>
         ) : (
-          <b>{member.title}</b>
+          <b>{title}</b>
         )}
         <small>{member.code}</small>
         {member.recommended?.mark === "required" && (
-          <Tag tone="warn">{t("courses.required.mark")}</Tag>
+          <Tag tone="warn">{t("courses.finder.condition.required")}</Tag>
         )}
       </div>
       {member.courseId && !member.draftTerm && (
@@ -91,7 +92,7 @@ export function ClashPanel({
   const moves = query.value?.moves;
   return (
     <PlanningPanel
-      title={t("courses.clashGroups.title", { year: term.slice(0, 4) })}
+      title={t("courses.clashGroups.title", { year: termYear(term) })}
       subtitle={
         groups ? t("courses.clashGroups.count", { count: groups.length }) : ""
       }
@@ -114,8 +115,8 @@ export function ClashPanel({
                   key={`${slot.termId}-${slot.day}-${slot.startTime}`}
                   tone="danger"
                 >
-                  {slot.termId.slice(5)} {DAYS[slot.day - 1]} {slot.startTime}–
-                  {slot.endTime}
+                  {termQuarter(slot.termId)} {DAYS[slot.day - 1]}{" "}
+                  {slot.startTime}–{slot.endTime}
                 </Tag>
               ))}
             </div>

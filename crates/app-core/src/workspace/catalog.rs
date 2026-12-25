@@ -8,8 +8,10 @@ use app_rules::{
     },
     text::locale::ContentLanguage,
     workspace::{
-        records::string,
-        study_profile::{catalog_course_eligibility, ineligibility_message},
+        records::{string, visible_by_id},
+        study_profile::{
+            catalog_course_eligibility, ineligibility_message, CourseEligibilityStatus,
+        },
     },
 };
 
@@ -26,7 +28,7 @@ pub(super) fn add_catalog_courses<'a>(
     current: &Value,
     term_id: &str,
     ids: impl IntoIterator<Item = &'a str>,
-) -> Result<(), DataError> {
+) -> Result<Vec<CatalogPlacement>, DataError> {
     let offerings = ids
         .into_iter()
         .map(|id| {
@@ -35,7 +37,7 @@ pub(super) fn add_catalog_courses<'a>(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    plan_catalog_courses(write, current, term_id, offerings).map(|_| ())
+    plan_catalog_courses(write, current, term_id, offerings)
 }
 
 /// Takes the draft of `course_id` out of the year of `term_id` and plans
@@ -52,11 +54,11 @@ pub(super) fn replace_catalog_plan(
 ) -> Result<(), DataError> {
     let note = note_of(write, current, course_id)?;
     let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
-    add_catalog_courses(write, current, to_term_id, [offering_id])?;
-    let offering = write
-        .catalog_row(offering_id)?
-        .ok_or("the catalog offering was not found")?;
-    let (_, class) = offering_course(write, &offering, validate_term(to_term_id)?.year)?;
+    let class = add_catalog_courses(write, current, to_term_id, [offering_id])?
+        .into_iter()
+        .next()
+        .ok_or("the catalog offering was not planned")?
+        .course_id;
     let year = &to_term_id[..5];
     let carried = removed
         .first()
@@ -110,9 +112,7 @@ pub(super) fn adopt_trial_plan(
         .collect();
     let (Some(first), Some(course), Some(class)) = (
         drafts.iter().min_by_key(|draft| draft.term.quarter),
-        app_rules::workspace::records::array(current, "courses")
-            .iter()
-            .find(|course| course["id"] == course_id.as_str()),
+        visible_by_id(current, "courses", &course_id),
         write.catalog_row(&offering_id)?,
     ) else {
         return Ok(());
@@ -122,8 +122,8 @@ pub(super) fn adopt_trial_plan(
         .is_some_and(|from| i32::from(from.year()) < year);
     let quarters = drafts.iter().map(|draft| draft.term.quarter).collect();
     let eligible = catalog_plan_terms(&class, term_id).iter().all(|term| {
-        let eligibility = catalog_course_eligibility(current, term, &class);
-        ineligibility_message(&class, eligibility).is_none()
+        catalog_course_eligibility(current, term, &class).status
+            != CourseEligibilityStatus::Ineligible
     });
     if !trial
         || OfferingId::parse(&offering_id).map(|id| i32::from(id.year())) != Some(year)

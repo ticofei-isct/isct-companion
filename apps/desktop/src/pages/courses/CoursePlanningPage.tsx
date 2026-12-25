@@ -1,4 +1,5 @@
 import { refresh } from "../../platform/sync-intents";
+import { termQuarter, termYear } from "../../lib/academic";
 import { pageProgress, runsFor } from "../../platform/sync";
 import {
   scheduleQuery,
@@ -83,7 +84,7 @@ export function CoursePlanningPage({
   // The quarter the open course panels were opened in; another one closes them.
   const [finderTerm, setFinderTerm] = useState<TermId | null>(null);
   const finderCourseTerm = courseViewTerm ?? "2026-1Q";
-  const finderYear = Number(finderCourseTerm.slice(0, 4));
+  const finderYear = termYear(finderCourseTerm);
   // One search per visit: another quarter keeps it and swaps its quarter.
   const finderSession = locationKey;
   const termOverview = cachedTimetable?.overview ?? overview;
@@ -283,7 +284,7 @@ export function CoursePlanningPage({
    * its registered and chosen courses, as Core picks them (not candidates,
    * nor classes sat in on). */
   const openRegistration = async (term: TermId) => {
-    const quarter = term.slice(5);
+    const quarter = termQuarter(term);
     const items = (
       await scheduleQuery<Course[]>({ kind: "registrationCourses", term })
     )
@@ -323,7 +324,7 @@ export function CoursePlanningPage({
             key={finderSession}
             enabled={finderActive}
             activate={activateFinder}
-            year={Number(courseTerm.slice(0, 4))}
+            year={termYear(courseTerm)}
             term={courseTerm}
             // Credits are shown once, in the toolbar's summary.
             summary={`${finderTermCourses.length} ${t("course.status.onTimetable")}`}

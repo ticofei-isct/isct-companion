@@ -6,7 +6,7 @@ use crate::schedule::credits::declared_term_credits;
 use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
-use crate::workspace::academic_profile::admission_year;
+use crate::workspace::academic_profile::degree_years;
 use crate::workspace::colors::display_color;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text, visible};
@@ -83,12 +83,11 @@ pub(crate) fn workspace_terms(
             .map(str::to_owned),
     );
     available.retain(|term| Term::parse(term).is_ok());
-    let standing: BTreeSet<_> = admission_year(workspace)
-        .map(|first| first..=first + 3)
+    let standing: BTreeSet<_> = degree_years(workspace)
         .into_iter()
         .flatten()
         .chain([current_term.year])
-        .flat_map(|year| (1..=4).map(move |quarter| Term { year, quarter }.to_string()))
+        .flat_map(Term::year_terms)
         .collect();
     available.extend(standing.iter().cloned());
     available.insert(current.to_owned());

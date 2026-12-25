@@ -12,11 +12,7 @@ import {
   UiButton,
 } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
-import {
-  LOCAL_TYPES,
-  type FinderCourse,
-  type Suggestion,
-} from "../../lib/course-query";
+import { LOCAL_TYPES, type Suggestion } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import type {
   FinderLevels,
@@ -41,7 +37,7 @@ import {
   pillLabel,
   BorrowedCatalog,
 } from "./FinderParts";
-import { termLabel } from "../../lib/academic";
+import { termLabel, termQuarter } from "../../lib/academic";
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -73,7 +69,7 @@ export function CourseFinder({
   /** Plans the rows in `termId`: the quarter on screen, or that quarter of
    * another year. */
   add: (rows: FinderRowView[], termId: TermId) => Promise<unknown>;
-  undo: (courses: FinderCourse[]) => Promise<boolean>;
+  undo: () => Promise<boolean>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
   openCourse?: (row: FinderRowView) => void;
@@ -93,7 +89,7 @@ export function CourseFinder({
   const targetYear = target.shown === year ? target.year : year;
   const setTargetYear = (item: number) =>
     setTarget({ shown: year, year: item });
-  const targetTerm = `${targetYear}${term.slice(4)}` as TermId;
+  const targetTerm = `${targetYear}-${termQuarter(term)}` as TermId;
   const {
     error,
     setError,

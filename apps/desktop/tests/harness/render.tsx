@@ -76,6 +76,11 @@ export function textOf(host: ParentNode, selector: string): string[] {
   );
 }
 
+/** The entries of the open menu. */
+export const menuItems = () => [
+  ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+];
+
 export function buttonByText(
   host: ParentNode,
   label: string,

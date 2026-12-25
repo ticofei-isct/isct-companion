@@ -18,10 +18,10 @@ use crate::schedule::occurrence::{overlap, planning_week, Occurrence};
 use crate::schedule::plan_rows::{
     offering_quarters, plan_rows, OfferingId, PlanRows, UnreadablePlan,
 };
-use crate::workspace::academic_profile::admission_year;
+use crate::workspace::academic_profile::degree_years;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::{array, text_or_empty as text, visible_by_id};
 use crate::workspace::study_profile::{CourseEligibilityStatus, PlannedTerm};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -285,9 +285,10 @@ pub(crate) fn trials(
         if i32::from(source_year) > year || found.contains_key(course_id) {
             continue;
         }
-        let (Some(course), Some(planned)) =
-            (course_of(workspace, course_id), quarters.get(course_id))
-        else {
+        let (Some(course), Some(planned)) = (
+            visible_by_id(workspace, "courses", course_id),
+            quarters.get(course_id),
+        ) else {
             continue;
         };
         let code = text(course, "code");
@@ -354,13 +355,6 @@ pub(crate) fn trials(
         );
     }
     found
-}
-
-/// The course on the plan with this id.
-fn course_of<'a>(workspace: &'a Value, id: &str) -> Option<&'a Value> {
-    array(workspace, "courses")
-        .iter()
-        .find(|course| text(course, "id") == id)
 }
 
 /// Whether `class` is a trial draft's own class as it was planned: its code,
@@ -510,7 +504,7 @@ pub fn year_choices(
 /// when the admission year is unknown.
 fn study_years(workspace: &Value, draft_year: i32) -> std::ops::RangeInclusive<i32> {
     let now = Term::parse(text(workspace, "currentTerm")).map_or(draft_year, |term| term.year);
-    let last = admission_year(workspace).map_or(draft_year + 2, |admitted| admitted + 3);
+    let last = degree_years(workspace).map_or(draft_year + 2, |years| *years.end());
     now.min(draft_year)..=last.max(draft_year + 1)
 }
 
@@ -583,7 +577,7 @@ fn moves(
         // out without it) keeps its code on the plan: the subject's other
         // classes are still the way out.
         let code = offering
-            .or(course_of(workspace, course_id))
+            .or(visible_by_id(workspace, "courses", course_id))
             .map_or("", |course| text(course, "code"));
         moves.insert(
             course_id.to_owned(),
@@ -637,7 +631,7 @@ fn member(
     let course = block
         .course_id
         .as_deref()
-        .and_then(|id| course_of(workspace, id));
+        .and_then(|id| visible_by_id(workspace, "courses", id));
     let code = course.map_or("", |course| text(course, "code"));
     let offering = course.and_then(|course| course["offeringId"].as_str());
     let draft = block
@@ -666,21 +660,16 @@ fn other_classes(
     if code.is_empty() {
         return Vec::new();
     }
-    let mut seen = BTreeSet::from([offering]);
-    let mut classes: Vec<_> = catalog
-        .classes(code)
-        .into_iter()
-        .filter(|class| {
-            let id = text(&class.course, "id");
-            !personal.ineligible(id) && seen.insert(id)
-        })
-        .map(|class| {
-            let mut row = personal.row(class, Vec::new());
-            row.clashes
-                .retain(|clash| clash.course_id.as_deref() != Some(course_id));
-            row
-        })
-        .collect();
+    let mut classes = personal.allowed_rows(
+        catalog
+            .classes(code)
+            .into_iter()
+            .filter(|class| text(&class.course, "id") != offering),
+    );
+    for row in &mut classes {
+        row.clashes
+            .retain(|clash| clash.course_id.as_deref() != Some(course_id));
+    }
     classes.sort_by_key(|row| row.clashes.len());
     classes
 }
