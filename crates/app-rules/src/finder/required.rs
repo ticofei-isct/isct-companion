@@ -9,7 +9,7 @@ use crate::finder::personal::{
 };
 use crate::finder::year_plan::trials;
 use crate::schedule::course_scope::{course_terms, enrolled_courses, plan_states, PlanState};
-use crate::schedule::credits::{passed, total_credits};
+use crate::schedule::credits::{grade_terms, passed, total_credits};
 use crate::schedule::plan_rows::{offering_quarters, plan_rows};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
@@ -161,8 +161,8 @@ pub enum RequiredStatus {
     Open,
     Passed,
     Planned,
-    /// Registered in a quarter that is over, with no grade yet: taken, not
-    /// open again. A course failed is open again.
+    /// Registered in a quarter that is over, with no grade for it yet: taken,
+    /// not open again. Failed there, it is open again.
     Awaiting,
     /// A candidate or a class sat in on holds it from now on: it plans no
     /// credit, but the person has it in mind and keeps its state.
@@ -248,7 +248,7 @@ pub fn required_courses(
     electives.retain(|_, row| level_of(row) == level);
 
     // What is already over does not count as planned: a course registered
-    // then awaits its grade, and a failed one is open again.
+    // then awaits that quarter's grade, and failed there is open again.
     let current = text(workspace, "currentTerm");
     let first = format!("{year}-1Q");
     let from = match current {
@@ -288,14 +288,26 @@ pub fn required_courses(
         .filter(|course| visible(course))
         .map(|course| (course, catalog.subjects_of(text(course, "code"))))
         .collect();
-    let graded = |pass: bool| -> HashSet<_> {
-        array(workspace, "grades")
-            .iter()
-            .filter(|grade| visible(grade) && passed(grade) == Some(pass))
-            .flat_map(|grade| catalog.subjects_of(text(grade, "code")))
-            .collect()
-    };
-    let (passed_subjects, failed_subjects) = (graded(true), graded(false));
+    // The subjects passed, and each subject's quarters with a result, so a
+    // course failed once and taken again awaits the new quarter's.
+    let grades: Vec<_> = array(workspace, "grades")
+        .iter()
+        .filter(|grade| visible(grade))
+        .filter_map(|grade| Some((grade, passed(grade)?)))
+        .collect();
+    let passed_subjects: HashSet<_> = grades
+        .iter()
+        .filter(|(_, pass)| *pass)
+        .flat_map(|(grade, _)| catalog.subjects_of(text(grade, "code")))
+        .collect();
+    let mut decided = HashSet::new();
+    for (grade, _) in &grades {
+        for term in grade_terms(grade) {
+            for subject in catalog.subjects_of(text(grade, "code")) {
+                decided.insert((subject, term.clone()));
+            }
+        }
+    }
     let course = |code: &str, row: &Value| {
         let subjects = catalog.subjects_of(code);
         let classes = catalog.classes(code);
@@ -310,15 +322,20 @@ pub fn required_courses(
             .map(|(course, _)| *course)
             .collect();
         // The quarters it is planned in from now on, those over it was
-        // registered in, and whether a candidate or a class sat in on holds
-        // it instead.
-        let (mut terms, mut taken, mut held) = (Vec::new(), Vec::new(), false);
+        // registered in with no result yet, and whether a candidate or a
+        // class sat in on holds it instead.
+        let (mut terms, mut awaiting, mut held) = (Vec::new(), Vec::new(), false);
         for course in &mine {
             for term in course_terms(workspace, course) {
                 if term.as_str() < current
                     && enrolled_courses(workspace, &term).contains(text(course, "id"))
                 {
-                    taken.push(term);
+                    if !subjects
+                        .iter()
+                        .any(|subject| decided.contains(&(*subject, term.clone())))
+                    {
+                        awaiting.push(term);
+                    }
                     continue;
                 }
                 if term.as_str() < from {
@@ -331,13 +348,10 @@ pub fn required_courses(
                 }
             }
         }
-        for terms in [&mut terms, &mut taken] {
+        for terms in [&mut terms, &mut awaiting] {
             terms.sort();
             terms.dedup();
         }
-        let failed = subjects
-            .iter()
-            .any(|subject| failed_subjects.contains(subject));
         let trial = mine
             .iter()
             .map(|course| text(course, "id"))
@@ -356,7 +370,7 @@ pub fn required_courses(
             RequiredStatus::NeedsChange
         } else if !terms.is_empty() {
             RequiredStatus::Planned
-        } else if !taken.is_empty() && !failed {
+        } else if !awaiting.is_empty() {
             RequiredStatus::Awaiting
         } else if held {
             RequiredStatus::Held
@@ -386,7 +400,7 @@ pub fn required_courses(
             title: title.to_owned(),
             status,
             terms: if status == RequiredStatus::Awaiting {
-                taken
+                awaiting
             } else {
                 terms
             },

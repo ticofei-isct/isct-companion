@@ -55,6 +55,34 @@ pub(crate) fn declared_term_credits(rows: &[Value], term: &str) -> Result<Option
     Ok(Some((total * 100.0).round() / 100.0))
 }
 
+/// The quarters a grade was earned in (`2026-1Q`), from the academic year it
+/// was completed in and its quarter or span of quarters; none when either
+/// is unreadable.
+pub(crate) fn grade_terms(grade: &Value) -> Vec<String> {
+    let completed = text(grade, "completed").unwrap_or("");
+    let Some(year) = completed
+        .get(..4)
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+    else {
+        return Vec::new();
+    };
+    let quarter_text = text(grade, "quarter").unwrap_or("");
+    let mut quarters: std::collections::BTreeSet<_> = quarter_text
+        .chars()
+        .filter_map(|c| c.to_digit(10))
+        .filter(|q| (1..=4).contains(q))
+        .collect();
+    if quarter_text.contains(['-', '〜', '～', '–']) && quarters.len() == 2 {
+        if let (Some(&first), Some(&last)) = (quarters.first(), quarters.last()) {
+            quarters.extend(first..=last);
+        }
+    }
+    quarters
+        .into_iter()
+        .map(|quarter| format!("{year}-{quarter}Q"))
+        .collect()
+}
+
 /// Published results are the historical credit ledger. Quarter spans share
 /// the effective total, as they do on the current declaration page.
 pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeMap<String, f64> {
@@ -63,25 +91,8 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         r.get("deletedAt").is_none_or(Value::is_null)
             && r.get("missingSince").is_none_or(Value::is_null)
     }) {
-        let completed = text(row, "completed").unwrap_or("");
-        let Some(year) = completed
-            .get(..4)
-            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-        else {
-            continue;
-        };
-        let quarter_text = text(row, "quarter").unwrap_or("");
-        let mut quarters: std::collections::BTreeSet<_> = quarter_text
-            .chars()
-            .filter_map(|c| c.to_digit(10))
-            .filter(|q| (1..=4).contains(q))
-            .collect();
-        if quarter_text.contains(['-', '〜', '～', '–']) && quarters.len() == 2 {
-            if let (Some(&first), Some(&last)) = (quarters.first(), quarters.last()) {
-                quarters.extend(first..=last);
-            }
-        }
-        if quarters.is_empty() {
+        let terms = grade_terms(row);
+        if terms.is_empty() {
             continue;
         }
         // Pending/unknown results do not establish an earned-credit ledger.
@@ -101,9 +112,9 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         let Some(credits) = credits.filter(|v| v.is_finite() && *v >= 0.0) else {
             continue;
         };
-        for quarter in &quarters {
-            *totals.entry(format!("{year}-{quarter}Q")).or_insert(0.0) += if passed {
-                credits / quarters.len() as f64
+        for term in &terms {
+            *totals.entry(term.clone()).or_insert(0.0) += if passed {
+                credits / terms.len() as f64
             } else {
                 0.0
             };

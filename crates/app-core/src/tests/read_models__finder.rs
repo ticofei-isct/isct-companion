@@ -1121,9 +1121,10 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
         ]
     );
 
-    // A course registered in a quarter that is over, with no grade yet,
-    // awaits it: it is neither open again nor planned anew, and meets its
-    // group. Failed, it is open again.
+    // A course registered in a quarter that is over, with no grade for it
+    // yet, awaits it: it is neither open again nor planned anew, and meets
+    // its group. Failed there, it is open again; taken again, it awaits the
+    // new quarter's grade.
     let mut taken = workspace.clone();
     taken["currentTerm"] = "2026-4Q".into();
     taken["courses"] = json!([
@@ -1135,19 +1136,32 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
         {"id":"ms","termId":"2026-3Q","courseId":"s"},
     ]);
     let request = json!({"term":"2027-1Q","department":"first-year"});
-    let read = list(&taken, &catalog, request.clone());
-    assert_eq!(
-        shown(&read["courses"])[0],
-        "LAE.E111 202600001 awaiting 1.0"
-    );
-    let mut courses = read["courses"].as_array().unwrap().iter();
-    let english = courses.find(|course| course["code"] == "LAE.E111").unwrap();
-    assert_eq!(english["terms"], json!(["2026-1Q"]));
-    assert_eq!(groups(&read)[1].1, ["LAH.S101 202600006 awaiting 1.0"]);
-    let failed = json!({"id":"f","code":"LAE.E111","result":"不可"});
+    let english = |taken: &Value| {
+        let read = list(taken, &catalog, request.clone());
+        let mut courses = read["courses"].as_array().unwrap().clone().into_iter();
+        let english = courses.find(|course| course["code"] == "LAE.E111").unwrap();
+        let shown = shown(&json!([english]))[0].clone();
+        (shown, english["terms"].clone(), groups(&read))
+    };
+    let (shown, terms, groups_read) = english(&taken);
+    assert_eq!(shown, "LAE.E111 202600001 awaiting 1.0");
+    assert_eq!(terms, json!(["2026-1Q"]));
+    assert_eq!(groups_read[1].1, ["LAH.S101 202600006 awaiting 1.0"]);
+    let failed = json!({"id":"f","code":"LAE.E111","result":"不可",
+        "completed":"2026前学期","quarter":"1"});
     taken["grades"].as_array_mut().unwrap().push(failed);
-    let read = list(&taken, &catalog, request);
-    assert_eq!(shown(&read["courses"])[0], "LAE.E111 202600001 open 1.0");
+    assert_eq!(english(&taken).0, "LAE.E111 202600001 open 1.0");
+    taken["courses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"again","code":"LAE.E111","termId":"2026-3Q","offeringId":"202600001"}));
+    taken["memberships"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"ma","termId":"2026-3Q","courseId":"again"}));
+    let (shown, terms, _) = english(&taken);
+    assert_eq!(shown, "LAE.E111 202600001 awaiting 1.0");
+    assert_eq!(terms, json!(["2026-3Q"]));
 
     // A trial whose class is gone from its year's syllabus does not meet
     // its group: the others stay listed to take in its place.
