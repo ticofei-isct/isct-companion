@@ -325,6 +325,7 @@
   "courses.required.needsChange": "要変更",
   "courses.required.changeTo": "このクラスに変更",
   "courses.required.held": "候補・聴講として予定済み",
+  "courses.required.awaiting": "成績待ち",
   "courses.required.untimed": "曜日・時限がないため手動で選択",
   "courses.required.begun": "開講済みの学期のため手動で選択",
   "courses.required.selectAll": "必修をすべて選択（{{selected}}/{{total}}）",

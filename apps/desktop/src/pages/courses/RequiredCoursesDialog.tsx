@@ -38,22 +38,21 @@ const levelLabel = (level: number) =>
       ? t("courses.required.level.300")
       : t("courses.required.level.other", { level });
 
-const STATUS: Record<
-  Exclude<RequiredStatus, "open" | "planned">,
-  MessageKey
-> = {
+const STATUS: Record<Exclude<RequiredStatus, "open">, MessageKey> = {
   passed: "courses.required.passed",
+  planned: "courses.added",
+  awaiting: "courses.required.awaiting",
   held: "courses.required.held",
   ineligible: "courses.required.ineligible",
   notOffered: "courses.required.notOffered",
   needsChange: "courses.required.needsChange",
 };
 
-/** The course's state, or why the class shown is not picked for the
- * person. */
+/** The course's state, with the quarters it is planned or was taken in,
+ * or why the class shown is not picked for the person. */
 const statusText = (course: RequiredCourse, row?: FinderRowView) =>
-  course.status === "planned"
-    ? `${t("courses.added")} · ${course.terms.map(termLabel).join(" / ")}`
+  course.status === "planned" || course.status === "awaiting"
+    ? `${t(STATUS[course.status])} · ${course.terms.map(termLabel).join(" / ")}`
     : course.status !== "open"
       ? t(STATUS[course.status])
       : row && course.unready[row.course.id]

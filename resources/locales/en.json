@@ -325,6 +325,7 @@
   "courses.required.needsChange": "Needs changing",
   "courses.required.changeTo": "Change to this class",
   "courses.required.held": "Kept as a candidate or sat in on",
+  "courses.required.awaiting": "Awaiting grade",
   "courses.required.untimed": "No weekly time: tick it yourself",
   "courses.required.begun": "Its quarter has begun: tick it yourself",
   "courses.required.selectAll": "Select all required ({{selected}}/{{total}})",

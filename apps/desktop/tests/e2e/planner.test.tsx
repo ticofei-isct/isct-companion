@@ -1939,6 +1939,11 @@ describe("required courses", () => {
                 }),
                 course("CSC.T001", "Done Already", { status: "passed" }),
                 course("CSC.T888", "Kept Lecture", { status: "held" }),
+                // Taken in a quarter that is over, its grade still to come.
+                course("CSC.T002", "Taken Lecture", {
+                  status: "awaiting",
+                  terms: ["2026-3Q"],
+                }),
                 // A trial its quarter's syllabus disagrees with.
                 course("CSC.T777", "Moved Lecture", {
                   status: "needsChange",
@@ -2009,6 +2014,7 @@ describe("required courses", () => {
     );
     expect(dialog.textContent).toContain("Passed");
     expect(dialog.textContent).toContain("Kept as a candidate or sat in on");
+    expect(dialog.textContent).toContain("Awaiting grade · 2026 3Q");
     // A trial to change takes one of the year's classes from here, as a
     // class change of its draft.
     expect(dialog.textContent).toContain("Needs changing");

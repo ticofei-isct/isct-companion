@@ -1998,7 +1998,8 @@ groups: Array<RequiredGroup>,
  */
 electives: Array<RequiredCourse>, 
 /**
- * The credits of `electives` passed, and planned from now on.
+ * The credits of `electives` passed, and planned from now on or awaiting
+ * their grade.
  */
 electivePassed: number, electivePlanned: number, 
 /**
@@ -2064,7 +2065,7 @@ export type RequiredGroup = { kind: LiberalArtsGroup, courses: Array<RequiredCou
 
 export type LiberalArtsGroup = "humanities" | "socialSciences" | "interdisciplinary";
 
-export type RequiredStatus = "open" | "passed" | "planned" | "held" | "ineligible" | "notOffered" | "needsChange";
+export type RequiredStatus = "open" | "passed" | "planned" | "awaiting" | "held" | "ineligible" | "notOffered" | "needsChange";
 
 export type YearPlanRequest = { 
 /**

@@ -325,6 +325,7 @@
   "courses.required.needsChange": "需调整",
   "courses.required.changeTo": "换成这个班",
   "courses.required.held": "已作为候选或旁听保留",
+  "courses.required.awaiting": "成绩待出",
   "courses.required.untimed": "没有固定上课时间，需手动勾选",
   "courses.required.begun": "开课学期已开始，需手动勾选",
   "courses.required.selectAll": "全选必修（{{selected}}/{{total}}）",
