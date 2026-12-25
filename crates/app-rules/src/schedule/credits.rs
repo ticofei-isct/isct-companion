@@ -2,6 +2,7 @@
 //! a year's planned ones.
 use crate::error::RuleError;
 use crate::schedule::course_scope::{plan_states, PlanState};
+use crate::schedule::grades::{grade_terms, passed};
 use crate::schedule::occurrence::scheduled_courses;
 use crate::school::subjects::{half_credit_class, without_class};
 use crate::school::syllabus::course_code_key;
@@ -55,34 +56,6 @@ pub(crate) fn declared_term_credits(rows: &[Value], term: &str) -> Result<Option
     Ok(Some((total * 100.0).round() / 100.0))
 }
 
-/// The quarters a grade was earned in (`2026-1Q`), from the academic year it
-/// was completed in and its quarter or span of quarters; none when either
-/// is unreadable.
-pub(crate) fn grade_terms(grade: &Value) -> Vec<String> {
-    let completed = text(grade, "completed").unwrap_or("");
-    let Some(year) = completed
-        .get(..4)
-        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-    else {
-        return Vec::new();
-    };
-    let quarter_text = text(grade, "quarter").unwrap_or("");
-    let mut quarters: std::collections::BTreeSet<_> = quarter_text
-        .chars()
-        .filter_map(|c| c.to_digit(10))
-        .filter(|q| (1..=4).contains(q))
-        .collect();
-    if quarter_text.contains(['-', '〜', '～', '–']) && quarters.len() == 2 {
-        if let (Some(&first), Some(&last)) = (quarters.first(), quarters.last()) {
-            quarters.extend(first..=last);
-        }
-    }
-    quarters
-        .into_iter()
-        .map(|quarter| format!("{year}-{quarter}Q"))
-        .collect()
-}
-
 /// Published results are the historical credit ledger. Quarter spans share
 /// the effective total, as they do on the current declaration page.
 pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeMap<String, f64> {
@@ -124,19 +97,6 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         *total = (*total * 100.0).round() / 100.0;
     }
     totals
-}
-
-/// Whether a grade is a pass; None while it is pending or unknown.
-pub(crate) fn passed(grade: &Value) -> Option<bool> {
-    let result = text(grade, "result").unwrap_or("").trim();
-    if let Some(points) = result.parse::<f64>().ok().filter(|v| v.is_finite()) {
-        return Some(points >= 60.0);
-    }
-    match result {
-        "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S" => Some(true),
-        "不合格" | "不可" | "F" | "Fail" => Some(false),
-        _ => None,
-    }
 }
 
 pub(crate) fn total_credits(course: &Value) -> f64 {

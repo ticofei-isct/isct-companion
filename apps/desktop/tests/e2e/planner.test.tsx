@@ -2326,14 +2326,11 @@ describe("the year and quarter picker", () => {
       workspace,
       queries: {
         ...planner,
-        // Core starts each quarter's search from that quarter.
+        // Core starts every search from the quarter on screen, whichever
+        // it is.
         workspaceOverview: (query: unknown, core: FakeCore) => ({
           ...planner.workspaceOverview(query, core),
-          defaultFinderKeys: [
-            (
-              (query as { term: string }).term || core.workspace.selectedTerm
-            ).slice(5),
-          ],
+          defaultFinderKeys: ["curr"],
         }),
         planningWeek: (query: unknown) =>
           planningWeekFor({
@@ -2371,7 +2368,8 @@ describe("the year and quarter picker", () => {
     await clickSlot(app, 0, true);
     await settled(() =>
       expect(searched()).toMatchObject({
-        keys: ["3Q"],
+        term: "2026-3Q",
+        keys: ["curr"],
         action: { kind: "toggleTime" },
       }),
     );
@@ -2481,15 +2479,15 @@ describe("the year and quarter picker", () => {
       ).toBe("true"),
     );
     expect(timetableTitles(host)).toContain("Cached 2025-2Q");
-    // The search went along: what was typed and the time picked stay, and
-    // only the quarter's own condition followed the quarter.
+    // The search went along with its conditions as they were: what was
+    // typed, the time picked and the quarter on screen's own condition.
     expect(input.isConnected).toBe(true);
     expect(input.value).toBe("graph");
     await settled(() =>
       expect(searched()).toMatchObject({
         term: "2025-2Q",
         input: "graph",
-        keys: ["2Q", time],
+        keys: ["curr", time],
       }),
     );
 
@@ -2498,9 +2496,9 @@ describe("the year and quarter picker", () => {
     const quarterPill = await required(
       () =>
         [...host.querySelectorAll<HTMLButtonElement>(".finderPill")].find(
-          (pill) => pill.textContent?.includes("2Q"),
+          (pill) => pill.textContent?.includes("curr"),
         ),
-      "the 2Q condition",
+      "the quarter on screen's condition",
     );
     await click(quarterPill);
     await settled(() =>
@@ -2513,8 +2511,7 @@ describe("the year and quarter picker", () => {
       expect(searched()).toMatchObject({ term: "2025-1Q", keys: [time] }),
     );
 
-    // The search's quarter is the timetable's: a quarter the person named
-    // gives way to the next quarter's own.
+    // A quarter the person named stays theirs on the next quarter too.
     await typeInto(input, "4Q");
     await act(async () => {
       input.dispatchEvent(
@@ -2532,7 +2529,7 @@ describe("the year and quarter picker", () => {
       host.querySelector<HTMLButtonElement>('[aria-label="2025 2Q"]')!,
     );
     await settled(() =>
-      expect(searched()).toMatchObject({ term: "2025-2Q", keys: ["2Q", time] }),
+      expect(searched()).toMatchObject({ term: "2025-2Q", keys: [time, "4Q"] }),
     );
   }, 60_000);
 });

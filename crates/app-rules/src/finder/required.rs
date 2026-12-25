@@ -207,29 +207,38 @@ pub fn required_courses(
         .map(str::to_owned);
     let first_year = department.as_deref() == Some(first_year::ID);
     let table = table.filter(|_| first_year);
+    // The first year's table reads as a department's rows do.
+    let guide: Vec<&Value> = match (table, &department) {
+        (Some(table), _) => table.rows.iter().collect(),
+        (None, Some(department)) => rows
+            .iter()
+            .copied()
+            .filter(|row| chosen_department(text(row, "departmentId"), department))
+            .collect(),
+        (None, None) => Vec::new(),
+    };
     // One subject once, though the guide may list it in two groups; a
-    // subject required in one is required.
+    // subject required in one is required. A 文系教養 course is one of its
+    // group's.
     let mut required = BTreeMap::new();
     let mut electives = BTreeMap::new();
-    for row in table.iter().flat_map(|table| &table.required) {
-        required.insert(text(row, "code"), row);
-    }
-    if let Some(department) = &department {
-        for &row in rows
-            .iter()
-            .filter(|row| chosen_department(text(row, "departmentId"), department))
-        {
-            if text(row, "mark") == "required" {
-                required.insert(text(row, "code"), row);
-            } else {
-                electives.insert(text(row, "code"), row);
+    let mut grouped = Vec::<(LiberalArtsGroup, Vec<&Value>)>::new();
+    for row in guide {
+        if let Ok(kind) = LiberalArtsGroup::deserialize(&row["liberalArts"]) {
+            match grouped.iter_mut().find(|(group, _)| *group == kind) {
+                Some((_, rows)) => rows.push(row),
+                None => grouped.push((kind, vec![row])),
             }
+        } else if text(row, "mark") == "required" {
+            required.insert(text(row, "code"), row);
+        } else {
+            electives.insert(text(row, "code"), row);
         }
     }
     electives.retain(|code, _| !required.contains_key(code));
     let level_of = |row: &Value| row["level"].as_u64().and_then(|n| u16::try_from(n).ok());
     // A department's guide is planned the second year on, one level at a
-    // time; the first year's list is its table whole.
+    // time; one with no such level, as the first year's, is listed whole.
     let levels: BTreeSet<_> = required
         .values()
         .chain(electives.values())
@@ -241,10 +250,9 @@ pub fn required_courses(
         .or(studied)
         .filter(|level| levels.contains(level))
         .or_else(|| levels.first().copied());
-    if !first_year {
-        required.retain(|_, row| level_of(row) == level);
-        electives.retain(|_, row| level_of(row) == level);
-    }
+    let at_level = |row: &&Value| level.is_none_or(|level| level_of(row) == Some(level));
+    required.retain(|_, row| at_level(row));
+    electives.retain(|_, row| at_level(row));
 
     let trials = trials(workspace, &plan_rows(workspace), catalog, year);
     // A class is picked for the person only while it is still to come and
@@ -382,20 +390,16 @@ pub fn required_courses(
             RequiredStatus::Passed | RequiredStatus::Planned | RequiredStatus::Awaiting
         )
     };
-    let groups = table
-        .iter()
-        .flat_map(|table| &table.groups)
-        .map(|group| {
-            let listed = group.courses.iter();
+    let groups = grouped
+        .into_iter()
+        .map(|(kind, rows)| {
+            let listed = rows.into_iter();
             let mut courses: Vec<_> = listed.map(|row| course(text(row, "code"), row)).collect();
             if courses.iter().any(met) {
                 courses.retain(met);
             }
             first_year_classes(&mut courses);
-            RequiredGroup {
-                kind: group.kind,
-                courses,
-            }
+            RequiredGroup { kind, courses }
         })
         .collect();
     // An elective is weighed against the timetable alone: the person takes

@@ -21,6 +21,8 @@ export const taken = (row: FinderRowView) =>
  * request sent when it settled; a page sent later is authoritative. */
 type Mark = { placed: boolean; saving: boolean; after: number };
 
+export type FinderSelection = ReturnType<typeof useFinderSelection>;
+
 export function useFinderSelection(
   finder: Finder,
   add: (rows: FinderRowView[]) => Promise<unknown>,

@@ -1,43 +1,27 @@
 import { errorText } from "../../lib/error-text";
-import { SearchX, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  cx,
-  Menu,
-  Paper,
-  EmptyState,
-  Chip,
-  Skeleton,
-  Tooltip,
-  UiButton,
-} from "../../components/ui";
+import { Paper } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
 import { LOCAL_TYPES, type Suggestion } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
-import type {
-  FinderLevels,
-  FinderRowView,
-  StandingCount,
-} from "../../platform/finder-query";
+import type { FinderRowView } from "../../platform/finder-query";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
-import { workspaceActions } from "../../store/workspace";
-import { heldText } from "../../lib/sync-text";
-import i18n, { t } from "../../i18n";
+import { t } from "../../i18n";
 import type { Finder } from "./useFinder";
 import { SIDE_HOME, usePlannerSides } from "./sides";
 import { useResultCursor } from "./useResultCursor";
 import { useFinderSelection } from "./useFinderSelection";
 import {
-  FinderResultRow,
   finderCellId,
   FinderSuggestions,
-  STANDING,
   ConditionTag,
   pillLabel,
   BorrowedCatalog,
 } from "./FinderParts";
-import { termLabel, termQuarter } from "../../lib/academic";
+import { FinderFooter, FinderHeader, FinderResultList } from "./FinderSections";
+import { termQuarter } from "../../lib/academic";
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -88,22 +72,9 @@ export function CourseFinder({
   const setTargetYear = (item: number) =>
     setTarget({ shown: year, year: item });
   const targetTerm = `${targetYear}-${termQuarter(term)}` as TermId;
-  const {
-    error,
-    setError,
-    selected,
-    addPasted,
-    clearSelected,
-    mutating,
-    placed,
-    saving,
-    toggle,
-    chosen,
-    chosenCredits,
-    chosenClashes,
-    addCourses,
-    addSelected,
-  } = useFinderSelection(finder, (rows) => add(rows, targetTerm));
+  const selection = useFinderSelection(finder, (rows) => add(rows, targetTerm));
+  const { error, setError, selected, addPasted, placed, toggle, addSelected } =
+    selection;
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -160,20 +131,6 @@ export function CourseFinder({
       alts: f.alts.filter((c) => finder.keys.includes(c.key)),
     }))
     .filter((f) => f.alts.length);
-  // The department pills: "Other departments" turns them into exclusions,
-  // so the same slot shows what the rest of the school teaches then.
-  const departments = factors
-    .flatMap((f) => f.alts)
-    .filter((c) => c.type === "dept");
-  const otherDepartments = () => {
-    const flip = new Map(
-      departments.map((c) => [
-        c.key,
-        c.exclude ? c.key.replace(/^!/, "") : `!${c.key}`,
-      ]),
-    );
-    finder.replace((current) => current.map((key) => flip.get(key) ?? key));
-  };
   const pendingPills = finder.pending.filter(
     (key) => !factors.some((f) => f.alts.some((c) => c.key === key)),
   );
@@ -187,26 +144,6 @@ export function CourseFinder({
   const removePill = (key: string) =>
     finder.replace((current) => current.filter((item) => item !== key));
   const duplicates = view?.duplicates ?? 0;
-  const showUnavailable = finder.includeIneligible;
-  // The level buttons move when clicked; once Core's page reads the stored
-  // setting, the page says which levels the list keeps to.
-  const [clickedLevels, setClickedLevels] = useState<FinderLevels | null>(null);
-  if (clickedLevels !== null && view?.levels === clickedLevels)
-    setClickedLevels(null);
-  const levels = clickedLevels ?? view?.levels ?? "all";
-  const chooseLevels = (chosen: string[]) => {
-    // One of the two stays chosen: both is every level.
-    if (!chosen.length) return;
-    const next: FinderLevels =
-      chosen.length > 1 ? "all" : (chosen[0] as FinderLevels);
-    setClickedLevels(next);
-    workspaceActions
-      .setSettings({ finderLevels: next === "all" ? null : next })
-      .catch((reason: unknown) => {
-        setClickedLevels(null);
-        setError(errorText(reason));
-      });
-  };
   const live = view?.live ?? "";
   const rows = finder.rows;
   const total = view?.total ?? 0;
@@ -219,41 +156,11 @@ export function CourseFinder({
     // React Activity may reveal the list during a lifecycle commit.
     useFlushSync: false,
   });
-  const standingOf = (row: FinderRowView) =>
-    view?.standings.find((item) => item.standing === row.standing);
-  const groupHeading = (group: StandingCount) => (
-    <div className="finderGroup">
-      {t(STANDING[group.standing])} <small>{group.count}</small>
-    </div>
-  );
-  // Once the list is scrolled, the group of its first visible row keeps its
-  // heading over the rows; the list re-renders when that row changes. A
-  // heading inside one virtual row could stick only within that row, and
-  // slid down over the row under it.
-  const topRow = virtualRows.scrollOffset
-    ? rows[virtualRows.range?.startIndex ?? -1]
-    : undefined;
-  const pinned = topRow && standingOf(topRow);
-  // IntersectionObserver follows the scroll container. A button exposes the
-  // same action to keyboard users.
-  const sentinel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!sentinel.current || typeof IntersectionObserver === "undefined")
-      return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) finder.loadMore();
-      },
-      { root: resultsRef.current, rootMargin: "240px" },
-    );
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [rows.length, total]); // eslint-disable-line react-hooks/exhaustive-deps
   const conditionsKey = JSON.stringify([
     year,
     term,
     finder.keys,
-    showUnavailable,
+    finder.includeIneligible,
     view?.levels,
   ]);
   const cursor = useResultCursor({
@@ -417,67 +324,17 @@ export function CourseFinder({
 
   return (
     <Paper component="aside" className="listCard courseFinder">
-      <header>
-        <div className="finderTitle">
-          <b>
-            {termLabel(term)}
-            {summary && <small> · {summary}</small>}
-          </b>
-          {enabled && (
-            <span>
-              {firstDownload
-                ? t("courses.downloadingTheYearCourseCatalog", { year })
-                : view
-                  ? t("courses.finder.catalogCount", { count: stored })
-                  : t("common.loading")}
-            </span>
-          )}
-        </div>
-        <div className="courseListTools">
-          {(showUnavailable || Boolean(view?.ineligible)) && (
-            <UiButton
-              type="button"
-              aria-pressed={showUnavailable}
-              onClick={() => finder.showIneligible(!showUnavailable)}
-            >
-              {showUnavailable
-                ? t("courses.hideUnavailableCourses")
-                : t("courses.showUnavailableCourses")}
-            </UiButton>
-          )}
-          <Tooltip label={t("courses.finder.levels.hint")}>
-            <span
-              className="finderLevels"
-              role="group"
-              aria-label={t("courses.finder.levels")}
-            >
-              <Chip.Group
-                value={levels === "all" ? ["lower", "upper"] : [levels]}
-                onChange={chooseLevels}
-              >
-                <Chip value="lower">{t("courses.finder.levels.lower")}</Chip>
-                <Chip value="upper">{t("courses.finder.levels.upper")}</Chip>
-              </Chip.Group>
-            </span>
-          </Tooltip>
-          {departments.length > 0 && (
-            <UiButton
-              type="button"
-              aria-pressed={departments[0]!.exclude}
-              onClick={otherDepartments}
-            >
-              {departments[0]!.exclude
-                ? t("courses.finder.ownDepartment")
-                : t("courses.finder.otherDepartments")}
-            </UiButton>
-          )}
-          {manual && (
-            <UiButton type="button" onClick={manual}>
-              {t("courses.manual")}
-            </UiButton>
-          )}
-        </div>
-      </header>
+      <FinderHeader
+        year={year}
+        term={term}
+        summary={summary}
+        enabled={enabled}
+        finder={finder}
+        factors={factors}
+        firstDownload={firstDownload}
+        manual={manual}
+        onError={setError}
+      />
 
       <div className="finderOmni">
         {/* Every click opens the list, the input already focused or not:
@@ -610,156 +467,37 @@ export function CourseFinder({
         )}
       </div>
 
-      <div
-        className={cx("finderResults", finder.stale && "stale")}
-        id="course-finder-results"
-        ref={resultsRef}
-        aria-busy={firstDownload || finder.stale}
+      <FinderResultList
+        year={year}
+        enabled={enabled}
+        finder={finder}
+        selection={selection}
+        virtualRows={virtualRows}
+        resultsRef={resultsRef}
+        cursor={cursor}
+        firstDownload={firstDownload}
+        held={held}
+        activeId={activeId}
+        readOnly={readOnly}
+        openCourse={openCourse}
         onClick={closeList}
-        // A result's cells never hold the focus: the box keeps the keys, so
-        // the arrows go on from it after a click.
-        onMouseDown={(event) => {
-          if (!(event.target as HTMLElement).closest(".finderRow")) return;
-          event.preventDefault();
+        onRowMouseDown={() => {
           // The mouse takes over from the arrow keys.
           cursor.clear();
           quiet.current = true;
           inputRef.current?.focus();
           quiet.current = false;
         }}
-      >
-        {enabled && !view && !error && <Skeleton count={6} />}
-        {view && total === 0 && (
-          <EmptyState icon={SearchX}>
-            {firstDownload
-              ? t("courses.downloadingTheYearCourseCatalog", { year })
-              : stored === 0 && held
-                ? heldText(held, i18n.language)
-                : stored === 0
-                  ? t("courses.noYearCourseCatalogIs", { year })
-                  : t("courses.noMatchingCoursesRemoveA")}
-          </EmptyState>
-        )}
-        {pinned && (
-          <div className="finderPinned" aria-hidden>
-            {groupHeading(pinned)}
-          </div>
-        )}
-        <div
-          style={{ height: virtualRows.getTotalSize(), position: "relative" }}
-        >
-          {virtualRows.getVirtualItems().map((virtualRow) => {
-            const row = rows[virtualRow.index];
-            const { course } = row;
-            const isPlaced = placed(row);
-            // Core lists the rows by how they stand; each group opens with
-            // its name and count.
-            const group =
-              rows[virtualRow.index - 1]?.standing !== row.standing
-                ? standingOf(row)
-                : undefined;
-            return (
-              <div
-                key={course.id}
-                data-index={virtualRow.index}
-                ref={virtualRows.measureElement}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
-                className={cx("finderRowSlot", group && "grouped")}
-              >
-                {group && groupHeading(group)}
-                <FinderResultRow
-                  row={row}
-                  year={year}
-                  live={live}
-                  active={activeId === course.id}
-                  selected={selected.has(course.id)}
-                  placed={isPlaced}
-                  saving={saving(row)}
-                  disabled={readOnly}
-                  busy={mutating}
-                  toggle={() => toggle(row)}
-                  open={() => openCourse?.(row)}
-                  add={() => void addCourses([row])}
-                  cursor={
-                    at?.index === virtualRow.index ? at.column : undefined
-                  }
-                />
-              </div>
-            );
-          })}
-        </div>
-        <div ref={sentinel} className="finderLoadMore">
-          {rows.length < total && (
-            <UiButton className="textButton" onClick={() => finder.loadMore()}>
-              {t("courses.loadMoreCourses")}
-            </UiButton>
-          )}
-        </div>
-      </div>
+      />
 
-      <footer className="finderFoot">
-        {/* An add is taken back from its notice, as every plan edit is. */}
-        <span>
-          {chosen.length
-            ? `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
-            : t("courses.nothingSelected")}
-        </span>
-        <UiButton
-          type="button"
-          className="button"
-          disabled={!chosen.length || mutating}
-          onClick={clearSelected}
-        >
-          {t("common.clear")}
-        </UiButton>
-        {years.length > 1 && (
-          <Menu position="top-end">
-            <Menu.Target>
-              <UiButton
-                type="button"
-                className="button"
-                title={t("courses.finder.targetYear")}
-                disabled={mutating}
-              >
-                {t("courses.finder.addTo", { year: targetYear })}
-              </UiButton>
-            </Menu.Target>
-            <Menu.Dropdown>
-              {years.map((item) => (
-                <Menu.Item
-                  key={item}
-                  aria-current={item === targetYear || undefined}
-                  onClick={() => setTargetYear(item)}
-                >
-                  {item}
-                  {item === year ? ` · ${termLabel(term)}` : ""}
-                </Menu.Item>
-              ))}
-            </Menu.Dropdown>
-          </Menu>
-        )}
-        <UiButton
-          type="button"
-          className="button primary"
-          disabled={!chosen.length || mutating}
-          title={
-            targetYear !== year
-              ? t("courses.finder.otherYearNote", { year })
-              : undefined
-          }
-          onClick={addSelected}
-        >
-          {chosen.length
-            ? t("courses.addCount", { count: chosen.length })
-            : t("common.add")}
-        </UiButton>
-      </footer>
+      <FinderFooter
+        year={year}
+        term={term}
+        years={years}
+        targetYear={targetYear}
+        setTargetYear={setTargetYear}
+        selection={selection}
+      />
     </Paper>
   );
 }

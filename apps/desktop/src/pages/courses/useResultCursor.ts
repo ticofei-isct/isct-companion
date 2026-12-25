@@ -17,6 +17,8 @@ type ResultCell = { index: number; column: number };
  * back to the box. Left from a tick goes on to the timetable side, and coming
  * back (`resume`) finds the keys where they were. A new search starts over.
  */
+export type ResultCursor = ReturnType<typeof useResultCursor>;
+
 export function useResultCursor({
   rows,
   virtualRows,

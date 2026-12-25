@@ -100,11 +100,8 @@ export function CoursePlanningPage({
     term: finderCourseTerm,
     session: finderSession,
     enabled: Boolean(overview && active && finderActive),
-    // Core's keys for this quarter, once its view is read.
-    defaultKeys:
-      termOverview?.term === finderCourseTerm
-        ? termOverview.defaultFinderKeys
-        : undefined,
+    // The keys Core starts a search from, once its view is read.
+    defaultKeys: termOverview?.defaultFinderKeys,
   });
   // A course opened from the Courses timetable, shown over the syllabus panel.
   const [panelCourseId, setPanelCourseId] = useState<string | null>(null);

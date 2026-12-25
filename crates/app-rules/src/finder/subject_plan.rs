@@ -5,7 +5,7 @@
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::contracts::RowStanding;
 use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
-use crate::schedule::credits::{grade_terms, passed};
+use crate::schedule::grades::{grade_terms, passed};
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

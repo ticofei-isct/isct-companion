@@ -21,8 +21,8 @@ const MOST = 1000;
  * unavailable shown) is one Core request: typing is latest-wins, actions
  * (commit, time toggle, paste) run in order so each starts from the keys
  * Core returned for the previous one, and a key replacement drops the
- * actions still in flight. Another quarter swaps the quarter's own keys and
- * keeps the rest.
+ * actions still in flight. Another quarter searches the same conditions
+ * there: Core's "curr" is whichever quarter is on screen.
  */
 export type Finder = {
   /** Core's keys for the current conditions. */
@@ -57,11 +57,9 @@ export type Finder = {
 
 type State = {
   identity: string;
-  /** The quarter `defaults` are Core's keys for. */
-  term: string;
-  /** The keys that quarter started with, swapped out for the next one's;
-   * none until Core names them. */
-  defaults: string[] | null;
+  /** Core has named the keys a search starts from (`keys` holds them, or
+   * what the person made of them since). */
+  known: boolean;
   keys: string[];
   pending: string[];
   input: string;
@@ -100,8 +98,8 @@ export function useFinder({
   /** A new session (a route visit) starts with no input or page. */
   session: string;
   enabled: boolean;
-  /** Core's keys for the quarter on screen (its quarter); none while its
-   * view is still being read. */
+  /** The keys Core starts a search from; none while its view is still
+   * being read. */
   defaultKeys: string[] | undefined;
 }): Finder {
   const [, render] = useReducer((count: number) => count + 1, 0);
@@ -116,9 +114,8 @@ export function useFinder({
     if (previous) previous.generation += 1;
     state.current = {
       identity: session,
-      // The keys stay; the effect below swaps the quarter's own.
-      term: previous?.term ?? term,
-      defaults: previous ? previous.defaults : (defaultKeys ?? null),
+      // A new session keeps the conditions of the one before.
+      known: previous ? previous.known : defaultKeys !== undefined,
       keys: previous ? previous.keys : [...(defaultKeys ?? [])],
       pending: [],
       input: "",
@@ -244,36 +241,25 @@ export function useFinder({
     act({ kind: "commit", key }).catch(() => undefined);
   }
 
-  // Another quarter on screen swaps the quarter's own keys for its own and
-  // keeps the rest: the other conditions, the text typed and the page shown
-  // until the new one answers. The search's quarter is the timetable's, so a
-  // quarter the person named goes too. Keys the person removed stay
-  // removed: with none of the old quarter's left, the new quarter's are not
-  // added.
-  const defaultsKey = defaultKeys?.join("\n");
+  // The first session starts from Core's keys once its view names them;
+  // after that the keys are the person's.
   useEffect(() => {
-    if (!defaultKeys || (s.defaults && s.term === term)) return;
-    const old = new Set([
-      ...(s.defaults ?? []),
-      ...(s.page?.factors ?? [])
-        .filter((factor) => factor.type === "quarter")
-        .flatMap((factor) => factor.alts.map((condition) => condition.key)),
-    ]);
-    const kept = s.keys.filter((key) => !old.has(key));
-    const removed = old.size > 0 && kept.length === s.keys.length;
-    s.term = term;
-    s.defaults = defaultKeys;
-    replace([
-      ...(removed ? [] : defaultKeys.filter((key) => !kept.includes(key))),
-      ...kept,
-    ]);
-  }, [term, defaultsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!defaultKeys || s.known) return;
+    s.known = true;
+    s.keys = [...defaultKeys];
+    render();
+  }, [defaultKeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A new session searches once it is enabled and its quarter's keys are
-  // known; an action or a quarter's keys may have started it. A search asked
-  // for while the finder was off (another quarter's view being read) is sent
-  // once it is on again.
-  const ready = s.defaults !== null;
+  // Another quarter on screen searches the same conditions there; the text
+  // typed and the page shown stay until the new one answers.
+  useEffect(() => {
+    if (started.current === session) search();
+  }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new session searches once it is enabled and its keys are known; an
+  // action may have started it. A search asked for while the finder was off
+  // (another quarter's view being read) is sent once it is on again.
+  const ready = s.known;
   useEffect(() => {
     if (!enabled || !ready) return;
     if (started.current !== session) {

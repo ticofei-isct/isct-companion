@@ -11,20 +11,32 @@ use crate::finder::required::LiberalArtsGroup;
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::{ContentLanguage, Localized};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The department the required list takes for the first year.
 pub(crate) const ID: &str = "first-year";
 
-/// One admission year's courses, each a row as the departments' tables
-/// have it: its code, title and credits.
+/// One admission year's courses, read as a department's study-guide rows so
+/// the required list reads both alike.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "Table")]
 pub(crate) struct FirstYear {
     pub admission_year: i32,
     pub source: Vec<Source>,
-    pub required: Vec<Value>,
-    pub groups: Vec<Group>,
+    /// Each a row as the departments' tables have it (its code, title and
+    /// credits): the required ones marked so, and each 文系教養 course with
+    /// its group as `liberalArts`.
+    pub rows: Vec<Value>,
+}
+
+/// `first_year.json` as it is written.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Table {
+    admission_year: i32,
+    source: Vec<Source>,
+    required: Vec<Value>,
+    groups: Vec<Group>,
 }
 
 #[derive(Deserialize)]
@@ -33,9 +45,34 @@ pub(crate) struct Source {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Group {
-    pub kind: LiberalArtsGroup,
-    pub courses: Vec<Value>,
+struct Group {
+    kind: LiberalArtsGroup,
+    courses: Vec<Value>,
+}
+
+impl From<Table> for FirstYear {
+    fn from(table: Table) -> Self {
+        let tagged = |mut row: Value, key: &str, value: Value| {
+            row[key] = value;
+            row
+        };
+        let required = table
+            .required
+            .into_iter()
+            .map(|row| tagged(row, "mark", json!("required")));
+        let grouped = table.groups.into_iter().flat_map(|group| {
+            let kind = json!(group.kind);
+            group
+                .courses
+                .into_iter()
+                .map(move |row| tagged(row, "liberalArts", kind.clone()))
+        });
+        Self {
+            admission_year: table.admission_year,
+            source: table.source,
+            rows: required.chain(grouped).collect(),
+        }
+    }
 }
 
 impl FirstYear {
