@@ -1,6 +1,6 @@
 use super::*;
 use app_rules::{
-    finder::takes_over_trial,
+    finder::{second_class, takes_over_trial},
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
     schedule::{course_scope::PlanState, plan_rows::plan_rows},
     text::locale::ContentLanguage,
@@ -9,7 +9,6 @@ use app_rules::{
         study_profile::{catalog_course_eligibility, ineligibility_message},
     },
 };
-use std::collections::HashMap;
 
 /// Where a catalog add planned one course in one quarter.
 #[cfg_attr(not(feature = "agent"), allow(dead_code))]
@@ -19,20 +18,29 @@ pub(crate) struct CatalogPlacement {
     pub(crate) term_id: String,
 }
 
+/// The stored offerings of `ids`, each still in the catalog.
+fn catalog_offerings<'a>(
+    write: &WorkspaceWrite<'_, '_>,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<Value>, DataError> {
+    ids.into_iter()
+        .map(|id| {
+            write.catalog_row(id)?.ok_or_else(|| {
+                DataError::InvalidInput(format!("catalog offering {id} is no longer available"))
+            })
+        })
+        .collect()
+}
+
+/// Adds the stored offerings of `ids` as new classes (`one_class_each`).
 pub(super) fn add_catalog_courses<'a>(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     term_id: &str,
     ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<CatalogPlacement>, DataError> {
-    let offerings = ids
-        .into_iter()
-        .map(|id| {
-            write.catalog_row(id)?.ok_or_else(|| {
-                DataError::InvalidInput(format!("catalog offering {id} is no longer available"))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let offerings = catalog_offerings(write, ids)?;
+    one_class_each(write, current, term_id, &offerings)?;
     plan_catalog_courses(write, current, term_id, offerings)
 }
 
@@ -50,7 +58,8 @@ pub(super) fn replace_catalog_plan(
 ) -> Result<(), DataError> {
     let note = note_of(write, current, course_id)?;
     let removed = remove_course_plans_from_term(write, current, &[course_id.into()], term_id)?;
-    let class = add_catalog_courses(write, current, to_term_id, [offering_id])?
+    let offerings = catalog_offerings(write, [offering_id])?;
+    let class = plan_catalog_courses(write, current, to_term_id, offerings)?
         .into_iter()
         .next()
         .ok_or("the catalog offering was not planned")?
@@ -148,25 +157,19 @@ fn offering_course(
     ))
 }
 
-/// Refuses two classes of one subject in one add: a person plans one class
-/// of it (`SubjectIndex::one_class_of`), and another class replaces it.
-fn one_class_each(write: &WorkspaceWrite<'_, '_>, offerings: &[Value]) -> Result<(), DataError> {
-    if offerings.len() < 2 {
-        return Ok(());
+/// Refuses a second class of one subject, in one add or beside one the year
+/// plans already (`second_class`): another class replaces it, which a
+/// Replace or an adopted trial does without coming here.
+pub(crate) fn one_class_each(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    term_id: &str,
+    offerings: &[Value],
+) -> Result<(), DataError> {
+    match second_class(current, &write.subject_index()?, term_id, offerings)? {
+        Some(message) => Err(DataError::InvalidInput(message)),
+        None => Ok(()),
     }
-    let subjects = write.subject_index()?;
-    let mut classes = HashMap::new();
-    for offering in offerings {
-        let code = string(offering, "code").unwrap_or_default();
-        for subject in subjects.one_class_of(offering) {
-            if let Some(other) = classes.insert(subject, code) {
-                return Err(DataError::InvalidInput(format!(
-                    "{other} and {code} are classes of one course: plan one of them."
-                )));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Plans the offerings beside whatever is on the timetable: an add takes
@@ -179,7 +182,6 @@ pub(crate) fn plan_catalog_courses(
 ) -> Result<Vec<CatalogPlacement>, DataError> {
     let plan_year = validate_term(term_id)?.year;
     let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
-    one_class_each(write, &offerings)?;
     for offering in &offerings {
         for plan_term in catalog_plan_terms(offering, term_id) {
             validate_term(&plan_term)?;

@@ -73,11 +73,13 @@ impl Tool for PlanAdd {
                         quarters.join(", ")
                     )));
                 }
+                let offerings = vec![offering];
+                crate::workspace::one_class_each(write, latest_workspace, term, &offerings)?;
                 let placements = crate::workspace::plan_catalog_courses(
                     write,
                     latest_workspace,
                     term,
-                    vec![offering],
+                    offerings,
                 )?;
                 let placement = placements
                     .iter()

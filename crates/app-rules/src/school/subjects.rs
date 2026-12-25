@@ -1,5 +1,4 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
-use crate::workspace::records::text_or_empty as text;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -94,13 +93,18 @@ impl SubjectIndex {
         self.subject_of.get(code).map(String::as_str)
     }
 
-    /// The subjects a printed code names, whatever class it is of; a code
-    /// the registry does not list stands for itself.
+    /// The subjects a printed code names, whatever class it is of, each
+    /// once: a dual code (`ENT.G311(LAW.X301)`) of one subject names it
+    /// once. A code the registry does not list stands for itself.
     pub fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
-        printed_codes(without_class(code))
-            .into_iter()
-            .map(|code| self.subject(code).unwrap_or(code))
-            .collect()
+        let mut subjects = Vec::new();
+        for code in printed_codes(without_class(code)) {
+            let subject = self.subject(code).unwrap_or(code);
+            if !subjects.contains(&subject) {
+                subjects.push(subject);
+            }
+        }
+        subjects
     }
 
     /// The subjects of which a person plans one class, so another class of
@@ -113,7 +117,10 @@ impl SubjectIndex {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0)
         };
-        let code = text(offering, "code");
+        let code = offering
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if half_credit_class(code, credit("lecture"), credit("exercise"), credit("lab")) {
             Vec::new()
         } else {

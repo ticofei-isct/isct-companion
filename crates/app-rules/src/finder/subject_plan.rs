@@ -1,11 +1,14 @@
 //! Where each subject stands on the person's record and plan, for the year
 //! planned: passed, planned, awaiting its grade, or held by a candidate. Every
 //! search and the required list read it from here, so a course stands alike
-//! in both.
-use crate::finder::catalog::FinderCatalog;
+//! in both, and an add is held to it (`second_class`).
+use crate::error::RuleError;
 use crate::finder::contracts::RowStanding;
 use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
 use crate::schedule::grades::{grade_terms, passed};
+use crate::schedule::plan_rows::plan_rows;
+use crate::school::subjects::SubjectIndex;
+use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -50,7 +53,7 @@ pub(crate) struct SubjectPlans(HashMap<String, SubjectPlan>);
 
 impl SubjectPlans {
     /// The record and plan as they stand for planning `year`.
-    pub(crate) fn new(workspace: &Value, catalog: &FinderCatalog, year: i32) -> Self {
+    pub(crate) fn new(workspace: &Value, subjects: &SubjectIndex, year: i32) -> Self {
         let mut plans = HashMap::<String, SubjectPlan>::new();
         // Each subject's quarters with a result, so a course failed once and
         // taken again awaits the new quarter's.
@@ -59,7 +62,7 @@ impl SubjectPlans {
             let Some(result) = passed(grade) else {
                 continue;
             };
-            for subject in catalog.subjects_of(text(grade, "code")) {
+            for subject in subjects.subjects_of(text(grade, "code")) {
                 plans.entry(subject.to_owned()).or_default().passed |= result;
                 decided
                     .entry(subject)
@@ -73,13 +76,13 @@ impl SubjectPlans {
             current if !current.is_empty() && current < first.as_str() => current,
             _ => first.as_str(),
         };
-        let subjects: HashMap<_, _> = array(workspace, "courses")
+        let course_subjects: HashMap<_, _> = array(workspace, "courses")
             .iter()
             .filter(|course| visible(course))
             .map(|course| {
                 (
                     text(course, "id"),
-                    catalog.subjects_of(text(course, "code")),
+                    subjects.subjects_of(text(course, "code")),
                 )
             })
             .collect();
@@ -88,7 +91,7 @@ impl SubjectPlans {
             let drafts = plan_states(workspace, &term);
             for id in courses {
                 let over = term.as_str() < current && registered.contains(id);
-                for &subject in subjects.get(id).into_iter().flatten() {
+                for &subject in course_subjects.get(id).into_iter().flatten() {
                     let plan = plans.entry(subject.to_owned()).or_default();
                     plan.courses.push(id.to_owned());
                     if over {
@@ -137,4 +140,46 @@ impl SubjectPlans {
         }
         merged
     }
+}
+
+/// Why `offerings` are not added to `term` as new classes, if they are not:
+/// a person plans one class of a subject (`SubjectIndex::one_class_of`), so
+/// two in one add, or one beside a class the plan has for the year already
+/// (`SubjectPlan::planned`, as a search shows it), are refused. Another class
+/// replaces the planned one instead. A wellness practical's classes count in
+/// pairs and are not held to it, and a class already on the plan is no new
+/// one.
+pub fn second_class(
+    workspace: &Value,
+    subjects: &SubjectIndex,
+    term: &str,
+    offerings: &[Value],
+) -> Result<Option<String>, RuleError> {
+    let rows = plan_rows(workspace);
+    let on_plan = |offering: &Value| {
+        rows.drafts.iter().any(|draft| {
+            draft
+                .offering
+                .is_some_and(|id| offering["id"] == id.as_str())
+        })
+    };
+    let plans = SubjectPlans::new(workspace, subjects, Term::parse(term)?.year);
+    let mut classes = HashMap::new();
+    for offering in offerings.iter().filter(|offering| !on_plan(offering)) {
+        let code = text(offering, "code");
+        let own = subjects.one_class_of(offering);
+        if let Some(planned) = plans.of(own.iter().copied()).planned.first() {
+            return Ok(Some(format!(
+                "{code} is another class of a course planned in {planned}: replace that class instead."
+            )));
+        }
+        for subject in own {
+            if let Some(other) = classes.insert(subject, code) {
+                return Ok(Some(format!(
+                    "{other} and {code} are classes of one course: plan one of them."
+                )));
+            }
+        }
+    }
+    Ok(None)
 }

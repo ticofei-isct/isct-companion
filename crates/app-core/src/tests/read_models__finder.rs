@@ -620,6 +620,11 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
     // one subject, which a mark on either code reaches.
     let index = subjects();
     assert_eq!(index.subject("ENT.G311"), index.subject("LAW.X301"));
+    // So a dual-coded class is a class of that one subject, named once.
+    assert_eq!(
+        index.subjects_of("ENT.G311(LAW.X301)-01"),
+        [index.subject("ENT.G311").unwrap()]
+    );
     assert!(index.same_subject("LAW.X301").contains(&"ENT.G311"));
     assert_eq!(index.same_subject("NOT.A000"), ["NOT.A000"]);
 }

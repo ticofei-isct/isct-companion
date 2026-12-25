@@ -1634,10 +1634,11 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
 
-    // Of one course a person plans one class: two in one add write neither.
-    // A wellness practical's class is half a credit, so two go in together.
+    // Of one course a person plans one class: two in one add write neither,
+    // nor does one added beside the class planned. A wellness practical's
+    // classes count in pairs, so they go in together or one at a time.
     let other_class = offering("202630102", "CSC.T101", &["4Q"]);
-    let practicals = ["202630121", "202630122"].map(|id| {
+    let practicals = ["202630121", "202630122", "202630123"].map(|id| {
         let mut class = offering(id, "LAW.W121", &["4Q"]);
         class["credits"] = json!({"lecture":0,"exercise":0,"lab":1});
         class
@@ -1654,16 +1655,40 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
 
     let ids = [text(&allowed, "id")]
         .into_iter()
-        .chain(practicals.iter().map(|class| text(class, "id")))
+        .chain(practicals[..2].iter().map(|class| text(class, "id")))
         .collect::<Vec<_>>();
-    let accepted = run(&service, add_ids("2026-4Q", &ids)).unwrap();
+    let added = run(&service, add_ids("2026-4Q", &ids)).unwrap();
+    // Chosen, whether or not 4Q has begun today (`PlanState::new_in`).
+    let chosen = rows(&added, "planItems")
+        .unwrap()
+        .find(|plan| plan["offeringId"] == text(&allowed, "id"))
+        .unwrap()["courseId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mark = WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Mark {
+            course_id: chosen,
+            term_id: "2026-4Q".into(),
+            state: PlanState::Planned,
+        },
+    };
+    run(&service, mark).unwrap();
+    let before = service.read_back().unwrap();
+    let error = service
+        .apply(add_ids("2026-4Q", &[text(&other_class, "id")]))
+        .unwrap_err();
+    assert!(matches!(error, DataError::InvalidInput(_)));
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+
+    let accepted = run(&service, add_ids("2026-4Q", &[text(&practicals[2], "id")])).unwrap();
     let live = |code: &str| {
         rows(&accepted, "courses")
             .unwrap()
             .filter(|course| is_live(course) && course["code"] == code)
             .count()
     };
-    assert_eq!((live("CSC.T101"), live("LAW.W121")), (1, 2));
+    assert_eq!((live("CSC.T101"), live("LAW.W121")), (1, 3));
 }
 
 /// Live plan items as `(id, courseId, termId)`.
@@ -1716,8 +1741,21 @@ fn another_class_with_a_note_of_its_own_keeps_both() {
         let service = service(name);
         let first = offering("202630020", "BBB.B200-01", &["3Q"]);
         let other = offering("202630021", "BBB.B200-02", &["3Q"]);
-        run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
-        let added = run(&service, add_courses(&service, "2027-3Q", vec![other])).unwrap();
+        // The other class is a candidate kept in mind for the next year:
+        // one chosen there would refuse this one.
+        let kept = run(&service, add_courses(&service, "2027-3Q", vec![other])).unwrap();
+        let candidate = WorkspaceIntent::EditPlan {
+            edit: PlanEdit::Mark {
+                course_id: rows(&kept, "planItems").unwrap().next().unwrap()["courseId"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                term_id: "2027-3Q".into(),
+                state: PlanState::Candidate,
+            },
+        };
+        run(&service, candidate).unwrap();
+        let added = run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
         let course = |offering: &str| {
             rows(&added, "planItems")
                 .unwrap()

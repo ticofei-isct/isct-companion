@@ -191,7 +191,8 @@ export function FinderResultList({
   const stored = view?.stored ?? 0;
   const live = view?.live ?? "";
   const at = cursor.at;
-  const { selected, placed, saving, mutating, toggle, addCourses } = selection;
+  const { selected, placed, saving, mutating, waiting, toggle, addCourses } =
+    selection;
   const standingOf = (row: FinderRowView) =>
     view?.standings.find((item) => item.standing === row.standing);
   const groupHeading = (group: StandingCount) => (
@@ -287,7 +288,7 @@ export function FinderResultList({
                 selected={selected.has(course.id)}
                 placed={placed(row)}
                 saving={saving(row)}
-                disabled={readOnly}
+                disabled={readOnly || waiting}
                 busy={mutating}
                 toggle={() => toggle(row)}
                 open={() => openCourse?.(row)}
@@ -330,6 +331,7 @@ export function FinderFooter({
   const {
     selected,
     outdated,
+    waiting,
     chosen,
     chosenCredits,
     chosenClashes,
@@ -385,7 +387,7 @@ export function FinderFooter({
       <UiButton
         type="button"
         className="button primary"
-        disabled={!chosen.length || mutating}
+        disabled={!chosen.length || mutating || waiting}
         title={
           targetYear !== year
             ? t("courses.finder.otherYearNote", { year })

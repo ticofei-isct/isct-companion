@@ -321,7 +321,8 @@ export function FinderResultRow({
   selected: boolean;
   placed: boolean;
   saving: boolean;
-  /** Read-only: nothing can be added. */
+  /** Nothing can be added: read-only, or the row is another quarter's,
+   * shown until this one's come. */
   disabled: boolean;
   /** An add or undo is being saved. */
   busy: boolean;

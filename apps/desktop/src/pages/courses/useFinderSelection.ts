@@ -27,6 +27,10 @@ type Pick = { row: FinderRowView; catalog?: string };
 
 const NONE: ReadonlyMap<string, Pick> = new Map();
 
+/** Classes of one subject (Core's `oneClassOf`): one replaces the other. */
+const oneCourse = (a: FinderRowView, b: FinderRowView) =>
+  a.oneClassOf.some((subject) => b.oneClassOf.includes(subject));
+
 export type FinderSelection = ReturnType<typeof useFinderSelection>;
 
 /** The rows ticked in the year on screen: another year keeps its own, so an
@@ -41,6 +45,9 @@ export function useFinderSelection(
     ReadonlyMap<number, ReadonlyMap<string, Pick>>
   >(() => new Map());
   const selected = picks.get(year) ?? NONE;
+  // The rows shown are another quarter's until this one's come: none of
+  // them is ticked or added meanwhile.
+  const waiting = finder.stale;
   const pick = (update: (ticks: Map<string, Pick>) => void) =>
     setPicks((all) => {
       const next = new Map(all.get(year));
@@ -56,12 +63,10 @@ export function useFinderSelection(
   const outdated = [...selected.values()].flatMap(({ row, catalog: then }) =>
     catalog !== undefined && then !== catalog && !current(row) ? [row] : [],
   );
-  // Of a subject one class is ticked (Core's `oneClassOf`): another
-  // replaces it.
+  // Of a subject one class is ticked: another replaces it.
   const keep = (ticks: Map<string, Pick>, row: FinderRowView) => {
     for (const [id, other] of ticks)
-      if (other.row.oneClassOf.some((s) => row.oneClassOf.includes(s)))
-        ticks.delete(id);
+      if (oneCourse(other.row, row)) ticks.delete(id);
     ticks.set(row.course.id, { row, catalog });
   };
   const [marks, setMarks] = useState<Map<string, Mark>>(() => new Map());
@@ -81,7 +86,7 @@ export function useFinderSelection(
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
   const chosenClashes = chosen.filter((row) => row.standing === "clash").length;
   const toggle = (row: FinderRowView) => {
-    if (placed(row) || unavailable(row)) return;
+    if (waiting || placed(row) || unavailable(row)) return;
     pick((ticks) => {
       if (!ticks.delete(row.course.id)) keep(ticks, row);
     });
@@ -94,9 +99,10 @@ export function useFinderSelection(
         else marked.delete(course.id);
       return marked;
     });
-  // The rows say "Added" at once; a failed write puts them back.
+  // The rows say "Added" at once; a failed write puts them back. Added,
+  // they and other classes of their subjects leave the ticks.
   const addCourses = async (rows: FinderRowView[]) => {
-    if (mutating) return;
+    if (mutating || waiting) return;
     const courses = rows.map((row) => row.course);
     setMutating(true);
     setError("");
@@ -104,7 +110,13 @@ export function useFinderSelection(
     try {
       await add(rows);
       mark(courses, { placed: true, saving: false, after: finder.issued() });
-      pick((ticks) => courses.forEach((course) => ticks.delete(course.id)));
+      pick((ticks) => {
+        for (const [id, { row: ticked }] of ticks)
+          if (
+            rows.some((row) => row.course.id === id || oneCourse(row, ticked))
+          )
+            ticks.delete(id);
+      });
     } catch (reason) {
       mark(courses, undefined);
       setError(errorText(reason));
@@ -127,6 +139,7 @@ export function useFinderSelection(
     setError,
     selected,
     outdated,
+    waiting,
     addPasted,
     clearSelected,
     mutating,
