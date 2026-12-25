@@ -43,19 +43,7 @@ impl DataStore {
     pub fn subject_index(&self) -> Result<SubjectIndex, DataError> {
         let mut connection = self.open()?;
         let snapshot = connection.transaction()?;
-        let mut statement = snapshot.prepare("SELECT id, merged_into FROM subjects")?;
-        let merged = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut statement = snapshot.prepare("SELECT code, subject_id FROM subject_codes")?;
-        let codes = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(SubjectIndex::new(merged, codes))
+        subject_index_in(&snapshot)
     }
 
     /// The latest commit to the subject registry, for caches built from it.
@@ -287,6 +275,23 @@ fn catalog_list(connection: &Connection) -> Result<Vec<Value>, DataError> {
 /// How far back a quarter may borrow: the year before, or the one before that
 /// while a year two ahead is planned.
 const BORROWED_YEARS: u16 = 2;
+
+/// `DataStore::subject_index`, read through `connection`.
+pub(super) fn subject_index_in(connection: &Connection) -> Result<SubjectIndex, DataError> {
+    let mut statement = connection.prepare("SELECT id, merged_into FROM subjects")?;
+    let merged = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut statement = connection.prepare("SELECT code, subject_id FROM subject_codes")?;
+    let codes = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(SubjectIndex::new(merged, codes))
+}
 
 pub(super) fn catalog_years_in(
     connection: &Connection,

@@ -1,5 +1,5 @@
 //! Revision-checked user records and settings within a single workspace transaction.
-use super::catalog_store::{catalog_offering_in, catalog_years_in};
+use super::catalog_store::{catalog_offering_in, catalog_years_in, subject_index_in};
 use super::*;
 use app_rules::workspace::{course_ids, dates::Term};
 use std::cell::RefCell;
@@ -321,6 +321,11 @@ impl WorkspaceWrite<'_, '_> {
 
     pub fn catalog_row(&self, id: &str) -> Result<Option<Value>, DataError> {
         catalog_offering_in(self.transaction, id)
+    }
+
+    /// `DataStore::subject_index`, inside this write.
+    pub fn subject_index(&self) -> Result<app_rules::school::subjects::SubjectIndex, DataError> {
+        subject_index_in(self.transaction)
     }
 
     pub fn save_setting(&self, key: &str, value: &Value) -> Result<(), DataError> {

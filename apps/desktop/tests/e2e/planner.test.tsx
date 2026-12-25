@@ -65,6 +65,10 @@ type FinderOptions = {
   suggestions?: FinderPage["suggestions"];
   /** The catalog's year, when it is not the asked one's. */
   catalogYears?: FinderPage["catalogYears"];
+  /** Another year's results, in place of `courses`. */
+  byYear?: Record<number, FinderCourse[]>;
+  /** Core's `oneClassOf` by offering id; the row's code by default. */
+  oneClassOf?: Record<string, string[]>;
 };
 
 function factorFor(key: string): Factor {
@@ -94,7 +98,7 @@ function finderPage(
   const action = request.action as FinderAction | null | undefined;
   const nextKeys = keysAfterAction(keys, action);
   const courses = [
-    ...options.courses,
+    ...(options.byYear?.[Number(request.year)] ?? options.courses),
     ...(includeIneligible ? (options.widened ?? []) : []),
   ];
   const eligibility = options.eligibility ?? {};
@@ -115,6 +119,7 @@ function finderPage(
             ? "placed"
             : "open",
       terms: [],
+      oneClassOf: options.oneClassOf?.[course.id] ?? [course.code],
       clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
@@ -1155,26 +1160,43 @@ describe("the course planner", () => {
  * ------------------------------------------------------------------ */
 
 describe("course eligibility", () => {
-  it("keeps the chosen course selected and withholds Undo when the add fails", async () => {
+  it("ticks one class of a course and keeps the choice when the add fails", async () => {
+    // Another class of the same course, as Core names its subject.
+    const otherClass = { ...eligible, id: "202602422" };
+    let sent: unknown;
     app = await mountPlanner({
-      handle: finderHandler({ courses: [eligible] }, (command, args) => {
-        if (command === "commit") {
-          const intent = args.intent as WorkspaceIntent;
-          if (intent.kind === "editPlan" && intent.edit.kind === "add")
-            throw new Error("write failed");
-        }
-        return undefined;
-      }),
+      handle: finderHandler(
+        { courses: [eligible, otherClass] },
+        (command, args) => {
+          if (command === "commit") {
+            const intent = args.intent as WorkspaceIntent;
+            if (intent.kind === "editPlan" && intent.edit.kind === "add") {
+              sent = intent.edit.offerings;
+              throw new Error("write failed");
+            }
+          }
+          return undefined;
+        },
+      ),
     });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const selected = await required(
-      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
-      "the row checkbox",
+    // Ticking the other class of a course takes it in place of the first.
+    const other = await required(
+      () => host.querySelector<HTMLButtonElement>(`#finder-${otherClass.id}`),
+      "the other class's checkbox",
     );
+    await click(other);
+    const selected = host.querySelector<HTMLButtonElement>(
+      `#finder-${eligible.id}`,
+    )!;
     await click(selected);
+    expect(other.getAttribute("aria-checked")).toBe("false");
+    expect(host.querySelector(".finderFoot")?.textContent).toContain(
+      "1 selected · 2",
+    );
     const addSelected = await required(
       () => host.querySelector<HTMLButtonElement>(".finderFoot .primary"),
       "the footer Add",
@@ -1186,6 +1208,7 @@ describe("course eligibility", () => {
         "write failed",
       ),
     );
+    expect(sent).toEqual([{ id: eligible.id }]);
     // The row is offered again and the choice survives, so it can be retried.
     expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
       "Add",
@@ -1895,7 +1918,10 @@ describe("required courses", () => {
     ];
     const philosophy = offered("202600022", "LAH.H101", "Philosophy A");
     const art = offered("202600023", "LAH.H102", "Art A");
-    const economics = offered("202600024", "LAH.S109", "Economics A");
+    const economics = [
+      offered("202600024", "LAH.S109", "Economics A"),
+      offered("202600025", "LAH.S109", "Economics A"),
+    ];
     const course = (code: string, title: string, rest: object) => ({
       code,
       title,
@@ -1974,9 +2000,8 @@ describe("required courses", () => {
                       status: "needsChange",
                       trial: "gone-trial",
                     }),
-                    course(economics.code, economics.title, {
-                      classes: [row(economics)],
-                      picked: economics.id,
+                    course("LAH.S109", "Economics A", {
+                      classes: economics.map(row),
                     }),
                   ],
                 },
@@ -2078,13 +2103,19 @@ describe("required courses", () => {
     await click(rowTick("LAH.H102"));
     expect(rowTick("LAH.H101").getAttribute("aria-checked")).toBe("false");
     // Another course of a group replaces its trial to change, note and all,
-    // rather than joining it.
+    // rather than joining it: picking its class adds nothing until Replace.
     expect(rowTick("LAH.S109").hasAttribute("disabled")).toBe(true);
+    await chooseOption(
+      dialog.querySelector<HTMLElement>('[aria-label="Class of Economics A"]')!,
+      economics[1].id,
+    );
+    expect(rowTick("LAH.S109").getAttribute("aria-checked")).toBe("false");
+    expect(buttonByText(dialog, "Add 5 courses")).toBeTruthy();
     await click(buttonByText(social, "Replace Disability Studies")!);
     await settled(() =>
       expect(planEdits(core, "replace").at(-1)).toMatchObject({
         courseId: "gone-trial",
-        offeringId: economics.id,
+        offeringId: economics[1].id,
       }),
     );
     await click(buttonByText(dialog, "Add 5 courses")!);
@@ -2311,6 +2342,8 @@ describe("the year and quarter picker", () => {
     workspace.currentTerm = "2026-3Q";
     let failNextSelection = false;
     let rejectSelection: ((error: Error) => void) | undefined;
+    // 2025 has a course of its own; 2026 lists `eligible`.
+    const older = offering("202502431", "CSC.T262", "Older Lecture");
     const quarterCourse = (term: TermId) => ({
       ...meetingCourse({
         periods: [3, 4],
@@ -2338,13 +2371,16 @@ describe("the year and quarter picker", () => {
             courses: [quarterCourse((query as { term: TermId }).term)],
           }),
       },
-      handle: finderHandler({ courses: [eligible] }, (command) => {
-        if (command === "commit" && failNextSelection)
+      handle: finderHandler(
+        { courses: [eligible], byYear: { 2025: [older] } },
+        (command) => {
+          if (command !== "commit" || !failNextSelection) return undefined;
+          failNextSelection = false;
           return new Promise((_resolve, reject) => {
             rejectSelection = reject;
           });
-        return undefined;
-      }),
+        },
+      ),
       apply: (intent, core) => {
         if (intent.kind === "selectTerm")
           core.publish({
@@ -2530,6 +2566,50 @@ describe("the year and quarter picker", () => {
     );
     await settled(() =>
       expect(searched()).toMatchObject({ term: "2025-2Q", keys: [time, "4Q"] }),
+    );
+
+    // What is ticked stays with its year: another year shows and adds only
+    // its own.
+    const footer = () => host.querySelector(".finderFoot")?.textContent;
+    const openQuarter = async (group: number, label: string) => {
+      await click(
+        host
+          .querySelectorAll<HTMLElement>(".yearQuarterGroup")
+          [group].querySelector<HTMLButtonElement>(".yearQuarterYear")!,
+      );
+      await click(
+        await required(
+          () =>
+            host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`),
+          label,
+        ),
+      );
+    };
+    await click(
+      await required(
+        () => host.querySelector<HTMLButtonElement>(`#finder-${older.id}`),
+        "the 2025 course",
+      ),
+    );
+    expect(footer()).toContain("1 selected");
+    await openQuarter(1, "2026 3Q");
+    await click(
+      await required(
+        () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
+        "the 2026 course",
+      ),
+    );
+    expect(footer()).toContain("1 selected");
+    await openQuarter(0, "2025 2Q");
+    await required(
+      () => host.querySelector(`#finder-${older.id}[aria-checked="true"]`),
+      "the 2025 course, still ticked",
+    );
+    await click(host.querySelector<HTMLButtonElement>(".finderFoot .primary")!);
+    await settled(() =>
+      expect(planEdits(core, "add")).toEqual([
+        { kind: "add", termId: "2025-2Q", offerings: [{ id: older.id }] },
+      ]),
     );
   }, 60_000);
 });

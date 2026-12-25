@@ -85,6 +85,10 @@ pub struct FinderRowView {
     pub standing: RowStanding,
     /// The quarters a planned or awaiting `standing` names.
     pub terms: Vec<String>,
+    /// The subjects of which one class is planned, so picking this class
+    /// drops a pick of another (`SubjectIndex::one_class_of`); none for a
+    /// half-credit class, two of which make the credit.
+    pub one_class_of: Vec<String>,
 }
 
 /// Which course levels a search lists, as this device's

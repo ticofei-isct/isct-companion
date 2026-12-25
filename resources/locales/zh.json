@@ -187,6 +187,7 @@
   "courses.finder.contains": "包含",
   "courses.finder.countCourses": "{{count}} 门课程",
   "courses.finder.countSelected": "已选择",
+  "courses.finder.pickAgain": "课表已更新，请重新选择：{{codes}}",
   "courses.finder.pasteCodesHint": "粘贴多个课程编号可一次全部添加",
   "courses.finder.duplicatesMerged": "重复项已合并",
   "courses.finder.condition.english": "英语授课",

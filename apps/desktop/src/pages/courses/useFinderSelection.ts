@@ -21,16 +21,49 @@ export const taken = (row: FinderRowView) =>
  * request sent when it settled; a page sent later is authoritative. */
 type Mark = { placed: boolean; saving: boolean; after: number };
 
+/** A ticked row as it was ticked, and the catalog its year was planned from
+ * then (Core's `catalogYears`). */
+type Pick = { row: FinderRowView; catalog?: string };
+
+const NONE: ReadonlyMap<string, Pick> = new Map();
+
 export type FinderSelection = ReturnType<typeof useFinderSelection>;
 
+/** The rows ticked in the year on screen: another year keeps its own, so an
+ * add never takes a course ticked in another year. */
 export function useFinderSelection(
   finder: Finder,
+  year: number,
   add: (rows: FinderRowView[]) => Promise<unknown>,
 ) {
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<Map<string, FinderRowView>>(
-    () => new Map(),
+  const [picks, setPicks] = useState<
+    ReadonlyMap<number, ReadonlyMap<string, Pick>>
+  >(() => new Map());
+  const selected = picks.get(year) ?? NONE;
+  const pick = (update: (ticks: Map<string, Pick>) => void) =>
+    setPicks((all) => {
+      const next = new Map(all.get(year));
+      update(next);
+      return new Map(all).set(year, next);
+    });
+  // The catalog the year on screen is planned from, once its page is in.
+  const catalog = finder.stale ? undefined : finder.page?.catalogYears.join();
+  const current = (row: FinderRowView) =>
+    finder.rows.find((shown) => shown.course.id === row.course.id);
+  // Ticked before the year's own timetable came out, and not among the
+  // results now: Core plans the year from the new one, so it is picked again.
+  const outdated = [...selected.values()].flatMap(({ row, catalog: then }) =>
+    catalog !== undefined && then !== catalog && !current(row) ? [row] : [],
   );
+  // Of a subject one class is ticked (Core's `oneClassOf`): another
+  // replaces it.
+  const keep = (ticks: Map<string, Pick>, row: FinderRowView) => {
+    for (const [id, other] of ticks)
+      if (other.row.oneClassOf.some((s) => row.oneClassOf.includes(s)))
+        ticks.delete(id);
+    ticks.set(row.course.id, { row, catalog });
+  };
   const [marks, setMarks] = useState<Map<string, Mark>>(() => new Map());
   const [mutating, setMutating] = useState(false);
   const placed = (row: FinderRowView) => {
@@ -43,21 +76,14 @@ export function useFinderSelection(
   // A pick reads as the finder has it now (credits and clashes follow the
   // timetable); one that has left the results reads as it was picked.
   const chosen = [...selected.values()]
-    .map(
-      (row) =>
-        finder.rows.find((current) => current.course.id === row.course.id) ??
-        row,
-    )
+    .flatMap(({ row }) => (outdated.includes(row) ? [] : [current(row) ?? row]))
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
   const chosenClashes = chosen.filter((row) => row.standing === "clash").length;
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return;
-    setSelected((current) => {
-      const next = new Map(current);
-      if (next.has(row.course.id)) next.delete(row.course.id);
-      else next.set(row.course.id, row);
-      return next;
+    pick((ticks) => {
+      if (!ticks.delete(row.course.id)) keep(ticks, row);
     });
   };
   const mark = (courses: FinderCourse[], next: Mark | undefined) =>
@@ -78,11 +104,7 @@ export function useFinderSelection(
     try {
       await add(rows);
       mark(courses, { placed: true, saving: false, after: finder.issued() });
-      setSelected((current) => {
-        const next = new Map(current);
-        courses.forEach((course) => next.delete(course.id));
-        return next;
-      });
+      pick((ticks) => courses.forEach((course) => ticks.delete(course.id)));
     } catch (reason) {
       mark(courses, undefined);
       setError(errorText(reason));
@@ -96,18 +118,15 @@ export function useFinderSelection(
   };
 
   const addPasted = (rows: FinderRowView[]) =>
-    setSelected((current) => {
-      const selection = new Map(current);
-      for (const row of rows) selection.set(row.course.id, row);
-      return selection;
-    });
+    pick((ticks) => rows.forEach((row) => keep(ticks, row)));
 
-  const clearSelected = () => setSelected(new Map());
+  const clearSelected = () => pick((ticks) => ticks.clear());
 
   return {
     error,
     setError,
     selected,
+    outdated,
     addPasted,
     clearSelected,
     mutating,

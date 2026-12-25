@@ -6,7 +6,7 @@ use crate::finder::source::CatalogYears;
 use crate::rooms::Rooms;
 use crate::schedule::plan_rows::first_quarter;
 use crate::school::departments::SyllabusDepartment;
-use crate::school::subjects::{printed_codes, without_class, SubjectIndex};
+use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
@@ -88,14 +88,15 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                let named: Vec<_> = subjects_named(&subjects, text(&course, "code"))
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect();
+                let owned = |subjects: Vec<&str>| -> Vec<String> {
+                    subjects.into_iter().map(str::to_owned).collect()
+                };
+                let named = owned(subjects.subjects_of(text(&course, "code")));
+                let one_class_of = owned(subjects.one_class_of(&course));
                 for subject in &named {
                     by_subject.entry(subject.clone()).or_default().push(index);
                 }
-                IndexedCourse::new(course, named, rooms)
+                IndexedCourse::new(course, (named, one_class_of), rooms)
             })
             .collect::<Vec<_>>();
         let by_id = courses
@@ -125,7 +126,7 @@ impl FinderCatalog {
     /// The subjects a printed code names, whatever class it is of; a code
     /// the registry does not list stands for itself.
     pub(crate) fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
-        subjects_named(&self.subjects, code)
+        self.subjects.subjects_of(code)
     }
 
     /// Whether two printed codes name a subject in common: two classes of
@@ -170,11 +171,4 @@ impl FinderCatalog {
             .is_some_and(|own| i32::from(*own) == year)
             && self.timed.get(index) == Some(&true)
     }
-}
-
-fn subjects_named<'a>(registry: &'a SubjectIndex, code: &'a str) -> Vec<&'a str> {
-    printed_codes(without_class(code))
-        .into_iter()
-        .map(|code| registry.subject(code).unwrap_or(code))
-        .collect()
 }

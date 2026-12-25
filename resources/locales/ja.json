@@ -187,6 +187,7 @@
   "courses.finder.contains": "含む",
   "courses.finder.countCourses": "{{count}} 科目",
   "courses.finder.countSelected": "選択済み",
+  "courses.finder.pickAgain": "新しい時間割から選び直してください：{{codes}}",
   "courses.finder.pasteCodesHint": "複数の科目コードを貼り付けると、まとめて追加できます",
   "courses.finder.duplicatesMerged": "重複を統合済み",
   "courses.finder.condition.english": "英語で授業",

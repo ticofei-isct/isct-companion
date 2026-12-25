@@ -1,4 +1,6 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
+use crate::workspace::records::text_or_empty as text;
+use serde_json::Value;
 use std::collections::HashMap;
 
 /// A code without the class it names: `LAS.P106` of `LAS.P106-01`.
@@ -90,6 +92,33 @@ impl SubjectIndex {
     /// The subject a printed code (`PHY.M204`) belongs to.
     pub fn subject(&self, code: &str) -> Option<&str> {
         self.subject_of.get(code).map(String::as_str)
+    }
+
+    /// The subjects a printed code names, whatever class it is of; a code
+    /// the registry does not list stands for itself.
+    pub fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
+        printed_codes(without_class(code))
+            .into_iter()
+            .map(|code| self.subject(code).unwrap_or(code))
+            .collect()
+    }
+
+    /// The subjects of which a person plans one class, so another class of
+    /// them replaces it: those its code names, or none for a half-credit
+    /// class (`half_credit_class`), two of which make the credit.
+    pub fn one_class_of<'a>(&'a self, offering: &'a Value) -> Vec<&'a str> {
+        let credit = |kind: &str| {
+            offering
+                .pointer(&format!("/credits/{kind}"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+        };
+        let code = text(offering, "code");
+        if half_credit_class(code, credit("lecture"), credit("exercise"), credit("lab")) {
+            Vec::new()
+        } else {
+            self.subjects_of(code)
+        }
     }
 
     /// Every code of the subject `code` belongs to, `code` included; just

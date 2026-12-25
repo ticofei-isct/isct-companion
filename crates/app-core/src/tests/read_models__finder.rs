@@ -790,9 +790,10 @@ fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
 
 /// A wellness practical's class is half a credit: any two of a year make
 /// one, whatever their names, one alone earns nothing and is flagged, and
-/// the group's lecture stays a whole credit in one quarter. A class
-/// attended without registering earns nothing, and a new draft of a quarter
-/// that has begun starts as one.
+/// the group's lecture stays a whole credit in one quarter, so another class
+/// of the practical stays open to add beside one planned. A class attended
+/// without registering earns nothing, and a new draft of a quarter that has
+/// begun starts as one.
 #[test]
 fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     use crate::workspace::{tests::mutate, PlanEdit, WorkspaceIntent, WorkspaceService};
@@ -805,13 +806,18 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     let offerings = [
         wellness("202600011", "LAW.W121-02", "1Q", practical.clone()),
         // Another practical's class pairs it all the same.
-        wellness("202600012", "LAW.W221-15", "2Q", practical),
+        wellness("202600012", "LAW.W221-15", "2Q", practical.clone()),
         wellness(
             "202600013",
             "LAW.W101-08",
             "2Q",
             json!({"lecture":1.0,"exercise":0.0,"lab":0.0}),
         ),
+        {
+            let mut row = class("202600014", "LAW.W121-05", "1Q", Some((4, [1, 2])));
+            row["credits"] = practical;
+            row
+        },
     ];
     let (store, cache) = planned_year("wellness-pairs", &offerings, &["202600011", "202600013"]);
     let request = || serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
@@ -824,6 +830,19 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
         .map(|class| class.term_id.as_str())
         .collect();
     assert_eq!(unpaired, ["2026-1Q"]);
+    // The practical's other class is not planned by the first: the two make
+    // its credit. The lecture is the one class of its subject.
+    let search = json!({"year":2026,"term":"2026-1Q"});
+    let page = cache
+        .query(&store, serde_json::from_value(search).unwrap())
+        .unwrap();
+    let row = |id: &str| page.rows.iter().find(|row| text(&row.course, "id") == id);
+    let other = row("202600014").unwrap();
+    assert_eq!(
+        (other.standing, other.one_class_of.len()),
+        (RowStanding::Open, 0)
+    );
+    assert_eq!(row("202600013").unwrap().one_class_of, ["LAW.W101"]);
 
     plan(&store, "2026-2Q", vec![offerings[1].clone()]);
     let paired = cache.year_plan(&store, request()).unwrap();

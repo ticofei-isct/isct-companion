@@ -9,6 +9,7 @@ use app_rules::{
         study_profile::{catalog_course_eligibility, ineligibility_message},
     },
 };
+use std::collections::HashMap;
 
 /// Where a catalog add planned one course in one quarter.
 #[cfg_attr(not(feature = "agent"), allow(dead_code))]
@@ -147,6 +148,27 @@ fn offering_course(
     ))
 }
 
+/// Refuses two classes of one subject in one add: a person plans one class
+/// of it (`SubjectIndex::one_class_of`), and another class replaces it.
+fn one_class_each(write: &WorkspaceWrite<'_, '_>, offerings: &[Value]) -> Result<(), DataError> {
+    if offerings.len() < 2 {
+        return Ok(());
+    }
+    let subjects = write.subject_index()?;
+    let mut classes = HashMap::new();
+    for offering in offerings {
+        let code = string(offering, "code").unwrap_or_default();
+        for subject in subjects.one_class_of(offering) {
+            if let Some(other) = classes.insert(subject, code) {
+                return Err(DataError::InvalidInput(format!(
+                    "{other} and {code} are classes of one course: plan one of them."
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Plans the offerings beside whatever is on the timetable: an add takes
 /// nothing else off it.
 pub(crate) fn plan_catalog_courses(
@@ -157,6 +179,7 @@ pub(crate) fn plan_catalog_courses(
 ) -> Result<Vec<CatalogPlacement>, DataError> {
     let plan_year = validate_term(term_id)?.year;
     let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
+    one_class_each(write, &offerings)?;
     for offering in &offerings {
         for plan_term in catalog_plan_terms(offering, term_id) {
             validate_term(&plan_term)?;

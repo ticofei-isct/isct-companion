@@ -19,13 +19,19 @@ pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
     /// The subjects its code names (`FinderCatalog::subjects_of`).
     subjects: Vec<String>,
+    /// Those of them it is the one class of (`SubjectIndex::one_class_of`).
+    one_class_of: Vec<String>,
     haystack: String,
     teachers: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
 impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, subjects: Vec<String>, rooms: &Rooms) -> Self {
+    pub(crate) fn new(
+        mut course: Value,
+        (subjects, one_class_of): (Vec<String>, Vec<String>),
+        rooms: &Rooms,
+    ) -> Self {
         let language = rooms.language();
         let haystack = searchable(&course);
         let teachers = array(&course, "instructors")
@@ -64,6 +70,7 @@ impl IndexedCourse {
         Self {
             course: Arc::new(course),
             subjects,
+            one_class_of,
             haystack,
             teachers,
             rooms: spellings,
@@ -73,6 +80,12 @@ impl IndexedCourse {
     /// The subjects its code names.
     pub(crate) fn subjects(&self) -> impl Iterator<Item = &str> {
         self.subjects.iter().map(String::as_str)
+    }
+
+    /// The subjects of which it is the one class planned: none for a
+    /// half-credit class, which another class of its subject completes.
+    pub(crate) fn one_class_of(&self) -> &[String] {
+        &self.one_class_of
     }
 }
 

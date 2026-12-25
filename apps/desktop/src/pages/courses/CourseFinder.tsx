@@ -72,7 +72,9 @@ export function CourseFinder({
   const setTargetYear = (item: number) =>
     setTarget({ shown: year, year: item });
   const targetTerm = `${targetYear}-${termQuarter(term)}` as TermId;
-  const selection = useFinderSelection(finder, (rows) => add(rows, targetTerm));
+  const selection = useFinderSelection(finder, year, (rows) =>
+    add(rows, targetTerm),
+  );
   const { error, setError, selected, addPasted, placed, toggle, addSelected } =
     selection;
   const resultsRef = useRef<HTMLDivElement>(null);

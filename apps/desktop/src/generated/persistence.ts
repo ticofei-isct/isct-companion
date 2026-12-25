@@ -1860,7 +1860,13 @@ clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, r
 /**
  * The quarters a planned or awaiting `standing` names.
  */
-terms: Array<string>, };
+terms: Array<string>, 
+/**
+ * The subjects of which one class is planned, so picking this class
+ * drops a pick of another (`SubjectIndex::one_class_of`); none for a
+ * half-credit class, two of which make the credit.
+ */
+oneClassOf: Array<string>, };
 
 export type RowStanding = "open" | "clash" | "placed" | "planned" | "awaiting" | "passed" | "ineligible";
 

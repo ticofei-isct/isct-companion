@@ -193,6 +193,11 @@ impl FinderPersonal {
             .filter_map(|c| {
                 let plan = plans.of(c.subjects());
                 let (standing, terms) = plan.standing()?;
+                // Another class of a half-credit subject completes its
+                // credit: one planned or awaiting leaves the rest open.
+                if standing != RowStanding::Passed && c.one_class_of().is_empty() {
+                    return None;
+                }
                 Some((text(&c.course, "id").to_owned(), (standing, terms.to_vec())))
             })
             .collect();
@@ -278,6 +283,7 @@ impl FinderPersonal {
             recommended: recommendation(&self.recommended, code).cloned(),
             standing,
             terms,
+            one_class_of: c.one_class_of().to_vec(),
         }
     }
 }

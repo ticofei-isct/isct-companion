@@ -328,6 +328,8 @@ export function FinderFooter({
   selection: FinderSelection;
 }) {
   const {
+    selected,
+    outdated,
     chosen,
     chosenCredits,
     chosenClashes,
@@ -341,11 +343,15 @@ export function FinderFooter({
         {chosen.length
           ? `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
           : t("courses.nothingSelected")}
+        {outdated.length > 0 &&
+          ` · ${t("courses.finder.pickAgain", {
+            codes: outdated.map((row) => row.course.code).join(", "),
+          })}`}
       </span>
       <UiButton
         type="button"
         className="button"
-        disabled={!chosen.length || mutating}
+        disabled={!selected.size || mutating}
         onClick={clearSelected}
       >
         {t("common.clear")}

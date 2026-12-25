@@ -168,7 +168,7 @@ export function FinderSuggestions({
   /** The one the arrow keys picked; -1 for none. */
   active: number;
   input: string;
-  selected: ReadonlyMap<string, FinderRowView>;
+  selected: ReadonlyMap<string, unknown>;
   placed: (row: FinderRowView) => boolean;
   apply: (suggestion: Suggestion) => void;
 }) {

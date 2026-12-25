@@ -79,6 +79,11 @@ const choosesClass = (course: RequiredCourse) =>
     ? course.classes.length > 0
     : course.status === "open" && course.classes.length > 1;
 
+/** A group's trial to change: another of the group's courses takes its
+ * place ("Replace"), and none is added beside it. */
+const replacing = (group?: RequiredCourse[]) =>
+  group?.find((other) => other.status === "needsChange" && other.trial);
+
 /** A department's required courses, added to the year on screen at once, and
  * the rest of its table to choose among. Core picks the classes and says
  * which go in by default ("Select all" takes those); what is passed, planned
@@ -130,14 +135,16 @@ export function RequiredCoursesDialog({
     const id = choices[course.code]?.classId ?? course.picked;
     return id ? course.classes.find((row) => row.course.id === id) : undefined;
   };
-  const included = (course: RequiredCourse) =>
-    course.status === "open" && (choices[course.code]?.on ?? course.suggested);
+  const included = (course: RequiredCourse, group?: RequiredCourse[]) =>
+    course.status === "open" &&
+    !replacing(group) &&
+    (choices[course.code]?.on ?? course.suggested);
   // "Select all" ticks or clears what Core suggests, keeping the classes
   // the person chose.
   const suggested = (view?.courses ?? []).filter(
     (course) => course.status === "open" && course.suggested,
   );
-  const ticked = suggested.filter(included).length;
+  const ticked = suggested.filter((course) => included(course)).length;
   const selectAll = (on: boolean) =>
     setChoices((current) =>
       Object.fromEntries([
@@ -150,12 +157,13 @@ export function RequiredCoursesDialog({
     );
   // Core lists a subject once: an elective is never also required.
   const rows = [
-    ...(view?.courses ?? []),
-    ...(view?.electives ?? []),
-    ...(view?.groups.flatMap((group) => group.courses) ?? []),
-  ]
-    .filter(included)
-    .flatMap((course) => chosenClass(course) ?? []);
+    ...[...(view?.courses ?? []), ...(view?.electives ?? [])].filter((course) =>
+      included(course),
+    ),
+    ...(view?.groups ?? []).flatMap((group) =>
+      group.courses.filter((course) => included(course, group.courses)),
+    ),
+  ].flatMap((course) => chosenClass(course) ?? []);
   const submit = () =>
     void run(async () => {
       await add(rows);
@@ -167,20 +175,18 @@ export function RequiredCoursesDialog({
     const title = row?.course.title ?? course.title;
     // A trial to change takes another class of its course, or in a group
     // another of its courses in its place, keeping its note.
-    const replacing = group?.find(
-      (other) => other.status === "needsChange" && other.trial,
-    );
+    const replaced = replacing(group);
     const swap =
       course.status === "needsChange"
         ? course
         : course.status === "open"
-          ? replacing
+          ? replaced
           : undefined;
     return (
       <li key={course.code}>
         <Checkbox
-          checked={included(course)}
-          disabled={course.status !== "open" || !row || !!replacing || saving}
+          checked={included(course, group)}
+          disabled={course.status !== "open" || !row || !!replaced || saving}
           onCheckedChange={(on) =>
             choose(course.code, { on: on === true }, group)
           }
@@ -213,8 +219,14 @@ export function RequiredCoursesDialog({
             value={row?.course.id ?? null}
             placeholder={t("courses.required.chooseClass")}
             disabled={saving}
+            // Picking a class ticks its course, unless it waits to replace
+            // the group's trial.
             onChange={(classId) =>
-              choose(course.code, { classId, on: true }, group)
+              choose(
+                course.code,
+                replaced ? { classId } : { classId, on: true },
+                group,
+              )
             }
             data={course.classes.map(({ course: entry }) => ({
               value: entry.id,

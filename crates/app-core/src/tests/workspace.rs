@@ -1634,10 +1634,36 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
 
-    let accepted = run(&service, add_courses(&service, "2026-4Q", vec![allowed])).unwrap();
-    assert!(rows(&accepted, "courses")
-        .unwrap()
-        .any(|course| is_live(course) && course["code"] == "CSC.T101"));
+    // Of one course a person plans one class: two in one add write neither.
+    // A wellness practical's class is half a credit, so two go in together.
+    let other_class = offering("202630102", "CSC.T101", &["4Q"]);
+    let practicals = ["202630121", "202630122"].map(|id| {
+        let mut class = offering(id, "LAW.W121", &["4Q"]);
+        class["credits"] = json!({"lecture":0,"exercise":0,"lab":1});
+        class
+    });
+    service
+        .store
+        .catalog_upsert_offerings(&[&[other_class.clone()][..], &practicals].concat())
+        .unwrap();
+    let before = service.read_back().unwrap();
+    let both = [text(&allowed, "id"), text(&other_class, "id")];
+    let error = service.apply(add_ids("2026-4Q", &both)).unwrap_err();
+    assert!(matches!(error, DataError::InvalidInput(_)));
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+
+    let ids = [text(&allowed, "id")]
+        .into_iter()
+        .chain(practicals.iter().map(|class| text(class, "id")))
+        .collect::<Vec<_>>();
+    let accepted = run(&service, add_ids("2026-4Q", &ids)).unwrap();
+    let live = |code: &str| {
+        rows(&accepted, "courses")
+            .unwrap()
+            .filter(|course| is_live(course) && course["code"] == code)
+            .count()
+    };
+    assert_eq!((live("CSC.T101"), live("LAW.W121")), (1, 2));
 }
 
 /// Live plan items as `(id, courseId, termId)`.

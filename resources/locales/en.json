@@ -187,6 +187,7 @@
   "courses.finder.contains": "contains",
   "courses.finder.countCourses": "Courses: {{count}}",
   "courses.finder.countSelected": "selected",
+  "courses.finder.pickAgain": "Pick again from the new timetable: {{codes}}",
   "courses.finder.pasteCodesHint": "Paste several course codes to add them all at once",
   "courses.finder.duplicatesMerged": "duplicates merged",
   "courses.finder.condition.english": "English-taught",
