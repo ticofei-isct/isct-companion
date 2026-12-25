@@ -83,6 +83,8 @@ pub struct FinderRowView {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
     pub standing: RowStanding,
+    /// The quarters a planned or awaiting `standing` names.
+    pub terms: Vec<String>,
 }
 
 /// Which course levels a search lists, as this device's
@@ -131,6 +133,12 @@ pub enum RowStanding {
     Clash,
     /// On the timetable an add would put it on already.
     Placed,
+    /// Its subject is planned already, in another quarter or class
+    /// (`FinderRowView::terms`): not added again.
+    Planned,
+    /// Its subject was taken in a quarter that is over and awaits that grade
+    /// (`FinderRowView::terms`): not added again unless failed.
+    Awaiting,
     /// Passed already: shown, never suggested or added again.
     Passed,
     /// This study profile cannot newly plan it.

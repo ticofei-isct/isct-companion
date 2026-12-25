@@ -139,7 +139,7 @@ pub(super) fn delete_course_batch(
     }
     owned.sort_unstable();
     owned.dedup();
-    remove_course_plans(write, current, &owned, "")?;
+    remove_course_plans(write, current, &owned, None)?;
     for id in owned {
         write.delete("manual_courses", &id, None)?;
         remove_manual_memberships(write, current, &id)?;
@@ -155,9 +155,9 @@ pub(super) fn remove_course_plans_from_term(
     course_ids: &[String],
     term_id: &str,
 ) -> Result<Vec<Value>, DataError> {
-    require_drafts(current, course_ids.iter().map(String::as_str), term_id)?;
+    let term = require_drafts(current, course_ids.iter().map(String::as_str), term_id)?;
     // The same offering planned into another year is another plan.
-    remove_course_plans(write, current, course_ids, &term_id[..5])
+    remove_course_plans(write, current, course_ids, Some(term.year))
 }
 
 /// A draft is acted on from a quarter it is planned in.
@@ -165,15 +165,26 @@ fn require_drafts<'a>(
     current: &Value,
     course_ids: impl IntoIterator<Item = &'a str>,
     term_id: &str,
-) -> Result<(), DataError> {
-    validate_term(term_id)?;
+) -> Result<Term, DataError> {
+    let term = validate_term(term_id)?;
     let planned = planned_courses(current, term_id);
     if course_ids.into_iter().any(|id| !planned.contains(id)) {
         return Err(DataError::conflict(
             "This course has no draft in the displayed quarter.",
         ));
     }
-    Ok(())
+    Ok(term)
+}
+
+/// Whether a stored row's quarter is of `year`, read as a quarter; every row
+/// when there is no year.
+fn of_year(row: &Value, year: Option<i32>) -> bool {
+    year.is_none_or(|year| {
+        row["termId"]
+            .as_str()
+            .and_then(|term| Term::parse(term).ok())
+            .is_some_and(|term| term.year == year)
+    })
 }
 
 /// Gives a course's drafts in the year of `term_id` the state `state`, from
@@ -185,26 +196,24 @@ pub(super) fn mark_course_plans(
     term_id: &str,
     state: PlanState,
 ) -> Result<(), DataError> {
-    require_drafts(current, [course_id], term_id)?;
+    let term = require_drafts(current, [course_id], term_id)?;
     let plans = rows(current, "planItems")?.filter(|row| row["courseId"] == course_id);
-    mark_year_plans(write, plans, &term_id[..5], state)
+    mark_year_plans(write, plans, term.year, state)
 }
 
-/// Gives the live drafts among `plans` that are of the year `year` ("2027-")
-/// the state `state`, each as it is stored.
+/// Gives the live drafts among `plans` that are of `year` the state `state`,
+/// each as it is stored.
 pub(super) fn mark_year_plans<'a>(
     write: &WorkspaceWrite<'_, '_>,
     plans: impl IntoIterator<Item = &'a Value>,
-    year: &str,
+    year: i32,
     state: PlanState,
 ) -> Result<(), DataError> {
     let state = state.stored();
-    for plan in plans.into_iter().filter(|row| {
-        is_live(row)
-            && row["termId"]
-                .as_str()
-                .is_some_and(|term| term.starts_with(year))
-    }) {
+    for plan in plans
+        .into_iter()
+        .filter(|row| is_live(row) && of_year(row, Some(year)))
+    {
         let Some(mut stored) = write.row("plan_items", string(plan, "id")?)? else {
             continue;
         };
@@ -288,20 +297,19 @@ pub(super) fn set_note(
     put_course_override(write, &course, [("note", note)])
 }
 
-/// Removes the drafts of `course_ids` whose quarter starts with `year`
-/// ("2027-"; "" for every year), answering each as it was.
+/// Removes the drafts of `course_ids` of `year` (of every year when there is
+/// none), answering each as it was.
 fn remove_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
-    year: &str,
+    year: Option<i32>,
 ) -> Result<Vec<Value>, DataError> {
     let ids: HashSet<_> = course_ids.iter().map(String::as_str).collect();
     remove_catalog_plans(
         write,
         rows(current, "planItems")?.filter(|row| {
-            row["courseId"].as_str().is_some_and(|id| ids.contains(id))
-                && row["termId"].as_str().unwrap_or_default().starts_with(year)
+            row["courseId"].as_str().is_some_and(|id| ids.contains(id)) && of_year(row, year)
         }),
     )
 }

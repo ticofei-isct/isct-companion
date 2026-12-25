@@ -114,6 +114,7 @@ function finderPage(
           : placed
             ? "placed"
             : "open",
+      terms: [],
       clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
@@ -128,7 +129,15 @@ function finderPage(
   const offset = Number(request.offset ?? 0);
   const limit = Number(request.limit ?? 100);
   // Core lists the rows by how they stand and counts each group.
-  const order = ["open", "clash", "placed", "passed", "ineligible"];
+  const order = [
+    "open",
+    "clash",
+    "placed",
+    "planned",
+    "awaiting",
+    "passed",
+    "ineligible",
+  ];
   const rows = courses
     .map(row)
     .sort((a, b) => order.indexOf(a.standing) - order.indexOf(b.standing));
@@ -832,16 +841,13 @@ describe("the course planner", () => {
         "the row Add action",
       ),
     );
-    const undo = await required(
-      () =>
-        [
-          ...host.querySelectorAll<HTMLButtonElement>(".finderFoot button"),
-        ].find((button) => button.textContent === "Undo"),
-      "the finder's Undo",
+    await settled(() =>
+      expect(host.querySelector(".finderRow .finderPlaced")?.textContent).toBe(
+        "Added",
+      ),
     );
     expect(document.body.textContent).not.toContain("Added Graph Algorithms ·");
-    await click(undo);
-    await settled(() => expect(undo.disabled).toBe(false));
+    expect(buttonByText(document.body, "Undo")).toBeUndefined();
     expect(
       core.intents.filter((intent) => intent.kind === "undoPlanEdit"),
     ).toEqual([]);

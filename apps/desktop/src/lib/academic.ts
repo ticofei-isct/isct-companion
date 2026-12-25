@@ -16,6 +16,10 @@ export const termYear = (term: string) => Number(term.slice(0, 4));
 /** A quarter within its year: "3Q" for "2026-3Q". */
 export const termQuarter = (term: string) => term.slice(5);
 
+/** A state with the quarters it holds in: "Added · 2027 1Q / 2027 3Q". */
+export const withTerms = (label: string, terms: readonly string[]) =>
+  `${label} · ${terms.map(termLabel).join(" / ")}`;
+
 /** A credit count: whole, or to one place where a course over several
  * quarters counts in halves or thirds of each. */
 export const creditCount = (value: number) =>

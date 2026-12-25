@@ -16,7 +16,7 @@ import type {
   RequiredStatus,
 } from "../../generated/persistence";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { creditCount, termLabel, termYear } from "../../lib/academic";
+import { creditCount, termYear, withTerms } from "../../lib/academic";
 import {
   classLabel,
   clashText,
@@ -41,7 +41,7 @@ const levelLabel = (level: number) =>
 const STATUS: Record<Exclude<RequiredStatus, "open">, MessageKey> = {
   passed: "courses.finder.standing.passed",
   planned: "courses.added",
-  awaiting: "courses.required.awaiting",
+  awaiting: "courses.awaitingGrade",
   held: "courses.required.held",
   ineligible: "courses.required.ineligible",
   notOffered: "courses.required.notOffered",
@@ -52,7 +52,7 @@ const STATUS: Record<Exclude<RequiredStatus, "open">, MessageKey> = {
  * or why the class shown is not picked for the person. */
 const statusText = (course: RequiredCourse, row?: FinderRowView) =>
   course.status === "planned" || course.status === "awaiting"
-    ? `${t(STATUS[course.status])} · ${course.terms.map(termLabel).join(" / ")}`
+    ? withTerms(t(STATUS[course.status]), course.terms)
     : course.status !== "open"
       ? t(STATUS[course.status])
       : row && course.unready[row.course.id]
@@ -188,7 +188,9 @@ export function RequiredCoursesDialog({
             course.recommended ? (
               <>
                 {title}{" "}
-                <Tag tone="accent">{t("courses.finder.condition.recommended")}</Tag>
+                <Tag tone="accent">
+                  {t("courses.finder.condition.recommended")}
+                </Tag>
               </>
             ) : (
               title

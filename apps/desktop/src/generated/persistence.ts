@@ -1856,9 +1856,13 @@ placed: boolean,
 /**
  * What adding it would put it beside.
  */
-clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, standing: RowStanding, };
+clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, standing: RowStanding, 
+/**
+ * The quarters a planned or awaiting `standing` names.
+ */
+terms: Array<string>, };
 
-export type RowStanding = "open" | "clash" | "placed" | "passed" | "ineligible";
+export type RowStanding = "open" | "clash" | "placed" | "planned" | "awaiting" | "passed" | "ineligible";
 
 export type FinderLevels = "all" | "lower" | "upper";
 

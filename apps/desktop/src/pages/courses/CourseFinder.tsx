@@ -52,7 +52,6 @@ export function CourseFinder({
   finder,
   years = [],
   add,
-  undo,
   manual,
   summary,
   openCourse,
@@ -69,7 +68,6 @@ export function CourseFinder({
   /** Plans the rows in `termId`: the quarter on screen, or that quarter of
    * another year. */
   add: (rows: FinderRowView[], termId: TermId) => Promise<unknown>;
-  undo: () => Promise<boolean>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
   openCourse?: (row: FinderRowView) => void;
@@ -97,7 +95,6 @@ export function CourseFinder({
     addPasted,
     clearSelected,
     mutating,
-    lastAdded,
     placed,
     saving,
     toggle,
@@ -106,8 +103,7 @@ export function CourseFinder({
     chosenClashes,
     addCourses,
     addSelected,
-    undoLast,
-  } = useFinderSelection(finder, (rows) => add(rows, targetTerm), undo);
+  } = useFinderSelection(finder, (rows) => add(rows, targetTerm));
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -708,25 +704,12 @@ export function CourseFinder({
       </div>
 
       <footer className="finderFoot">
-        {lastAdded ? (
-          <span>
-            {t("courses.addedCount", { count: lastAdded.length })} ·{" "}
-            <button
-              type="button"
-              className="textButton"
-              disabled={mutating}
-              onClick={() => void undoLast()}
-            >
-              {t("common.undo")}
-            </button>
-          </span>
-        ) : (
-          <span>
-            {chosen.length
-              ? `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
-              : t("courses.nothingSelected")}
-          </span>
-        )}
+        {/* An add is taken back from its notice, as every plan edit is. */}
+        <span>
+          {chosen.length
+            ? `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
+            : t("courses.nothingSelected")}
+        </span>
         <UiButton
           type="button"
           className="button"

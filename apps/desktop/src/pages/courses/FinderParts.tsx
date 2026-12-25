@@ -6,14 +6,14 @@ import {
   type Condition,
   type Suggestion,
 } from "../../lib/course-query";
-import { creditText } from "../../lib/academic";
+import { creditText, withTerms } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
 import type {
   CourseEligibility,
   RowStanding,
 } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
-import { unavailable } from "./useFinderSelection";
+import { taken, unavailable } from "./useFinderSelection";
 
 /** Core names the official filter groups and its own conditions in English;
  * this table gives each name its catalog key and leaves any other name as
@@ -129,12 +129,16 @@ function eligibilityLabel(eligibility: CourseEligibility | undefined) {
 const unavailableLabel = (row: FinderRowView) =>
   row.standing === "passed"
     ? t("courses.finder.passedHint")
-    : (eligibilityLabel(row.eligibility) ??
-      t("courses.notAvailableForThisStudy"));
+    : row.standing === "planned" || row.standing === "awaiting"
+      ? withTerms(t(STANDING[row.standing]), row.terms)
+      : (eligibilityLabel(row.eligibility) ??
+        t("courses.notAvailableForThisStudy"));
 export const STANDING: Record<RowStanding, MessageKey> = {
   open: "courses.finder.standing.open",
   clash: "courses.finder.standing.clash",
   placed: "courses.finder.standing.placed",
+  planned: "courses.added",
+  awaiting: "courses.awaitingGrade",
   passed: "courses.finder.standing.passed",
   ineligible: "courses.finder.standing.ineligible",
 };
@@ -340,7 +344,7 @@ export function FinderResultRow({
       className={cx(
         "finderRow",
         placed && "placed",
-        row.standing === "passed" && "passed",
+        taken(row) && "taken",
         active && "active",
         cursor !== undefined && "cursor",
       )}

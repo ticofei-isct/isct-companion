@@ -70,9 +70,9 @@ impl IndexedCourse {
         }
     }
 
-    /// Whether its code names a subject `wanted` accepts.
-    pub(crate) fn names(&self, wanted: impl Fn(&str) -> bool) -> bool {
-        self.subjects.iter().any(|own| wanted(own))
+    /// The subjects its code names.
+    pub(crate) fn subjects(&self) -> impl Iterator<Item = &str> {
+        self.subjects.iter().map(String::as_str)
     }
 }
 

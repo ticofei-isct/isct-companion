@@ -3,8 +3,9 @@ use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::{FinderLevels, FinderRowView, RowStanding};
 use crate::finder::matching::IndexedCourse;
+use crate::finder::subject_plan::{SubjectPlan, SubjectPlans};
 use crate::finder::Recommendation;
-use crate::schedule::credits::{passed, total_credits};
+use crate::schedule::credits::total_credits;
 use crate::school::subjects::{printed_codes, SubjectIndex};
 use crate::workspace::academic_profile::{admission_year, department_setting};
 use crate::workspace::dates::Term;
@@ -12,7 +13,7 @@ use crate::workspace::records::{array, text_or_empty as text, visible};
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -143,9 +144,11 @@ pub struct FinderPersonal {
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
     pub(crate) placed_offerings: BTreeSet<String>,
-    /// The subjects the person has passed, and their rows.
-    passed_subjects: HashSet<String>,
-    passed: HashSet<String>,
+    /// Each subject on the person's record or plan for the year.
+    plans: SubjectPlans,
+    /// The rows of a subject passed, planned or awaiting its grade, with
+    /// the quarters that say so.
+    on_plan: HashMap<String, (RowStanding, Vec<String>)>,
     /// The course levels a search lists, a setting of this device.
     pub(crate) levels: FinderLevels,
 }
@@ -182,21 +185,20 @@ impl FinderPersonal {
             .iter()
             .filter(|(_, clashes)| clashes.iter().any(chosen_course))
             .map(|(id, _)| id);
-        let passed_subjects: HashSet<String> = array(workspace, "grades")
-            .iter()
-            .filter(|grade| visible(grade) && passed(grade) == Some(true))
-            .flat_map(|grade| catalog.subjects_of(text(grade, "code")))
-            .map(str::to_owned)
-            .collect();
-        let passed = catalog
+        let term = Term::parse(term)?;
+        let plans = SubjectPlans::new(workspace, catalog, term.year);
+        let on_plan = catalog
             .courses
             .iter()
-            .filter(|c| c.names(|subject| passed_subjects.contains(subject)))
-            .map(|c| text(&c.course, "id").to_owned())
+            .filter_map(|c| {
+                let plan = plans.of(c.subjects());
+                let (standing, terms) = plan.standing()?;
+                Some((text(&c.course, "id").to_owned(), (standing, terms.to_vec())))
+            })
             .collect();
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();
         Ok(Self {
-            quarter: Term::parse(term)?.quarter,
+            quarter: term.quarter,
             recommended,
             taken: Arc::new(taken),
             eligibility,
@@ -204,21 +206,25 @@ impl FinderPersonal {
             eligible,
             clashes,
             placed_offerings,
-            passed_subjects,
-            passed,
+            plans,
+            on_plan,
             levels: FinderLevels::stored(workspace),
         })
     }
 
-    /// Where a catalog row stands for the plan (`RowStanding`).
+    /// Where a catalog row stands for the plan (`RowStanding`). On the
+    /// timetable as it is, it is placed though its subject is planned.
     pub(crate) fn standing(&self, c: &IndexedCourse) -> RowStanding {
         let id = text(&c.course, "id");
+        let on_plan = self.on_plan.get(id).map(|(standing, _)| *standing);
         if self.ineligible(id) {
             RowStanding::Ineligible
-        } else if self.passed.contains(id) {
+        } else if on_plan == Some(RowStanding::Passed) {
             RowStanding::Passed
         } else if self.placed_offerings.contains(id) {
             RowStanding::Placed
+        } else if let Some(standing) = on_plan {
+            standing
         } else if self
             .clashes
             .get(id)
@@ -234,9 +240,9 @@ impl FinderPersonal {
             .get(id)
             .is_some_and(|result| result.status == CourseEligibilityStatus::Ineligible)
     }
-    /// Whether the person has passed `subject`.
-    pub(crate) fn passed_subject(&self, subject: &str) -> bool {
-        self.passed_subjects.contains(subject)
+    /// Where the subjects one code names stand on the record and plan.
+    pub(crate) fn plan_of<'a>(&self, subjects: impl IntoIterator<Item = &'a str>) -> SubjectPlan {
+        self.plans.of(subjects)
     }
     /// The classes among `classes` the person may take, as rows.
     pub(crate) fn allowed_rows<'a>(
@@ -253,6 +259,11 @@ impl FinderPersonal {
     pub(crate) fn row(&self, c: &IndexedCourse, matched: Vec<String>) -> FinderRowView {
         let id = text(&c.course, "id");
         let code = text(&c.course, "code");
+        let standing = self.standing(c);
+        let terms = match (standing, self.on_plan.get(id)) {
+            (RowStanding::Planned | RowStanding::Awaiting, Some((_, terms))) => terms.clone(),
+            _ => Vec::new(),
+        };
         FinderRowView {
             course: c.course.clone(),
             matched,
@@ -265,7 +276,8 @@ impl FinderPersonal {
                 .filter(|result| result.status != CourseEligibilityStatus::Allowed)
                 .cloned(),
             recommended: recommendation(&self.recommended, code).cloned(),
-            standing: self.standing(c),
+            standing,
+            terms,
         }
     }
 }

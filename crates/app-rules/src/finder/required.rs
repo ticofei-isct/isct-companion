@@ -8,8 +8,8 @@ use crate::finder::personal::{
     chosen_department, meet_together, study_guide_rows, weekly, FinderPersonal,
 };
 use crate::finder::year_plan::trials;
-use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
-use crate::schedule::credits::{grade_terms, passed, total_credits};
+use crate::schedule::course_scope::PlanState;
+use crate::schedule::credits::total_credits;
 use crate::schedule::plan_rows::{first_quarter, offering_quarters, plan_rows};
 use crate::school::departments::SyllabusDepartment;
 use crate::text::locale::pick;
@@ -19,7 +19,7 @@ use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -246,25 +246,6 @@ pub fn required_courses(
         electives.retain(|_, row| level_of(row) == level);
     }
 
-    // What is already over does not count as planned: a course registered
-    // then awaits that quarter's grade, and failed there is open again.
-    let current = text(workspace, "currentTerm");
-    let first = format!("{year}-1Q");
-    let from = match current {
-        current if !current.is_empty() && current < first.as_str() => current,
-        _ => first.as_str(),
-    };
-    // Each quarter's courses, those registered there and its drafts, read
-    // once for every course the guide lists.
-    let quarters: Vec<_> = course_ids_by_term(workspace)
-        .into_iter()
-        .map(|(term, courses)| Quarter {
-            registered: enrolled_courses(workspace, &term),
-            drafts: plan_states(workspace, &term),
-            term,
-            courses,
-        })
-        .collect();
     let trials = trials(workspace, &plan_rows(workspace), catalog, year);
     // A class is picked for the person only while it is still to come and
     // meets weekly; a quarter begun is past registering (`PlanState::new_in`).
@@ -281,90 +262,28 @@ pub fn required_courses(
         }
     };
     let id = |row: &FinderRowView| text(&row.course, "id").to_owned();
-    // The subjects each course on the plan names, read once for every
-    // subject the guide lists.
-    let courses: Vec<_> = array(workspace, "courses")
-        .iter()
-        .filter(|course| visible(course))
-        .map(|course| (course, catalog.subjects_of(text(course, "code"))))
-        .collect();
-    // Each subject's quarters with a result, so a course failed once and
-    // taken again awaits the new quarter's.
-    let mut decided = HashMap::<&str, HashSet<String>>::new();
-    for grade in array(workspace, "grades")
-        .iter()
-        .filter(|grade| visible(grade) && passed(grade).is_some())
-    {
-        for subject in catalog.subjects_of(text(grade, "code")) {
-            decided
-                .entry(subject)
-                .or_default()
-                .extend(grade_terms(grade));
-        }
-    }
     let course = |code: &str, row: &Value| {
-        let subjects = catalog.subjects_of(code);
+        let plan = personal.plan_of(catalog.subjects_of(code));
         let classes = catalog.classes(code);
         let allowed = personal.allowed_rows(classes.iter().copied());
-        let mine: Vec<_> = courses
+        let trial = plan
+            .courses
             .iter()
-            .filter(|(_, named)| named.iter().any(|subject| subjects.contains(subject)))
-            .map(|(course, _)| *course)
-            .collect();
-        // The quarters it is planned in from now on, those over it was
-        // registered in with no result yet, and whether a candidate or a
-        // class sat in on holds it instead: only a registered course or a
-        // chosen draft plans it.
-        let (mut terms, mut awaiting, mut held) = (Vec::new(), Vec::new(), false);
-        for course in &mine {
-            let id = text(course, "id");
-            for quarter in quarters
-                .iter()
-                .filter(|quarter| quarter.courses.contains(id))
-            {
-                let term = &quarter.term;
-                if term.as_str() < current && quarter.registered.contains(id) {
-                    let graded = subjects.iter().any(|subject| {
-                        decided
-                            .get(subject)
-                            .is_some_and(|terms| terms.contains(term))
-                    });
-                    if !graded {
-                        awaiting.push(term.clone());
-                    }
-                } else if term.as_str() >= from {
-                    match quarter.drafts.get(id) {
-                        Some(state) if *state != PlanState::Planned => held = true,
-                        _ => terms.push(term.clone()),
-                    }
-                }
-            }
-        }
-        for terms in [&mut terms, &mut awaiting] {
-            terms.sort();
-            terms.dedup();
-        }
-        let trial = mine
-            .iter()
-            .map(|course| text(course, "id"))
             .find(|id| {
                 trials
-                    .get(*id)
+                    .get(id.as_str())
                     .is_some_and(|trial| trial.check.needs_change())
             })
-            .map(str::to_owned);
-        let status = if subjects
-            .iter()
-            .any(|subject| personal.passed_subject(subject))
-        {
+            .cloned();
+        let status = if plan.passed {
             RequiredStatus::Passed
         } else if trial.is_some() {
             RequiredStatus::NeedsChange
-        } else if !terms.is_empty() {
+        } else if !plan.planned.is_empty() {
             RequiredStatus::Planned
-        } else if !awaiting.is_empty() {
+        } else if !plan.awaiting.is_empty() {
             RequiredStatus::Awaiting
-        } else if held {
+        } else if plan.held {
             RequiredStatus::Held
         } else if classes.is_empty() {
             RequiredStatus::NotOffered
@@ -393,9 +312,9 @@ pub fn required_courses(
             title: title.to_owned(),
             status,
             terms: if status == RequiredStatus::Awaiting {
-                awaiting
+                plan.awaiting
             } else {
-                terms
+                plan.planned
             },
             // A trial to change takes its first class unless the person
             // picks another.
@@ -552,15 +471,6 @@ pub fn required_courses(
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,
     })
-}
-
-/// One quarter as the list reads it: the courses it holds, those registered
-/// there, and the state of each draft (`plan_states`).
-struct Quarter<'a> {
-    term: String,
-    courses: HashSet<&'a str>,
-    registered: HashSet<&'a str>,
-    drafts: HashMap<&'a str, PlanState>,
 }
 
 /// The classes of `course` ready to pick, which come first.

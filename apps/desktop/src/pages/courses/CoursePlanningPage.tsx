@@ -337,7 +337,6 @@ export function CoursePlanningPage({
             readOnly={readOnly}
             years={year?.years}
             add={plan.add}
-            undo={plan.undoAdd}
             manual={
               readOnly
                 ? undefined

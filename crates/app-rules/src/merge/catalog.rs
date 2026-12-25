@@ -4,16 +4,19 @@ use crate::error::RuleError;
 use crate::schedule::course_rooms::slots;
 use crate::schedule::credits::total_credits;
 use crate::text::locale::{pick, ContentLanguage};
+use crate::workspace::dates::Term;
 use crate::workspace::periods::{clock_for_periods, TeachingPeriod};
 use crate::workspace::records::{array, string};
 use serde_json::{json, Value};
 
 /// The quarters an offering is planned into when it is added in `term_id`:
 /// every quarter it is taught in (3Q–4Q goes into both) of that term's year,
-/// whichever quarter is on screen. One that names no quarter goes into
-/// `term_id`.
+/// whichever quarter is on screen. One that names no quarter, or a quarter
+/// that is no quarter, goes into `term_id`.
 pub fn catalog_plan_terms(offering: &Value, term_id: &str) -> Vec<String> {
-    let year = term_id.split('-').next().unwrap_or_default();
+    let Ok(Term { year, .. }) = Term::parse(term_id) else {
+        return vec![term_id.to_owned()];
+    };
     let terms: Vec<_> = array(offering, "quarters")
         .iter()
         .filter_map(Value::as_str)

@@ -10,6 +10,7 @@ use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{meet_together, recommendation, weekly, FinderPersonal};
 use crate::finder::Recommendation;
+use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
 use crate::schedule::alternation;
 use crate::schedule::course_scope::{plan_states, PlanState};
@@ -22,7 +23,9 @@ use crate::workspace::academic_profile::degree_years;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible_by_id};
-use crate::workspace::study_profile::{CourseEligibilityStatus, PlannedTerm};
+use crate::workspace::study_profile::{
+    catalog_course_eligibility, CourseEligibilityStatus, PlannedTerm,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -272,8 +275,6 @@ pub(crate) fn trials(
             .or_default()
             .insert(draft.term.quarter);
     }
-    // Who may take a class is read once per quarter.
-    let mut eligibility = HashMap::new();
     let mut found = BTreeMap::new();
     for draft in drafts {
         let course_id = draft.course_id;
@@ -324,15 +325,12 @@ pub(crate) fn trials(
                 .filter(|class| text(class, "code") == code);
             match (own.next(), own.next()) {
                 (Some(class), None) if same_class(course, planned, class) => {
-                    let planned = eligibility
-                        .entry(draft.term_id)
-                        .or_insert_with(|| PlannedTerm::new(workspace, draft.term_id));
-                    if planned.eligibility(class).status == CourseEligibilityStatus::Ineligible {
-                        TrialCheck::Unclear
-                    } else {
+                    if takes_over_trial(workspace, course, planned, draft.term_id, class) {
                         TrialCheck::Matches {
                             class: Arc::clone(class),
                         }
+                    } else {
+                        TrialCheck::Unclear
                     }
                 }
                 (Some(_), None) if draft_slots(course).is_empty() => TrialCheck::Unclear,
@@ -357,11 +355,31 @@ pub(crate) fn trials(
     found
 }
 
+/// Whether `class` takes over a trial draft of `course`, planned in
+/// `quarters` of its year from `draft_term` on: a class of that year, its
+/// own as it was planned (`same_class`), that the person may take in every
+/// quarter it would be planned in. The year plan offers it by this, and the
+/// adopting edit checks it again by this alone.
+pub fn takes_over_trial(
+    workspace: &Value,
+    course: &Value,
+    quarters: &BTreeSet<u8>,
+    draft_term: &str,
+    class: &Value,
+) -> bool {
+    let year = Term::parse(draft_term).map(|term| i64::from(term.year));
+    class["year"].as_i64() == year.ok()
+        && same_class(course, quarters, class)
+        && catalog_plan_terms(class, draft_term).iter().all(|term| {
+            catalog_course_eligibility(workspace, term, class).status
+                != CourseEligibilityStatus::Ineligible
+        })
+}
+
 /// Whether `class` is a trial draft's own class as it was planned: its code,
 /// in the quarters (1 to 4) the draft is planned in, at the draft's weekly
-/// slots, the draft having some. The year plan and the adopting edit both
-/// judge by it.
-pub fn same_class(course: &Value, quarters: &BTreeSet<u8>, class: &Value) -> bool {
+/// slots, the draft having some.
+fn same_class(course: &Value, quarters: &BTreeSet<u8>, class: &Value) -> bool {
     let slots = draft_slots(course);
     !slots.is_empty()
         && text(class, "code") == text(course, "code")

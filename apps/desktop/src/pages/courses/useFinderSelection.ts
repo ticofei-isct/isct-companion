@@ -4,26 +4,31 @@ import type { FinderCourse } from "../../lib/course-query";
 import type { FinderRowView } from "../../platform/finder-query";
 import type { Finder } from "./useFinder";
 
-/** Core's standing says a row is never added: passed already, or not one
- * this study profile may take. */
+/** Core's standing says a row is never added: its subject passed, planned
+ * already or awaiting its grade, or not one this study profile may take. */
 export const unavailable = (row: FinderRowView) =>
-  row.standing === "ineligible" || row.standing === "passed";
+  row.standing !== "open" &&
+  row.standing !== "clash" &&
+  row.standing !== "placed";
 
-/** An add or undo the row shows before Core confirms it. `after` is the
- * last request sent when it settled; a page sent later is authoritative. */
+/** The row's subject is on the record or plan already. */
+export const taken = (row: FinderRowView) =>
+  row.standing === "passed" ||
+  row.standing === "planned" ||
+  row.standing === "awaiting";
+
+/** An add the row shows before Core confirms it. `after` is the last
+ * request sent when it settled; a page sent later is authoritative. */
 type Mark = { placed: boolean; saving: boolean; after: number };
 
 export function useFinderSelection(
   finder: Finder,
   add: (rows: FinderRowView[]) => Promise<unknown>,
-  /** Answers whether the add was taken back; a refusal is already shown. */
-  undo: () => Promise<boolean>,
 ) {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Map<string, FinderRowView>>(
     () => new Map(),
   );
-  const [lastAdded, setLastAdded] = useState<FinderCourse[] | null>(null);
   const [marks, setMarks] = useState<Map<string, Mark>>(() => new Map());
   const [mutating, setMutating] = useState(false);
   const placed = (row: FinderRowView) => {
@@ -71,7 +76,6 @@ export function useFinderSelection(
     try {
       await add(rows);
       mark(courses, { placed: true, saving: false, after: finder.issued() });
-      setLastAdded(courses);
       setSelected((current) => {
         const next = new Map(current);
         courses.forEach((course) => next.delete(course.id));
@@ -87,27 +91,6 @@ export function useFinderSelection(
   const addSelected = () => {
     if (!chosen.length) return;
     void addCourses(chosen);
-  };
-  const undoLast = async () => {
-    if (!lastAdded || mutating) return;
-    const courses = lastAdded;
-    setMutating(true);
-    setError("");
-    mark(courses, { placed: false, saving: false, after: Infinity });
-    try {
-      const undone = await undo();
-      mark(courses, {
-        placed: !undone,
-        saving: false,
-        after: finder.issued(),
-      });
-      if (undone) setLastAdded(null);
-    } catch (reason) {
-      mark(courses, { placed: true, saving: false, after: finder.issued() });
-      setError(errorText(reason));
-    } finally {
-      setMutating(false);
-    }
   };
 
   const addPasted = (rows: FinderRowView[]) =>
@@ -126,7 +109,6 @@ export function useFinderSelection(
     addPasted,
     clearSelected,
     mutating,
-    lastAdded,
     placed,
     saving,
     toggle,
@@ -135,6 +117,5 @@ export function useFinderSelection(
     chosenClashes,
     addCourses,
     addSelected,
-    undoLast,
   };
 }

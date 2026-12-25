@@ -27,6 +27,7 @@ mod matching;
 mod personal;
 mod required;
 mod source;
+mod subject_plan;
 mod year_plan;
 
 pub use catalog::{FinderCatalog, FinderDepartment};
@@ -37,7 +38,9 @@ pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
 pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
-pub use year_plan::{same_class, year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest};
+pub use year_plan::{
+    takes_over_trial, year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest,
+};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -323,8 +326,8 @@ pub fn page(
             .collect::<Vec<_>>();
         paste_handled = codes.len() >= 2;
         let courses = || catalog.courses.iter();
+        let quarter = format!("{}Q", personal.quarter);
         for code in codes.into_iter().filter(|_| paste_handled) {
-            let quarter = request.term.rsplit('-').next().unwrap_or("");
             let found = courses()
                 .find(|c| {
                     text(&c.course, "code") == code

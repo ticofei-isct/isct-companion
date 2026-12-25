@@ -1,17 +1,12 @@
 use super::*;
 use app_rules::{
-    finder::same_class,
+    finder::takes_over_trial,
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
-    schedule::{
-        course_scope::PlanState,
-        plan_rows::{plan_rows, OfferingId},
-    },
+    schedule::{course_scope::PlanState, plan_rows::plan_rows},
     text::locale::ContentLanguage,
     workspace::{
         records::{string, visible_by_id},
-        study_profile::{
-            catalog_course_eligibility, ineligibility_message, CourseEligibilityStatus,
-        },
+        study_profile::{catalog_course_eligibility, ineligibility_message},
     },
 };
 
@@ -59,11 +54,12 @@ pub(super) fn replace_catalog_plan(
         .next()
         .ok_or("the catalog offering was not planned")?
         .course_id;
-    let year = &to_term_id[..5];
+    let year = validate_term(to_term_id)?.year;
+    let same_year = validate_term(term_id)?.year == year;
     let carried = removed
         .first()
         .map(PlanState::of)
-        .filter(|state| term_id.starts_with(year) || *state == PlanState::Candidate);
+        .filter(|state| same_year || *state == PlanState::Candidate);
     if let Some(state) = carried {
         let plans = write.rows("plan_items")?;
         let plans = plans.iter().filter(|row| row["offeringId"] == offering_id);
@@ -91,9 +87,9 @@ pub(super) fn replace_catalog_plan(
 
 /// Makes a trial draft of the year of `term_id`, planned from an earlier
 /// year's offering, a draft of `offering_id`, its own class of that year
-/// (`same_class`), keeping its state and note (`replace_catalog_plan`).
-/// The plan is checked again here: a draft gone, changed since, or a class
-/// that no longer matches or that the person may not take is left as it is
+/// (`takes_over_trial`), keeping its state and note (`replace_catalog_plan`).
+/// The plan is checked again here by the year plan's own rule: a draft gone,
+/// changed since, or a class that no longer takes it over is left as it is
 /// for them to look at, and the rest of the edit goes on.
 pub(super) fn adopt_trial_plan(
     write: &WorkspaceWrite<'_, '_>,
@@ -121,18 +117,10 @@ pub(super) fn adopt_trial_plan(
         .offering
         .is_some_and(|from| i32::from(from.year()) < year);
     let quarters = drafts.iter().map(|draft| draft.term.quarter).collect();
-    let eligible = catalog_plan_terms(&class, term_id).iter().all(|term| {
-        catalog_course_eligibility(current, term, &class).status
-            != CourseEligibilityStatus::Ineligible
-    });
-    if !trial
-        || OfferingId::parse(&offering_id).map(|id| i32::from(id.year())) != Some(year)
-        || !same_class(course, &quarters, &class)
-        || !eligible
-    {
+    let draft_term = first.term_id;
+    if !trial || !takes_over_trial(current, course, &quarters, draft_term, &class) {
         return Ok(());
     }
-    let draft_term = first.term_id;
     replace_catalog_plan(
         write,
         current,

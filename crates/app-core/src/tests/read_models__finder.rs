@@ -236,29 +236,59 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
 
     // Results are grouped by how they stand, what clashes before what is on
-    // the timetable, and a subject passed already shows last, never to add.
-    let mut passed = drafts("2026-3Q", &[("202602444", "2026-3Q")]);
+    // the timetable. A subject planned in another quarter, one taken in a
+    // quarter that is over and awaiting its grade, and one passed already
+    // come after, never to add; the first two name their quarters.
+    let mut passed = drafts(
+        "2026-3Q",
+        &[
+            ("202602444", "2026-3Q"),
+            ("202602404", "2026-4Q"),
+            ("202602421", "2026-1Q"),
+        ],
+    );
     passed["grades"] = json!([{"id":"g","code":science("202602451")["code"],"result":"80"}]);
+    passed["memberships"] = json!([{"id":"m","courseId":"202602421","termId":"2026-1Q"}]);
     let page = finder_page(
         &passed,
-        ["202602451", "202602444", "202602427"]
-            .map(science)
-            .to_vec(),
+        [
+            "202602451",
+            "202602444",
+            "202602427",
+            "202602404",
+            "202602421",
+        ]
+        .map(science)
+        .to_vec(),
         SubjectIndex::default(),
         serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap(),
     )
     .unwrap();
-    let standing = |row: &FinderRowView| (text(&row.course, "id").to_owned(), row.standing);
+    let standing = |row: &FinderRowView| {
+        let id = text(&row.course, "id").to_owned();
+        (id, row.standing, row.terms.clone())
+    };
+    let none = Vec::<String>::new;
     assert_eq!(
         page.rows.iter().map(standing).collect::<Vec<_>>(),
         [
-            ("202602427".into(), RowStanding::Clash),
-            ("202602444".into(), RowStanding::Placed),
-            ("202602451".into(), RowStanding::Passed),
+            ("202602427".into(), RowStanding::Clash, none()),
+            ("202602444".into(), RowStanding::Placed, none()),
+            (
+                "202602404".into(),
+                RowStanding::Planned,
+                vec!["2026-4Q".into()]
+            ),
+            (
+                "202602421".into(),
+                RowStanding::Awaiting,
+                vec!["2026-1Q".into()]
+            ),
+            ("202602451".into(), RowStanding::Passed, none()),
         ]
     );
     let counts: Vec<_> = page.standings.iter().map(|group| group.count).collect();
-    assert_eq!(counts, [1, 1, 1]);
+    assert_eq!(counts, [1, 1, 1, 1, 1]);
 }
 
 /// A year with nothing published is planned from the one before: an empty 2027
@@ -929,6 +959,7 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     let elective = |state: &str| {
         let mut workspace = workspace.clone();
         workspace["planItems"][1]["state"] = json!(state);
+        let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
         let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
         let course = found.electives.iter().find(|row| row.code == "TSE.A208");
         let status = serde_json::to_value(course.unwrap().status).unwrap();

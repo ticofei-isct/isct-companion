@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { notify } from "../../components/notifications/notify";
 import { t, type MessageKey } from "../../i18n";
 import type {
@@ -21,7 +21,7 @@ import {
 } from "../../platform/finder-query";
 import { useCoreView } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
-import { editPlan, stepPlan } from "../../store/plan-edits";
+import { editPlan } from "../../store/plan-edits";
 import { termLabel, termYear } from "../../lib/academic";
 
 /** What the quarters of `term`'s year add up to, for the credits bar, the
@@ -99,8 +99,6 @@ export function usePlanActions(
   term: string,
 ) {
   const [busy, setBusy] = useState(false);
-  // The finder's own Undo takes back its last add, and only that.
-  const finderStep = useRef<number | null>(null);
   const step = async (edit: PlanEdit, message?: string) => {
     setBusy(true);
     try {
@@ -136,13 +134,8 @@ export function usePlanActions(
     busy,
     /** Plans the rows in `termId` (the quarter on screen unless another
      * year is chosen); each lands in its own quarters of that year. */
-    add: async (rows: FinderRowView[], termId = term) => {
-      finderStep.current = await added(rows, termId, addedText(rows, termId));
-    },
-    // An add that changed nothing has no step: there is nothing to take
-    // back, and an Undo of the top step would take back another edit.
-    undoAdd: async () =>
-      finderStep.current !== null && stepPlan(mutate, true, finderStep.current),
+    add: (rows: FinderRowView[], termId = term) =>
+      added(rows, termId, addedText(rows, termId)),
     addRequired: (rows: FinderRowView[]) =>
       added(rows, term, t("courses.required.added", { count: rows.length })),
     remove: (courseId: string, termId = term, then?: () => void) =>

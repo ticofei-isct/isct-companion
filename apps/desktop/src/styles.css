@@ -2308,7 +2308,7 @@ fieldset.sheetCol {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .finderRow.placed .finderMain,
-.finderRow.passed .finderMain {
+.finderRow.taken .finderMain {
   opacity: 0.6;
 }
 /* Each group of results by how it stands opens with its name and count. */
