@@ -1864,7 +1864,8 @@ terms: Array<string>,
 /**
  * The subjects of which one class is planned, so picking this class
  * drops a pick of another (`SubjectIndex::one_class_of`); none for a
- * half-credit class, two of which make the credit.
+ * wellness practical's class, which counts in pairs and stays open
+ * whatever another class of it is.
  */
 oneClassOf: Array<string>, };
 

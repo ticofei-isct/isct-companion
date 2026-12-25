@@ -790,10 +790,10 @@ fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
 
 /// A wellness practical's class is half a credit: any two of a year make
 /// one, whatever their names, one alone earns nothing and is flagged, and
-/// the group's lecture stays a whole credit in one quarter, so another class
-/// of the practical stays open to add beside one planned. A class attended
-/// without registering earns nothing, and a new draft of a quarter that has
-/// begun starts as one.
+/// the group's lecture stays a whole credit in one quarter. A practical's
+/// class stays open to add whether another is planned or passed. A class
+/// attended without registering earns nothing, and a new draft of a quarter
+/// that has begun starts as one.
 #[test]
 fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     use crate::workspace::{tests::mutate, PlanEdit, WorkspaceIntent, WorkspaceService};
@@ -830,12 +830,21 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
         .map(|class| class.term_id.as_str())
         .collect();
     assert_eq!(unpaired, ["2026-1Q"]);
-    // The practical's other class is not planned by the first: the two make
-    // its credit. The lecture is the one class of its subject.
+    // Neither a class of the practical planned nor one passed keeps another
+    // from being added: classes count in pairs. The lecture is the one class
+    // of its subject.
+    let service = WorkspaceService::new(store.clone());
+    let mut passed = (*service.read_back().unwrap().workspace).clone();
+    passed["grades"] = json!([{"id":"g","code":"LAW.W121-01","result":"80",
+        "completed":"2025","quarter":"1Q"}]);
     let search = json!({"year":2026,"term":"2026-1Q"});
-    let page = cache
-        .query(&store, serde_json::from_value(search).unwrap())
-        .unwrap();
+    let page = finder_page(
+        &passed,
+        offerings.to_vec(),
+        SubjectIndex::default(),
+        serde_json::from_value(search).unwrap(),
+    )
+    .unwrap();
     let row = |id: &str| page.rows.iter().find(|row| text(&row.course, "id") == id);
     let other = row("202600014").unwrap();
     assert_eq!(
@@ -851,7 +860,6 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
 
     // The lecture attended without registering earns nothing, and stays on
     // the timetable as a class held.
-    let service = WorkspaceService::new(store.clone());
     let workspace = service.read_back().unwrap().workspace;
     let lecture = workspace["planItems"]
         .as_array()

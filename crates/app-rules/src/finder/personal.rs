@@ -190,14 +190,13 @@ impl FinderPersonal {
         let on_plan = catalog
             .courses
             .iter()
+            // A wellness practical's class is a rule of its own: classes
+            // count in pairs, so one passed, planned or awaiting its grade
+            // leaves every other class open.
+            .filter(|c| !c.one_class_of().is_empty())
             .filter_map(|c| {
                 let plan = plans.of(c.subjects());
                 let (standing, terms) = plan.standing()?;
-                // Another class of a half-credit subject completes its
-                // credit: one planned or awaiting leaves the rest open.
-                if standing != RowStanding::Passed && c.one_class_of().is_empty() {
-                    return None;
-                }
                 Some((text(&c.course, "id").to_owned(), (standing, terms.to_vec())))
             })
             .collect();

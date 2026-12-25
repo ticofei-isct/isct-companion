@@ -2863,14 +2863,14 @@ fieldset.sheetCol {
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-/* Under the timetable's title row: the quarter shown, its credits and what
-   to add to it. The page measures its own width (container `schedule`), so
-   the bar follows the window and the sidebar, not the screen.
-   - Wide: one row; every action in words.
+/* Under the timetable's title row, two rows that keep their height: the
+   quarter shown with its credits and what to look at (clashes, a practical
+   without a pair) beside the picker, where there is room for them to come
+   and go, and the actions under them, to the right. The page measures its
+   own width (container `schedule`), so the bar follows the window and the
+   sidebar, not the screen.
    - Below 1240px: refresh, export and the weekly event (`foldEarly`) fold
-     into their icons, which keeps one row at a full laptop window.
-   - Narrower: the picker keeps its own row and the actions wrap under it,
-     to the right.
+     into their icons.
    - Half a screen (below 700px): the other actions (`foldLate`) fold too,
      the credits keep only their numbers and the intensive lane its short
      name. A folded action keeps its words as its name and hint. */
@@ -2879,12 +2879,18 @@ fieldset.sheetCol {
 }
 .timetableBar {
   display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.timetableBarRow {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-5);
   min-width: 0;
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--line);
 }
 .timetableBarEnd {
   display: flex;

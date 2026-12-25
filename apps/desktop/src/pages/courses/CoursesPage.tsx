@@ -242,16 +242,33 @@ function CoursesBody({
           {t("common.timetable")}
         </h1>
       </TitleRow>
-      {/* The page's tools: the quarter shown, its credits, refreshing and
-          exporting it, and what to add to it. The title row only names it. */}
+      {/* The page's tools: the quarter shown with its credits and what to
+          look at, then refreshing and exporting it and what to add to it.
+          The title row only names it. */}
       <div className="timetableBar">
-        <YearQuarterPicker
-          terms={terms}
-          selected={term}
-          current={currentTerm}
-          onSelect={selectTerm}
-          onAdd={canEdit ? addTerm : undefined}
-        />
+        <div className="timetableBarRow">
+          <YearQuarterPicker
+            terms={terms}
+            selected={term}
+            current={currentTerm}
+            onSelect={selectTerm}
+            onAdd={canEdit ? addTerm : undefined}
+          />
+          <div className="timetableBarEnd">
+            {conflictCount > 0 && (
+              <Tag
+                component="button"
+                tone="danger"
+                className="conflictBadge"
+                title={t("courses.clashGroups.open")}
+                onClick={unfolding(openClashes)}
+              >
+                {t("courses.conflictsCount", { count: conflictCount })}
+              </Tag>
+            )}
+            {academic}
+          </div>
+        </div>
         <div className="timetableBarEnd">
           {refreshSchedule && (
             <Tooltip label={t("courses.refreshTimetable")}>
@@ -306,23 +323,10 @@ function CoursesBody({
               {t("courses.readOnly")}
             </Badge>
           )}
-          {conflictCount > 0 && (
-            <Tag
-              component="button"
-              tone="danger"
-              className="conflictBadge"
-              title={t("courses.clashGroups.open")}
-              onClick={unfolding(openClashes)}
-            >
-              {t("courses.conflictsCount", { count: conflictCount })}
-            </Tag>
-          )}
-
           <TimetableExportButton
             term={term}
             available={overview.term === term && overview.range !== null}
           />
-          {academic}
           {removable && canEdit && (
             <UiButton
               className="button danger"
