@@ -12,7 +12,11 @@ use app_rules::{
         FinderPage, FinderRequest, RequiredCourses, RequiredCoursesRequest, YearChoices, YearPlan,
         YearPlanRequest,
     },
-    views::{query::WorkspaceQuery, widgets::WidgetDestination},
+    schedule::registration::SemesterRegistration,
+    views::{
+        query::{WorkspaceQuery, WorkspaceQueryResult},
+        widgets::WidgetDestination,
+    },
 };
 use std::sync::Arc;
 
@@ -46,6 +50,25 @@ impl Core {
     /// where each draft can move.
     pub fn year_choices(&self, request: YearPlanRequest) -> Result<YearChoices, ReadModelError> {
         self.finder.year_choices(&self.store, request)
+    }
+
+    /// Registering the semester of `term` on 教務Web, read from the store
+    /// now rather than taken from what a shell last showed: what starts
+    /// adding courses checks the clashes as they are.
+    pub fn semester_registration(
+        &self,
+        term: String,
+    ) -> Result<SemesterRegistration, ReadModelError> {
+        let answer = schedule::answer(
+            &self.store,
+            vec![WorkspaceQuery::SemesterRegistration { term }],
+        )?;
+        match answer.values.into_iter().next() {
+            Some(WorkspaceQueryResult::SemesterRegistration(found)) => Ok(found),
+            _ => Err(ReadModelError::InvalidInput(
+                "The semester registration did not answer.".into(),
+            )),
+        }
     }
 
     /// Builds the course finder for the quarter the planner opens on, which

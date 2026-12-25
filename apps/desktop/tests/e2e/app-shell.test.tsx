@@ -117,7 +117,7 @@ const baseHandle: Handle = (command, args) => {
     case "configure_school_web_policy":
     case "set_school_web_zoom":
     case "set_school_web_bounds":
-    case "set_kyomu_guide":
+    case "end_kyomu_guide":
     case "reload_school_web":
     case "navigate_school_web":
     case "school_web_back":

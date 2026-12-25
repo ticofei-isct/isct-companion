@@ -107,6 +107,7 @@ codes! {
     MatrixScanEnded => "matrix-scan-ended",
     MatrixUnreadable => "matrix-unreadable",
     GuideTooManyCourses => "guide-too-many-courses",
+    RegistrationClashes => "registration-clashes",
     LogsUnavailable => "logs-unavailable",
     LmsNotEnrolled => "lms-not-enrolled",
     SubmissionUnsupported => "submission-unsupported",

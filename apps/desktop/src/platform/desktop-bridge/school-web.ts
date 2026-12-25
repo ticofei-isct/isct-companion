@@ -19,13 +19,6 @@ export type DownloadEvent = {
 };
 /** One extractor result from LMS or one 教務Web page. */
 
-type KyomuGuideItem = {
-  offeringId: string;
-  code: string;
-  title: string;
-  day?: number;
-  slot: string;
-};
 /** Why a school page did not load, as Core reports it. */
 export type SchoolLoadFailure =
   | "offline"
@@ -238,8 +231,11 @@ export interface SchoolWebBridge {
   onSchoolDownload?(callback: (event: SchoolDownloadEvent) => void): () => void;
   /** Locates a file saved to Downloads this session; false for unknown or moved files. */
   revealDownload?(path: string): Promise<boolean>;
-  /** Shows (or clears, with `[]`) the registration queue on 教務Web pages. */
-  setKyomuGuide?(items: KyomuGuideItem[]): Promise<boolean>;
+  /** Core starts adding the chosen courses of `term`'s semester on the
+   * 教務Web pages opened next; it refuses a semester that still clashes. */
+  registerSemester?(term: string): Promise<boolean>;
+  /** Ends a registration: 教務Web pages are left alone again. */
+  endKyomuGuide?(): Promise<boolean>;
 }
 
 export function schoolWebCommands(
@@ -334,7 +330,8 @@ export function schoolWebCommands(
         callback,
       ),
     revealDownload: (path) => booleanCommand("reveal_download", { path }),
-    setKyomuGuide: (items) => booleanCommand("set_kyomu_guide", { items }),
+    registerSemester: (term) => booleanCommand("register_semester", { term }),
+    endKyomuGuide: () => booleanCommand("end_kyomu_guide"),
     configureSchoolWebPolicy: (policy) =>
       booleanCommand("configure_school_web_policy", { policy }),
   };

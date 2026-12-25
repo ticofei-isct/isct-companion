@@ -237,6 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-rules/src/views/lecture_list.rs",
         "../../app-rules/src/schedule/calendar.rs",
         "../../app-rules/src/schedule/occurrence/mod.rs",
+        "../../app-rules/src/schedule/clashes.rs",
+        "../../app-rules/src/schedule/registration.rs",
         "../../app-rules/src/schedule/alternation.rs",
         "../../app-rules/src/schedule/tasks.rs",
         "../../app-rules/src/views/assignment_board.rs",

@@ -3,6 +3,7 @@ import { t } from "../../i18n";
 import type {
   ClashGroup,
   ClashMember,
+  ClashSlot,
   PlanMove,
 } from "../../generated/persistence";
 import { DAYS } from "../../lib/course-query";
@@ -70,6 +71,20 @@ function Member({
   );
 }
 
+/** Where courses clash: each quarter, day and time they meet at once. */
+export function ClashSlots({ slots }: { slots: ClashSlot[] }) {
+  return (
+    <div className="clashSlots">
+      {slots.map((slot) => (
+        <Tag key={`${slot.termId}-${slot.day}-${slot.startTime}`} tone="danger">
+          {termQuarter(slot.termId)} {DAYS[slot.day - 1]} {slot.startTime}–
+          {slot.endTime}
+        </Tag>
+      ))}
+    </div>
+  );
+}
+
 const titleOf = (group: ClashGroup, courseId: string) =>
   group.members.find((member) => member.courseId === courseId)?.title ?? "";
 
@@ -109,17 +124,7 @@ export function ClashPanel({
             key={`${group.slots[0]!.termId}:${group.members.map((member) => member.courseId ?? member.title).join(":")}`}
             className="clashGroup"
           >
-            <div className="clashSlots">
-              {group.slots.map((slot) => (
-                <Tag
-                  key={`${slot.termId}-${slot.day}-${slot.startTime}`}
-                  tone="danger"
-                >
-                  {termQuarter(slot.termId)} {DAYS[slot.day - 1]}{" "}
-                  {slot.startTime}–{slot.endTime}
-                </Tag>
-              ))}
-            </div>
+            <ClashSlots slots={group.slots} />
             {group.inseparable.map(([first, second]) => (
               <p key={`${first}:${second}`} className="clashInseparable">
                 {t("courses.clashGroups.inseparable", {

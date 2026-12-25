@@ -5,7 +5,7 @@ use crate::{
 };
 use app_core::{
     error::ErrorCode,
-    school::{GuideItem, SchoolSite, SchoolWebEntry, SchoolWebPage},
+    school::{SchoolSite, SchoolWebEntry, SchoolWebPage},
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -225,17 +225,36 @@ pub(crate) fn set_school_web_zoom(
     controller.set_zoom(site, scale)
 }
 
+/// Starts adding the chosen courses of `term`'s semester on 教務Web, read
+/// from Core now; a semester that still clashes is refused. The person
+/// confirms the registration (本登録) on 教務Web themselves.
 #[tauri::command]
-pub(crate) fn set_kyomu_guide(
+pub(crate) async fn register_semester(
     webview: tauri::Webview,
+    app: tauri::AppHandle,
     controller: tauri::State<'_, SchoolWebController>,
-    items: Vec<GuideItem>,
+    term: String,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
+    let core = crate::core_ports::core(&app);
+    let registration = crate::run_read_command(move || {
+        core.semester_registration(term).map_err(CommandError::from)
+    })
+    .await?;
     controller
         .engine
-        .set_guide(items)
+        .register_semester(&registration)
         .map_err(CommandError::from)
+}
+
+/// Ends a registration when the person leaves 教務Web.
+#[tauri::command]
+pub(crate) fn end_kyomu_guide(
+    webview: tauri::Webview,
+    controller: tauri::State<'_, SchoolWebController>,
+) -> Result<bool, CommandError> {
+    require_local_main(&webview)?;
+    Ok(controller.engine.end_guide())
 }
 
 #[cfg(test)]

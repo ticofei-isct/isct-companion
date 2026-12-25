@@ -27,8 +27,8 @@ pub use app_infra::web_view::{attachment_shown_in_place, browsing_url, download_
 pub use app_school::browser::identity_pages;
 pub use app_school::{
     browser::{
-        browsing_target, kyomu_guide::GuideItem, SchoolBrowserEngine, SchoolBrowserError,
-        SchoolOtpIntent, SchoolWebEntry, SchoolWebPage, SchoolWebResult, SchoolWebTarget,
+        browsing_target, SchoolBrowserEngine, SchoolBrowserError, SchoolOtpIntent, SchoolWebEntry,
+        SchoolWebPage, SchoolWebResult, SchoolWebTarget,
     },
     session::address::is_school_domain,
 };

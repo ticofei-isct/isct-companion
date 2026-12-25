@@ -100,7 +100,7 @@ struct State {
     views: Views<SchoolSite, Signing, Visit>,
     otp: Option<otp::Enrollment>,
     customizations: HashMap<SchoolSite, SchoolPageCustomization>,
-    guide: Vec<crate::browser::kyomu_guide::GuideItem>,
+    guide: crate::browser::kyomu_guide::Guide,
     submission: Option<super::submission::PendingSubmission>,
     /// The upload a page took, until it ends or the page goes.
     active_submission: Option<uploads::ActiveSubmission>,
@@ -236,14 +236,21 @@ impl SchoolBrowserEngine {
         self.0.hand_in_left.guard().replace(hook);
     }
 
-    pub fn set_guide(
+    /// Starts adding `registration`'s chosen courses on 教務Web, the pages
+    /// opened from now on; a semester that still clashes is refused.
+    pub fn register_semester(
         &self,
-        items: Vec<crate::browser::kyomu_guide::GuideItem>,
+        registration: &app_rules::schedule::registration::SemesterRegistration,
     ) -> Result<bool, SchoolBrowserError> {
-        let items = crate::browser::kyomu_guide::validate(items)
-            .map_err(|error| SchoolBrowserError::InvalidInput(error.to_string()))?;
-        self.0.state.guard().guide = items;
+        let guide = crate::browser::kyomu_guide::semester_guide(registration)?;
+        self.0.state.guard().guide = guide;
         Ok(true)
+    }
+
+    /// Ends a registration: 教務Web pages opened from now on are left alone.
+    pub fn end_guide(&self) -> bool {
+        self.0.state.guard().guide = Default::default();
+        true
     }
 
     #[cfg(test)]

@@ -129,7 +129,7 @@ export function useShellRoutes(
       .then(() => {
         if (cancelled) return;
         if (page === "web") {
-          void desktopBridge?.setKyomuGuide?.([]).catch(() => undefined);
+          void desktopBridge?.endKyomuGuide?.().catch(() => undefined);
         }
         blocker.proceed();
       })

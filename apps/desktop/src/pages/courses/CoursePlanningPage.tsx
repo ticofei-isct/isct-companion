@@ -1,10 +1,7 @@
 import { refresh } from "../../platform/sync-intents";
-import { termQuarter, termYear } from "../../lib/academic";
+import { termYear } from "../../lib/academic";
 import { pageProgress, runsFor } from "../../platform/sync";
-import {
-  scheduleQuery,
-  type WorkspaceOverview,
-} from "../../platform/core-query";
+import { type WorkspaceOverview } from "../../platform/core-query";
 import { useFinder } from "./useFinder";
 import { addBlock } from "./FinderParts";
 import type { FinderRowView } from "../../platform/finder-query";
@@ -21,6 +18,7 @@ import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { ClashPanel } from "./ClashPanel";
+import { RegistrationPanel } from "./RegistrationPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
 import { TrialNotice } from "./TrialNotice";
@@ -117,6 +115,8 @@ export function CoursePlanningPage({
   // The year's clashes, over the syllabus panel and under a course opened
   // from them.
   const [clashesOpen, setClashesOpen] = useState(false);
+  // Registering the semester on screen, under the same panels.
+  const [registering, setRegistering] = useState(false);
   const [addingRequired, setAddingRequired] = useState(false);
   // Core's answer for the class open in the panel: its row as it stands
   // now, in the results or not. Until the finder has it for this quarter,
@@ -175,6 +175,7 @@ export function CoursePlanningPage({
     // With a course open on the right, an empty cell just closes it.
     if (panelCourseId) return setPanelCourseId(null);
     if (clashesOpen) return setClashesOpen(false);
+    if (registering) return setRegistering(false);
     const name = FINDER_DAYS[day - 1];
     if (name)
       pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
@@ -329,39 +330,17 @@ export function CoursePlanningPage({
       termId: term,
     });
   const refreshKyomu = () => refresh({ kind: "site", site: "kyomu" });
-  /** Opens 教務Web registration with this quarter's timetable as a queue:
-   * its registered and chosen courses, as Core picks them (not candidates,
-   * nor classes sat in on). */
-  const openRegistration = async (term: TermId) => {
-    const quarter = termQuarter(term);
-    const items = (
-      await scheduleQuery<Course[]>({ kind: "registrationCourses", term })
-    )
-      .filter((course) => course.code)
-      .map((course) => {
-        const meeting = course.meetings.find(
-          (item) => item.days.length && item.periods.length,
-        );
-        const day = meeting?.days[0];
-        return {
-          offeringId: /^\d{9}$/.test(course.offeringId ?? "")
-            ? course.offeringId!
-            : "",
-          code: course.code.slice(0, 32),
-          title: course.title.slice(0, 200),
-          day,
-          slot:
-            meeting && day
-              ? `${quarter} ${FINDER_DAYS[day - 1]}${Math.min(...meeting.periods)}-${Math.max(...meeting.periods)}`
-              : `${quarter} ${t("timetable.intensiveUnscheduled")}`,
-        };
-      })
-      .slice(0, 40);
+  /** Has Core start adding the semester's chosen courses on 教務Web, then
+   * opens its registration page. Core refuses a semester that still
+   * clashes, and the page stays closed. */
+  const registerSemester = async (term: TermId) => {
     try {
-      await desktopBridge?.setKyomuGuide?.(items);
+      await desktopBridge?.registerSemester?.(term);
     } catch (error) {
       notify.error(error);
+      return;
     }
+    setRegistering(false);
     openWeb(KYOMU_REGISTRATION);
   };
   const timetablePage = (
@@ -519,7 +498,7 @@ export function CoursePlanningPage({
               }}
             />
           ) : (
-            clashesOpen && (
+            (clashesOpen && (
               <ClashPanel
                 term={courseTerm}
                 readOnly={readOnly}
@@ -527,7 +506,18 @@ export function CoursePlanningPage({
                 close={() => setClashesOpen(false)}
                 openCourse={(courseId) => setPanelCourseId(courseId)}
               />
-            )
+            )) ||
+            (registering && (
+              <RegistrationPanel
+                term={courseTerm}
+                close={() => setRegistering(false)}
+                openClashes={() => {
+                  setRegistering(false);
+                  setClashesOpen(true);
+                }}
+                register={() => registerSemester(courseTerm)}
+              />
+            ))
           )
         }
         currentTerm={currentTerm}
@@ -604,8 +594,12 @@ export function CoursePlanningPage({
         }
         pullProgress={timetableProgress}
         register={
-          desktopBridge?.setKyomuGuide
-            ? (term) => void openRegistration(term)
+          desktopBridge?.registerSemester
+            ? () => {
+                setPanelCourseId(null);
+                setClashesOpen(false);
+                setRegistering(true);
+              }
             : undefined
         }
         academic={

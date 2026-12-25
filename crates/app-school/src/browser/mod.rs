@@ -186,6 +186,8 @@ pub enum SchoolBrowserError {
     SignOutIncomplete,
     #[error("The school browser has stopped.")]
     Stopped,
+    #[error(transparent)]
+    Guide(#[from] kyomu_guide::GuideError),
 }
 
 impl app_rules::error::Coded for SchoolBrowserError {
@@ -198,6 +200,7 @@ impl app_rules::error::Coded for SchoolBrowserError {
             // Said where to finish it: the web page shows it, not Settings.
             Self::SignOutIncomplete => C::WebSignOutIncomplete,
             Self::Stopped => C::Stopped,
+            Self::Guide(error) => app_rules::error::Coded::code(error),
         }
     }
 }

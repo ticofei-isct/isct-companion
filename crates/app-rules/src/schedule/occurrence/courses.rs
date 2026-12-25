@@ -4,7 +4,7 @@ use super::contracts::{Occurrence, OccurrenceKind};
 use super::times::meeting_clock;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::class_room::school_room;
-use crate::schedule::course_scope::{placements, plan_states, PlanState};
+use crate::schedule::course_scope::placements;
 use crate::workspace::colors::display_color;
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text, text_or_empty, visible};
@@ -62,21 +62,6 @@ pub fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
                 *meetings = covering_meetings(meetings, &clock);
             }
             course
-        })
-        .collect()
-}
-
-/// The courses of `term`'s timetable that 教務Web registration takes: the
-/// registered ones and the chosen drafts. A draft kept as a candidate is only
-/// being weighed, and a class sat in on is held without registering.
-pub fn registration_courses(workspace: &Value, term: &str) -> Vec<Value> {
-    let states = plan_states(workspace, term);
-    scheduled_courses(workspace, term)
-        .into_iter()
-        .filter(|course| {
-            text(course, "id")
-                .and_then(|id| states.get(id))
-                .is_none_or(|state| *state == PlanState::Planned)
         })
         .collect()
 }

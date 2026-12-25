@@ -428,7 +428,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         year_plan::QuarterPlan::decl(cfg),
         crate::schedule::credits::PlannedClass::decl(cfg),
         year_plan::ClashGroup::decl(cfg),
-        year_plan::ClashSlot::decl(cfg),
         year_plan::ClashMember::decl(cfg),
         year_plan::PlanMove::decl(cfg),
         year_plan::MoveTarget::decl(cfg),

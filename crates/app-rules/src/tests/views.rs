@@ -17,6 +17,7 @@ use crate::schedule::occurrence::{
     intensive_days, occurrences_on_date, planning_week, scheduled_courses, AgendaOptions, GridSlot,
     Occurrence, OccurrenceKind, SessionMark,
 };
+use crate::schedule::registration::semester_registration;
 use crate::schedule::reminders::{notification_plan, NotificationPlan, NotificationPriority};
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -1349,20 +1350,20 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
         .items
         .iter()
         .any(|item| item.key == "class:multi-weekly-0-2026-12-07");
-        let WorkspaceQueryResult::RegistrationCourses(registered) = query(
+        let WorkspaceQueryResult::SemesterRegistration(registration) = query(
             data,
             &SchoolReads::fixture(data),
-            WorkspaceQuery::RegistrationCourses {
+            WorkspaceQuery::SemesterRegistration {
                 term: "2026-4Q".into(),
             },
         )
         .unwrap() else {
-            panic!("registration courses expected")
+            panic!("a semester registration expected")
         };
         (
             today.hero.is_some() || !today.upcoming.is_empty(),
             reminded,
-            registered.len(),
+            registration.courses.len(),
         )
     };
     assert_eq!(seen(&drafted("planned")), (true, true, 1));
@@ -1388,6 +1389,9 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     assert_eq!(counted, [(0.0, 0), (0.0, 0), (1.0, 0), (1.0, 0)]);
     let placement = &placement_actions(&registered, "2026-4Q")["multi"];
     assert_eq!(placement.plan_state, None);
+    // 教務Web has it already: registering the semester adds nothing.
+    let semester = semester_registration(&registered, "2026-4Q").unwrap();
+    assert!(semester.courses.is_empty());
     // Withdrawn from in 4Q, it is a draft there again, in its own state: a
     // candidate, so the course's credits are all the registered 3Q's.
     registered["memberships"][1]["status"] = json!("withdrawn");
@@ -1396,6 +1400,124 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
         .quarters
         .map(|quarter| (quarter.chosen, quarter.candidates));
     assert_eq!(counted, [(0.0, 0), (0.0, 0), (2.0, 0), (0.0, 1)]);
+}
+
+#[test]
+fn a_semester_registers_its_chosen_courses_once_after_its_clashes() {
+    let mut data = multi_quarter_workspace();
+    data["currentTerm"] = json!("2026-3Q");
+    let course = |id: &str, term: &str, title: &str, code: &str, day: u8, times: [&str; 4]| {
+        json!({"id":id,"termId":term,"title":title,"code":code,"meetings":[{
+            "days":[day],"periods":[times[0].parse::<u8>().unwrap(),times[1].parse::<u8>().unwrap()],
+            "startTime":times[2],"endTime":times[3]}]})
+    };
+    let first = ["1", "2", "08:50", "10:30"];
+    data["courses"] = json!([
+        data["courses"][0].clone(),
+        course("sat-in", "2026-4Q", "Sat In", "ART.T101", 1, first),
+        course("weighed", "2026-4Q", "Weighed", "ART.T102", 1, first),
+        course(
+            "school",
+            "2026-3Q",
+            "School's",
+            "LAS.X101",
+            2,
+            ["3", "4", "10:45", "12:25"]
+        ),
+        course(
+            "afternoon",
+            "2026-3Q",
+            "Afternoon",
+            "LAS.X102",
+            2,
+            ["5", "6", "13:30", "15:10"]
+        ),
+        course("own", "2026-3Q", "Own", "", 3, first),
+    ]);
+    data["memberships"] =
+        json!([{"id":"m","courseId":"school","termId":"2026-3Q","status":"registered"}]);
+    let plans = data["planItems"].as_array_mut().unwrap();
+    // The afternoon course was planned from 2025's syllabus.
+    for (id, term, state, offering) in [
+        ("sat-in", "2026-4Q", "attending", ""),
+        ("weighed", "2026-4Q", "candidate", ""),
+        ("afternoon", "2026-3Q", "planned", "202530002"),
+        ("own", "2026-3Q", "planned", ""),
+    ] {
+        plans.push(json!({"id":format!("plan-{id}"),"termId":term,"courseId":id,"state":state,"offeringId":offering}));
+    }
+    // Between the school's course and the afternoon one, which do not meet.
+    data["events"] = json!([{"id":"club","termId":"2026-3Q","days":[2],"title":"Club","room":"","startTime":"12:00","endTime":"14:00"}]);
+
+    // Either quarter names the semester. Its chosen drafts are added once,
+    // the 3Q–4Q course too, with the offering its plan item names; 2025's
+    // offering is not 2026's, so the afternoon course goes by its code. The
+    // school's course is there already, a candidate is only weighed, a class
+    // sat in on is not registered and a course with no code is not the
+    // school's.
+    let semester = semester_registration(&data, "2026-4Q").unwrap();
+    assert_eq!(semester.terms, ["2026-3Q", "2026-4Q"]);
+    let courses: Vec<_> = semester
+        .courses
+        .iter()
+        .map(|course| {
+            (
+                course.code.as_str(),
+                course.offering_id.as_str(),
+                course.terms.join("+"),
+                course.day,
+                course.periods,
+            )
+        })
+        .collect();
+    assert_eq!(
+        courses,
+        [
+            (
+                "MTH.B301",
+                "202630001",
+                "2026-3Q+2026-4Q".into(),
+                Some(1),
+                Some([1, 2])
+            ),
+            ("LAS.X102", "", "2026-3Q".into(), Some(2), Some([5, 6])),
+        ]
+    );
+    // The class sat in on meets with the chosen course in 4Q: adding waits.
+    // The candidate on the same slot and the event between two courses that
+    // do not meet hold nothing back.
+    let clashes: Vec<_> = semester
+        .clashes
+        .iter()
+        .map(|clash| {
+            let slots: Vec<_> = clash
+                .slots
+                .iter()
+                .map(|slot| format!("{} {} {}", slot.term_id, slot.day, slot.start_time))
+                .collect();
+            (slots, clash.titles.clone())
+        })
+        .collect();
+    assert_eq!(
+        clashes,
+        [(
+            vec!["2026-4Q 1 08:50".to_owned()],
+            vec!["Long Course".to_owned(), "Sat In".to_owned()]
+        )]
+    );
+
+    // In 4Q, 3Q is over and takes no new course. Without the class sat in
+    // on, nothing clashes.
+    data["currentTerm"] = json!("2026-4Q");
+    data["planItems"][2]["deletedAt"] = json!("2026-12-01T00:00:00Z");
+    let semester = semester_registration(&data, "2026-3Q").unwrap();
+    let courses: Vec<_> = semester
+        .courses
+        .iter()
+        .map(|course| (course.code.as_str(), course.terms.clone()))
+        .collect();
+    assert_eq!(courses, [("MTH.B301", vec!["2026-4Q".to_owned()])]);
+    assert!(semester.clashes.is_empty());
 }
 
 /// A Monday with two classes, recent materials and assignments in every group.

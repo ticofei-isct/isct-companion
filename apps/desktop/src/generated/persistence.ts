@@ -1731,6 +1731,51 @@ hasExam: boolean, };
 
 export type ExamCourseList = { courses: Array<ExamCourse>, };
 
+export type ClashSlot = { termId: string, day: number, startTime: string, endTime: string, };
+
+export type SemesterRegistration = { 
+/**
+ * The semester's two quarters, 1Q and 2Q or 3Q and 4Q.
+ */
+terms: Array<string>, 
+/**
+ * The chosen drafts of the quarters not over yet, each once: what the
+ * app adds on 教務Web. A registered course is there already; a
+ * candidate is only weighed and a class sat in on is never registered.
+ */
+courses: Array<RegistrationCourse>, 
+/**
+ * The courses that meet at once in those quarters, registered, chosen
+ * and attending alike. Adding waits until there are none.
+ */
+clashes: Array<SemesterClash>, };
+
+export type RegistrationCourse = { courseId: string, 
+/**
+ * The nine-digit offering 教務Web lists it under that year; empty when
+ * unknown, as for a course planned from an earlier year's syllabus,
+ * which 教務Web finds by its code.
+ */
+offeringId: string, code: string, title: string, 
+/**
+ * The quarters of the semester it is chosen in.
+ */
+terms: Array<string>, 
+/**
+ * Its first weekly meeting: 1 = Monday; none for an intensive course.
+ */
+day: number | null, 
+/**
+ * The first and last period of that meeting.
+ */
+periods: [number, number] | null, };
+
+export type SemesterClash = { slots: Array<ClashSlot>, 
+/**
+ * The courses that meet at once.
+ */
+titles: Array<string>, };
+
 export type LectureCourse = { id: string, title: string, code: string, color: string, };
 
 export type LectureMeeting = { date: string, startTime: string, 
@@ -1786,13 +1831,13 @@ export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPe
 /**
  * A change to make to `draft` first; the view carries the result.
  */
-edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "registrationCourses", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "eventDraft", id: string, } | { "kind": "classRoom", key: string, } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
+edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "semesterRegistration", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "eventDraft", id: string, } | { "kind": "classRoom", key: string, } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
 /**
  * The colour the form picked, when it picks one.
  */
 color?: string, } | { "kind": "classGroups", today: string, } | { "kind": "records", fields: Array<string>, } | { "kind": "preferences" } | { "kind": "siteStyleSource", site: SchoolSite, } | { "kind": "studyProfile" };
 
-export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": unknown[] } | { "kind": "registrationCourses", "value": unknown[] } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
+export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": unknown[] } | { "kind": "semesterRegistration", "value": SemesterRegistration } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
 
 export type WorkspaceCommit = { 
 /**
@@ -2201,8 +2246,6 @@ export type ClashGroup = { slots: Array<ClashSlot>, members: Array<ClashMember>,
  */
 inseparable: Array<[string, string]>, };
 
-export type ClashSlot = { termId: string, day: number, startTime: string, endTime: string, };
-
 export type ClashMember = { 
 /**
  * None for a weekly event of the person's own.
@@ -2269,7 +2312,7 @@ boundsFrameId: number | null,
  */
 keyframeFrameId: number | null, readyCells: number, captureElapsedMs: number, timedOut: boolean, completedSamples: number, totalSamples: number, cells: Array<MatrixVote>, };
 
-export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "cloud-copy-missing" | "drive-sign-in-required" | "icloud-signed-out" | "icloud-restricted" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "agent-port-in-use" | "agent-client-setup" | "copy-failed" | "share-failed" | "open-failed" | "update-failed" | "wifi-missing" | "wifi-join-failed" | "wifi-still-closed" | "printer-receiver-failed" | "vpn-helper-failed" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
+export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "cloud-copy-missing" | "drive-sign-in-required" | "icloud-signed-out" | "icloud-restricted" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "agent-port-in-use" | "agent-client-setup" | "copy-failed" | "share-failed" | "open-failed" | "update-failed" | "wifi-missing" | "wifi-join-failed" | "wifi-still-closed" | "printer-receiver-failed" | "vpn-helper-failed" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "registration-clashes" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
 
 export type CoreFailure = { code: ErrorCode, params?: Record<string, string> | undefined, detail: string, };
 

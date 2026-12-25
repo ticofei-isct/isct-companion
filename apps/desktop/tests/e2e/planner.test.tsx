@@ -2121,6 +2121,120 @@ describe("a clashing course", () => {
   }, 60_000);
 });
 
+describe("registering a semester", () => {
+  it("starts adding on 教務Web only once Core finds the semester free of clashes", async () => {
+    const long = {
+      courseId: "long",
+      offeringId: "202630001",
+      code: "MTH.B301",
+      title: "Long Course",
+      terms: ["2026-3Q", "2026-4Q"],
+      day: 1,
+      periods: [1, 2],
+    };
+    const intensive = {
+      courseId: "intensive",
+      offeringId: "",
+      code: "LAS.A101",
+      title: "Intensive",
+      terms: ["2026-3Q"],
+      day: null,
+      periods: null,
+    };
+    let clashes: unknown[] = [
+      {
+        slots: [
+          { termId: "2026-4Q", day: 1, startTime: "08:50", endTime: "10:30" },
+        ],
+        titles: ["Long Course", "Sat In"],
+      },
+    ];
+    // Core reads the semester again when adding starts, and refuses one
+    // that clashes by then.
+    let refuse = true;
+    const mount = () =>
+      mountPlanner({
+        queries: {
+          ...plannerQueries(),
+          semesterRegistration: () => ({
+            terms: ["2026-3Q", "2026-4Q"],
+            courses: [long, intensive],
+            clashes,
+          }),
+        },
+        handle: finderHandler({ courses: [eligible] }, (command) => {
+          if (command !== "register_semester") return undefined;
+          return refuse
+            ? Promise.reject({
+                code: "registration-clashes",
+                detail: "The semester has clashes to settle.",
+              })
+            : true;
+        }),
+      });
+    const open = async () =>
+      click(
+        await required(
+          () =>
+            app!.host.querySelector<HTMLButtonElement>(
+              'button[aria-label="Register"]',
+            ),
+          "the Register button",
+        ),
+      );
+    const add = "Add on Kyomu Web ↗";
+
+    // A clash comes first: the panel offers only the way to settle it.
+    app = await mount();
+    await open();
+    await settled(() =>
+      expect(textOf(app!.host, ".coursePanel .clashGroup b")).toEqual([
+        "Long Course",
+        "Sat In",
+      ]),
+    );
+    expect(
+      buttonByText(app.host, "Resolve this year's conflicts"),
+    ).toBeTruthy();
+    expect(buttonByText(app.host, add)).toBeUndefined();
+    await app.unmount();
+
+    // Settled, it lists each course once, a 3Q–4Q one with both quarters.
+    clashes = [];
+    app = await mount();
+    await open();
+    await settled(() =>
+      expect(textOf(app!.host, ".coursePanel .clashMember small")).toEqual([
+        "MTH.B301",
+        "LAS.A101",
+      ]),
+    );
+    expect(
+      textOf(app.host, ".coursePanel .clashGroup > ul > li > small"),
+    ).toEqual(["3–4Q 月1-2", "3Q Intensive / unscheduled"]);
+
+    // Core names the semester by the quarter on screen and refuses: the
+    // reason shows, the panel stays and 教務Web is not opened.
+    await click(buttonByText(app.host, add));
+    await settled(() =>
+      expect(document.body.textContent).toContain(
+        "Settle this semester's clashes before adding its courses on Kyomu Web.",
+      ),
+    );
+    expect(app.core.commands("register_semester")[0]?.args).toEqual({
+      term: FALLBACK,
+    });
+    expect(buttonByText(app.host, add)).toBeTruthy();
+    expect(window.location.hash).toBe(`#${paths.timetable()}`);
+
+    // Accepted, the school pages open on 教務Web's registration.
+    refuse = false;
+    await click(buttonByText(app.host, add));
+    await settled(() => expect(window.location.hash).toBe(`#${paths.web()}`));
+    expect(app.core.commands("register_semester")).toHaveLength(2);
+  }, 60_000);
+});
+
 describe("required courses", () => {
   it("adds the classes chosen and leaves out what is settled or unticked", async () => {
     const row = (course: typeof eligible) => ({

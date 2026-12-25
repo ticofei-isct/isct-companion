@@ -15,9 +15,11 @@ pub mod school_reads;
 pub mod agenda_layout;
 pub mod alternation;
 pub mod axis;
+pub mod clashes;
 pub mod class_room;
 pub mod exams;
 pub mod lesson_plan;
 pub mod occurrence;
+pub mod registration;
 
 pub mod reminders;

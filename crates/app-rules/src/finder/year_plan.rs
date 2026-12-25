@@ -12,11 +12,11 @@ use crate::finder::personal::{meet_together, recommendation, weekly, FinderPerso
 use crate::finder::subject_plan::sets_aside;
 use crate::finder::Recommendation;
 use crate::merge::catalog::catalog_plan_terms;
-use crate::rooms::Rooms;
 use crate::schedule::alternation;
+use crate::schedule::clashes::{clash_sets, ClashSet, ClashSlot};
 use crate::schedule::course_scope::{plan_states, PlanState};
 use crate::schedule::credits::{planned_credits, PlannedClass};
-use crate::schedule::occurrence::{clash, planning_week, Occurrence};
+use crate::schedule::occurrence::Occurrence;
 use crate::schedule::plan_rows::{
     offering_quarters, plan_rows, OfferingId, PlanRows, UnreadablePlan,
 };
@@ -195,16 +195,6 @@ pub struct MoveTarget {
     /// What it would clash with there, each with its quarter. None when the
     /// catalog no longer has the offering, so its times are unknown.
     pub clashes: Option<Vec<FinderClash>>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ClashSlot {
-    pub term_id: String,
-    pub day: u8,
-    pub start_time: String,
-    pub end_time: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -432,41 +422,9 @@ pub fn year_choices(
     let moves = moves(workspace, catalog, personal, &request.term)?;
     let mut terms: Vec<_> = Term::year_terms(year).collect();
     terms.sort_by_key(|term| *term != request.term);
-    // The same courses often clash twice a week and in two quarters: one
-    // choice settles all of it.
-    let mut found: Vec<(BTreeMap<String, Occurrence>, Vec<ClashSlot>)> = Vec::new();
-    for term in &terms {
-        for day in planning_week(workspace, &Rooms::default(), term)?.days {
-            for blocks in overlapping(day.blocks)? {
-                let slot = ClashSlot {
-                    term_id: term.clone(),
-                    day: day.day,
-                    start_time: blocks[0].start_time.clone(),
-                    end_time: blocks.iter().map(ends).max().unwrap_or_default().into(),
-                };
-                let members: BTreeMap<_, _> = blocks
-                    .into_iter()
-                    .map(|block| {
-                        let key = block.course_id.clone().unwrap_or_else(|| block.id.clone());
-                        (key, block)
-                    })
-                    .collect();
-                if members.len() < 2 || members.values().all(|b| b.course_id.is_none()) {
-                    continue;
-                }
-                match found
-                    .iter_mut()
-                    .find(|(known, _)| known.keys().eq(members.keys()))
-                {
-                    Some((_, slots)) => slots.push(slot),
-                    None => found.push((members, vec![slot])),
-                }
-            }
-        }
-    }
-    let groups = found
+    let groups = clash_sets(workspace, &terms, |_| true)?
         .into_iter()
-        .map(|(members, slots)| {
+        .map(|ClashSet { members, slots }| {
             let term = &slots[0].term_id;
             let drafts = plan_states(workspace, term);
             let members: Vec<_> = members
@@ -613,36 +571,6 @@ fn moves(
         );
     }
     Ok(moves)
-}
-
-/// When a block ends on its own day.
-fn ends(block: &Occurrence) -> &str {
-    if block.end_time <= block.start_time {
-        "24:00"
-    } else {
-        &block.end_time
-    }
-}
-
-/// A day's blocks, those that clash with each other together, as the
-/// timetable marks them (`clash`).
-fn overlapping(blocks: Vec<Occurrence>) -> Result<Vec<Vec<Occurrence>>, RuleError> {
-    let mut groups = Vec::<Vec<Occurrence>>::new();
-    for block in blocks {
-        let mut joined = Vec::new();
-        for index in (0..groups.len()).rev() {
-            let mut meets = false;
-            for other in &groups[index] {
-                meets = meets || clash(other, &block)?;
-            }
-            if meets {
-                joined.splice(0..0, groups.remove(index));
-            }
-        }
-        joined.push(block);
-        groups.push(joined);
-    }
-    Ok(groups)
 }
 
 fn member(

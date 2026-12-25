@@ -6,6 +6,7 @@ use crate::announcements::{
 use crate::schedule::alternation::ClassGroupChoice;
 use crate::schedule::axis::TimetableAxis;
 use crate::schedule::calendar::{AcademicYearCalendar, QuarterRange, TimetableYear};
+use crate::schedule::clashes::ClashSlot;
 use crate::schedule::class_room::{ClassRoom, RoomConflict};
 use crate::schedule::course_scope::{CoursePlacementActions, CourseTimetableControl};
 use crate::schedule::exams::{ExamAssociation, ExamView};
@@ -15,6 +16,7 @@ use crate::schedule::lesson_plan::{
 use crate::schedule::occurrence::{
     GridSlot, Occurrence, OccurrenceKind, PlanningWeek, ScheduleIntensiveDay, SessionMark,
 };
+use crate::schedule::registration::{RegistrationCourse, SemesterClash, SemesterRegistration};
 use crate::schedule::tasks::{AssignmentState, HandInAvailability, TaskDeadlineView, TaskView};
 use crate::schedule::{
     alternation, axis, calendar, class_room, exams, occurrence, reminders, tasks,
@@ -150,6 +152,10 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         WorkspaceOverview::decl(cfg),
         exam_courses::ExamCourse::decl(cfg),
         ExamCourseList::decl(cfg),
+        ClashSlot::decl(cfg),
+        SemesterRegistration::decl(cfg),
+        RegistrationCourse::decl(cfg),
+        SemesterClash::decl(cfg),
         lecture_list::LectureCourse::decl(cfg),
         lecture_list::LectureMeeting::decl(cfg),
         lecture_list::LectureExamGroups::decl(cfg),
