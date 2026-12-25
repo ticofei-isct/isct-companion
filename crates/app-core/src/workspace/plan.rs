@@ -21,6 +21,12 @@ pub enum PlanEdit {
     Add {
         term_id: String,
         offerings: Vec<OfferingRef>,
+        /// The year of study on screen when they were picked, whichever
+        /// year they go to: each is a class of the timetable that year is
+        /// planned from, or is picked again (`serves`).
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        picked_in: Option<i32>,
     },
     /// Takes courses' drafts out of the year of `term_id`.
     Remove {
@@ -149,9 +155,13 @@ pub(super) fn edit_plan(
 ) -> Result<(), DataError> {
     let mark = write.journal_mark();
     match edit {
-        PlanEdit::Add { term_id, offerings } => {
+        PlanEdit::Add {
+            term_id,
+            offerings,
+            picked_in,
+        } => {
             let ids = offerings.iter().map(|offering| offering.id.as_str());
-            add_catalog_courses(write, current, &term_id, ids)?;
+            add_catalog_courses(write, current, (&term_id, picked_in), ids)?;
         }
         PlanEdit::Remove {
             course_ids,

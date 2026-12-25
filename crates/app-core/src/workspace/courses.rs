@@ -188,7 +188,9 @@ fn of_year(row: &Value, year: Option<i32>) -> bool {
 }
 
 /// Gives a course's drafts in the year of `term_id` the state `state`, from
-/// a quarter that has one.
+/// a quarter that has one. Chosen, it sets the other classes of its course
+/// chosen in the year aside as candidates (`chosen_beside`), in the same
+/// step: the year plans one class of a course.
 pub(super) fn mark_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -197,8 +199,18 @@ pub(super) fn mark_course_plans(
     state: PlanState,
 ) -> Result<(), DataError> {
     let term = require_drafts(current, [course_id], term_id)?;
-    let plans = rows(current, "planItems")?.filter(|row| row["courseId"] == course_id);
-    mark_year_plans(write, plans, term.year, state)
+    let plans = |id: &str| -> Result<Vec<&Value>, DataError> {
+        Ok(rows(current, "planItems")?
+            .filter(|row| row["courseId"] == id)
+            .collect())
+    };
+    if state == PlanState::Planned {
+        let subjects = write.subject_index()?;
+        for other in app_rules::finder::chosen_beside(current, &subjects, course_id, term.year) {
+            mark_year_plans(write, plans(&other)?, term.year, PlanState::Candidate)?;
+        }
+    }
+    mark_year_plans(write, plans(course_id)?, term.year, state)
 }
 
 /// Gives the live drafts among `plans` that are of `year` the state `state`,

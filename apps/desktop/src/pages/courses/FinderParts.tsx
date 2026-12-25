@@ -13,7 +13,13 @@ import type {
   RowStanding,
 } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
-import { taken, unavailable } from "./useFinderSelection";
+import {
+  latest,
+  replacedSince,
+  taken,
+  unavailable,
+} from "./useFinderSelection";
+import type { Finder } from "./useFinder";
 
 /** Core names the official filter groups and its own conditions in English;
  * this table gives each name its catalog key and leaves any other name as
@@ -133,6 +139,21 @@ const unavailableLabel = (row: FinderRowView) =>
       ? withTerms(t(STANDING[row.standing]), row.terms)
       : (eligibilityLabel(row.eligibility) ??
         t("courses.notAvailableForThisStudy"));
+/** Why a result opened in the syllabus panel from the catalog `then` adds
+ * nothing, as the list says it: a class of a timetable since replaced, or a
+ * course the search does not offer to add. None while it can be added. */
+export const addBlock = (
+  finder: Finder,
+  row: FinderRowView,
+  then: string | undefined,
+) => {
+  const shown = latest(finder, row);
+  return replacedSince(finder, row, then)
+    ? t("courses.finder.pickAgain", { codes: shown.course.code })
+    : unavailable(shown)
+      ? unavailableLabel(shown)
+      : undefined;
+};
 export const STANDING: Record<RowStanding, MessageKey> = {
   open: "courses.finder.standing.open",
   clash: "courses.finder.standing.clash",

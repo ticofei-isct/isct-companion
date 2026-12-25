@@ -5,7 +5,10 @@ use app_local::{
 };
 use app_rules::schedule::course_scope::PlanState;
 use app_rules::{
-    finder::{FinderAction, FinderClash, FinderLevels, FinderRowView, RowStanding, Suggestion},
+    finder::{
+        add_refusal, FinderAction, FinderClash, FinderLevels, FinderRowView, RowStanding,
+        Suggestion,
+    },
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
     workspace::{records::text_or_empty as text, study_profile::CourseEligibilityStatus},
 };
@@ -796,7 +799,8 @@ fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
 /// A wellness practical's class is half a credit: any two of a year make
 /// one, whatever their names, one alone earns nothing and is flagged, and
 /// the group's lecture stays a whole credit in one quarter. A practical's
-/// class stays open to add whether another is planned or passed. A class
+/// class stays open to add whether another is planned or passed, and an add
+/// is held to the same standings as a search (`add_refusal`). A class
 /// attended without registering earns nothing, and a new draft of a quarter
 /// that has begun starts as one.
 #[test]
@@ -841,7 +845,8 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
     let service = WorkspaceService::new(store.clone());
     let mut passed = (*service.read_back().unwrap().workspace).clone();
     passed["grades"] = json!([{"id":"g","code":"LAW.W121-01","result":"80",
-        "completed":"2025","quarter":"1Q"}]);
+        "completed":"2025","quarter":"1Q"},{"id":"h","code":"LAW.W101-02",
+        "result":"75","completed":"2025","quarter":"2Q"}]);
     let search = json!({"year":2026,"term":"2026-1Q"});
     let page = finder_page(
         &passed,
@@ -857,6 +862,20 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
         (RowStanding::Open, 0)
     );
     assert_eq!(row("202600013").unwrap().one_class_of, ["LAW.W101"]);
+    let refusal = |offering: &Value| {
+        add_refusal(
+            &passed,
+            &SubjectIndex::default(),
+            "2026-1Q",
+            std::slice::from_ref(offering),
+        )
+        .unwrap()
+    };
+    assert_eq!(refusal(&offerings[3]), None);
+    let mut lecture = offerings[2].clone();
+    lecture["id"] = json!("202600015");
+    lecture["code"] = json!("LAW.W101-09");
+    assert!(refusal(&lecture).is_some_and(|why| why.contains("passed")));
 
     plan(&store, "2026-2Q", vec![offerings[1].clone()]);
     let paired = cache.year_plan(&store, request()).unwrap();

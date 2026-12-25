@@ -38,7 +38,7 @@ use app_rules::{
 use calendar::*;
 use catalog::*;
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{one_class_each, plan_catalog_courses, remove_catalog_plans};
+pub(crate) use catalog::{check_new_classes, plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 use plan::*;
 pub use plan::{AdoptedDraft, OfferingRef, PlanEdit, PlanHistoryState};

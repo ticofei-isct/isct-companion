@@ -1,7 +1,7 @@
 //! Where each subject stands on the person's record and plan, for the year
 //! planned: passed, planned, awaiting its grade, or held by a candidate. Every
 //! search and the required list read it from here, so a course stands alike
-//! in both, and an add is held to it (`second_class`).
+//! in both, and an add is held to it (`add_refusal`).
 use crate::error::RuleError;
 use crate::finder::contracts::RowStanding;
 use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
@@ -142,36 +142,48 @@ impl SubjectPlans {
     }
 }
 
-/// Why `offerings` are not added to `term` as new classes, if they are not:
-/// a person plans one class of a subject (`SubjectIndex::one_class_of`), so
-/// two in one add, or one beside a class the plan has for the year already
-/// (`SubjectPlan::planned`, as a search shows it), are refused. Another class
-/// replaces the planned one instead. A wellness practical's classes count in
-/// pairs and are not held to it, and a class already on the plan is no new
-/// one.
-pub fn second_class(
+/// Why `offerings` are not added to `term`, if they are not: a course passed,
+/// or taken and awaiting its grade, is not added again, and a person plans
+/// one class of a subject (`SubjectIndex::one_class_of`), so two in one add,
+/// or one beside a class the plan has already, are refused; another class
+/// replaces the planned one instead. Each stands as a search shows it
+/// (`SubjectPlan::standing`). A wellness practical's classes count in pairs
+/// and are held to none of it, and a class the year has already is no new
+/// one: adding it again writes only what it lacks.
+pub fn add_refusal(
     workspace: &Value,
     subjects: &SubjectIndex,
     term: &str,
     offerings: &[Value],
 ) -> Result<Option<String>, RuleError> {
+    let year = Term::parse(term)?.year;
     let rows = plan_rows(workspace);
-    let on_plan = |offering: &Value| {
-        rows.drafts.iter().any(|draft| {
+    let in_year = |offering: &Value| {
+        rows.of_year(year).any(|draft| {
             draft
                 .offering
                 .is_some_and(|id| offering["id"] == id.as_str())
         })
     };
-    let plans = SubjectPlans::new(workspace, subjects, Term::parse(term)?.year);
+    let plans = SubjectPlans::new(workspace, subjects, year);
     let mut classes = HashMap::new();
-    for offering in offerings.iter().filter(|offering| !on_plan(offering)) {
+    for offering in offerings.iter().filter(|offering| !in_year(offering)) {
         let code = text(offering, "code");
-        let own = subjects.one_class_of(offering);
-        if let Some(planned) = plans.of(own.iter().copied()).planned.first() {
-            return Ok(Some(format!(
-                "{code} is another class of a course planned in {planned}: replace that class instead."
-            )));
+        let own = subjects.one_class_of(code, &offering["credits"]);
+        let refusal = match plans.of(own.iter().copied()).standing() {
+            Some((RowStanding::Passed, _)) => Some(format!("{code} is a course passed already.")),
+            Some((RowStanding::Awaiting, terms)) => Some(format!(
+                "{code} is a course taken in {} and awaiting its grade.",
+                terms.join(", ")
+            )),
+            Some((_, terms)) => Some(format!(
+                "{code} is a course planned in {} already: change or move that class instead.",
+                terms.join(", ")
+            )),
+            None => None,
+        };
+        if refusal.is_some() {
+            return Ok(refusal);
         }
         for subject in own {
             if let Some(other) = classes.insert(subject, code) {
@@ -182,4 +194,43 @@ pub fn second_class(
         }
     }
     Ok(None)
+}
+
+/// The other classes of `course_id`'s subject chosen in `year`, by course
+/// id: choosing it sets them aside as candidates, so the year plans one
+/// class of it. None for a wellness practical's class, which counts in
+/// pairs, and none beside a candidate.
+pub fn chosen_beside(
+    workspace: &Value,
+    subjects: &SubjectIndex,
+    course_id: &str,
+    year: i32,
+) -> Vec<String> {
+    let courses: HashMap<&str, &Value> = array(workspace, "courses")
+        .iter()
+        .filter(|course| visible(course))
+        .map(|course| (text(course, "id"), course))
+        .collect();
+    let one_class_of = |id: &str| {
+        courses.get(id).map_or_else(Vec::new, |course| {
+            subjects.one_class_of(text(course, "code"), &course["creditSplit"])
+        })
+    };
+    let own = one_class_of(course_id);
+    if own.is_empty() {
+        return Vec::new();
+    }
+    let mut beside: Vec<String> = plan_rows(workspace)
+        .of_year(year)
+        .filter(|draft| draft.course_id != course_id && draft.state == PlanState::Planned)
+        .filter(|draft| {
+            one_class_of(draft.course_id)
+                .iter()
+                .any(|subject| own.contains(subject))
+        })
+        .map(|draft| draft.course_id.to_owned())
+        .collect();
+    beside.sort();
+    beside.dedup();
+    beside
 }

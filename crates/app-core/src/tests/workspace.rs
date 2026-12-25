@@ -69,6 +69,7 @@ pub(crate) fn add_ids(term: &str, ids: &[&str]) -> WorkspaceIntent {
                 .iter()
                 .map(|id| OfferingRef { id: (*id).into() })
                 .collect(),
+            picked_in: None,
         },
     }
 }
@@ -85,6 +86,18 @@ fn remove_plan(term: &str, course: &str) -> WorkspaceIntent {
         edit: PlanEdit::Remove {
             course_ids: vec![course.into()],
             term_id: term.into(),
+        },
+    }
+}
+
+/// Gives a course's drafts in `term`'s year a state, whatever state an add
+/// started them in today (`PlanState::new_in`).
+fn mark_plan(term: &str, course: &str, state: PlanState) -> WorkspaceIntent {
+    WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Mark {
+            course_id: course.into(),
+            term_id: term.into(),
+            state,
         },
     }
 }
@@ -1666,14 +1679,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .as_str()
         .unwrap()
         .to_owned();
-    let mark = WorkspaceIntent::EditPlan {
-        edit: PlanEdit::Mark {
-            course_id: chosen,
-            term_id: "2026-4Q".into(),
-            state: PlanState::Planned,
-        },
-    };
-    run(&service, mark).unwrap();
+    run(&service, mark_plan("2026-4Q", &chosen, PlanState::Planned)).unwrap();
     let before = service.read_back().unwrap();
     let error = service
         .apply(add_ids("2026-4Q", &[text(&other_class, "id")]))
@@ -1689,6 +1695,88 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
             .count()
     };
     assert_eq!((live("CSC.T101"), live("LAW.W121")), (1, 3));
+
+    // Each class's course and its drafts' states, by offering.
+    let course_of = |offering: &str| -> String {
+        let workspace = service.read_back().unwrap().workspace;
+        let plans: Vec<Value> = rows(&workspace, "planItems").unwrap().cloned().collect();
+        let plan = plans
+            .iter()
+            .find(|plan| is_live(plan) && plan["offeringId"] == offering);
+        plan.unwrap()["courseId"].as_str().unwrap().to_owned()
+    };
+    let states_of = |offering: &str| -> Vec<String> {
+        let workspace = service.read_back().unwrap().workspace;
+        let mut states: Vec<String> = rows(&workspace, "planItems")
+            .unwrap()
+            .filter(|plan| is_live(plan) && plan["offeringId"] == offering)
+            .map(|plan| plan["state"].as_str().unwrap().to_owned())
+            .collect();
+        states.sort();
+        states
+    };
+    let mark = |offering: &str, term: &str, state| mark_plan(term, &course_of(offering), state);
+
+    // A class picked in a year is one of the timetable that year is planned
+    // from: 2027, not published, plans from 2026; 2025 has its own.
+    let lone = offering("202630131", "CSC.T131", &["1Q"]);
+    service.store.catalog_upsert_offerings(&[lone]).unwrap();
+    let picked = |year: i32| WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Add {
+            term_id: "2027-1Q".into(),
+            offerings: vec![OfferingRef {
+                id: "202630131".into(),
+            }],
+            picked_in: Some(year),
+        },
+    };
+    let before = service.read_back().unwrap();
+    assert!(matches!(
+        service.apply(picked(2025)),
+        Err(DataError::InvalidInput(_))
+    ));
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+    run(&service, picked(2027)).unwrap();
+
+    // A class kept as a candidate in another year holds no other: the year
+    // added to is judged by its own chosen class.
+    let classes = ["202630301", "202630302"]
+        .map(|id| offering(id, &format!("BBB.B300-0{}", &id[8..]), &["3Q"]));
+    service.store.catalog_upsert_offerings(&classes).unwrap();
+    run(&service, add_ids("2027-3Q", &["202630301"])).unwrap();
+    run(&service, mark("202630301", "2027-3Q", PlanState::Candidate)).unwrap();
+    run(&service, add_ids("2028-3Q", &["202630302"])).unwrap();
+    run(&service, mark("202630302", "2028-3Q", PlanState::Planned)).unwrap();
+    let before = service.read_back().unwrap();
+    let error = service
+        .apply(add_ids("2028-3Q", &["202630301"]))
+        .unwrap_err();
+    assert!(matches!(error, DataError::InvalidInput(_)));
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+    // The class the year has already is added again as nothing new.
+    let again = run(&service, add_ids("2028-3Q", &["202630302"])).unwrap();
+    assert_eq!(live_plans(&again), live_plans(&before.workspace));
+
+    // Choosing a candidate sets the class chosen beside it aside, in one
+    // step Undo takes back. A practical's classes count in pairs: choosing
+    // one leaves the others as they are.
+    let classes = ["202630401", "202630402"]
+        .map(|id| offering(id, &format!("BBB.B400-0{}", &id[8..]), &["3Q"]));
+    service.store.catalog_upsert_offerings(&classes).unwrap();
+    run(&service, add_ids("2028-3Q", &["202630401"])).unwrap();
+    run(&service, mark("202630401", "2028-3Q", PlanState::Candidate)).unwrap();
+    run(&service, add_ids("2028-3Q", &["202630402"])).unwrap();
+    run(&service, mark("202630402", "2028-3Q", PlanState::Planned)).unwrap();
+    run(&service, mark("202630401", "2028-3Q", PlanState::Planned)).unwrap();
+    let pair = || [states_of("202630401"), states_of("202630402")];
+    assert_eq!(pair(), [["planned"], ["candidate"]]);
+    run(&service, undo_step(&service)).unwrap();
+    assert_eq!(pair(), [["candidate"], ["planned"]]);
+
+    let others = || [states_of("202630122"), states_of("202630123")];
+    let unchanged = others();
+    run(&service, mark("202630121", "2026-4Q", PlanState::Planned)).unwrap();
+    assert_eq!(others(), unchanged);
 }
 
 /// Live plan items as `(id, courseId, termId)`.
@@ -1744,17 +1832,9 @@ fn another_class_with_a_note_of_its_own_keeps_both() {
         // The other class is a candidate kept in mind for the next year:
         // one chosen there would refuse this one.
         let kept = run(&service, add_courses(&service, "2027-3Q", vec![other])).unwrap();
-        let candidate = WorkspaceIntent::EditPlan {
-            edit: PlanEdit::Mark {
-                course_id: rows(&kept, "planItems").unwrap().next().unwrap()["courseId"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned(),
-                term_id: "2027-3Q".into(),
-                state: PlanState::Candidate,
-            },
-        };
-        run(&service, candidate).unwrap();
+        let kept = rows(&kept, "planItems").unwrap().next().unwrap()["courseId"].clone();
+        let kept = kept.as_str().unwrap();
+        run(&service, mark_plan("2027-3Q", kept, PlanState::Candidate)).unwrap();
         let added = run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
         let course = |offering: &str| {
             rows(&added, "planItems")
@@ -1885,13 +1965,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
 
     // A candidate stays one in another class, and keeping it as one is a
     // step of its own that Undo takes back.
-    let mark = |state| WorkspaceIntent::EditPlan {
-        edit: PlanEdit::Mark {
-            course_id: course_id.clone(),
-            term_id: "2026-4Q".into(),
-            state,
-        },
-    };
+    let mark = |state| mark_plan("2026-4Q", &course_id, state);
     let states = |workspace: &Value| -> Vec<String> {
         rows(workspace, "planItems")
             .unwrap()
@@ -2073,8 +2147,14 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         live_plans(&current.workspace)
     );
 
-    // The same offering tried out in another year is a plan of its own, and
-    // the course opens in the quarters that are left.
+    // The same offering tried out in another year, kept as a candidate in
+    // this one, is a plan of its own, and the course opens in the quarters
+    // that are left.
+    run(
+        &service,
+        mark_plan("2026-3Q", &course_id, PlanState::Candidate),
+    )
+    .unwrap();
     add("2027-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     let left = run(&service, remove_plan("2026-3Q", &course_id)).unwrap();
     assert_eq!(placed_terms(&left, &course_id), ["2027-3Q", "2027-4Q"]);
@@ -2586,6 +2666,8 @@ fn a_course_note_shows_on_every_class_until_it_is_emptied() {
     // it keeps the note.
     let offering = test_support::science("202602375");
     write("bring the laptop").unwrap();
+    // A candidate in 2026, so it may be planned in 2027 as well.
+    mutate(&service, mark_plan("2026-3Q", id, PlanState::Candidate));
     mutate(
         &service,
         add_courses(&service, "2027-3Q", vec![offering.clone()]),

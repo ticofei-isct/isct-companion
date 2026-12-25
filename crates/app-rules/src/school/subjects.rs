@@ -108,19 +108,12 @@ impl SubjectIndex {
     }
 
     /// The subjects of which a person plans one class, so another class of
-    /// them replaces it: those its code names, or none for a half-credit
-    /// class (`half_credit_class`), two of which make the credit.
-    pub fn one_class_of<'a>(&'a self, offering: &'a Value) -> Vec<&'a str> {
-        let credit = |kind: &str| {
-            offering
-                .pointer(&format!("/credits/{kind}"))
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0)
-        };
-        let code = offering
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+    /// them replaces it: those `code` names, or none for a half-credit class
+    /// (`half_credit_class`), two of which make the credit. `split` holds its
+    /// lecture, exercise and lab credits: an offering's `credits`, a planned
+    /// course's `creditSplit`.
+    pub fn one_class_of<'a>(&'a self, code: &'a str, split: &Value) -> Vec<&'a str> {
+        let credit = |kind: &str| split[kind].as_f64().unwrap_or(0.0);
         if half_credit_class(code, credit("lecture"), credit("exercise"), credit("lab")) {
             Vec::new()
         } else {

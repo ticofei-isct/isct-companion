@@ -127,6 +127,9 @@ export function usePlanActions(
         kind: "add",
         termId,
         offerings: rows.map(({ course }) => ({ id: course.id })),
+        // Picked from the year on screen's results, whichever year they go
+        // to: Core checks each is still a class of its timetable.
+        pickedIn: termYear(term),
       },
       message,
     );
@@ -185,10 +188,16 @@ export function usePlanActions(
         }),
         then,
       ),
-    mark: (courseId: string, title: string, state: PlanState) =>
+    /** Gives a draft a state; `aside` names the classes of its course
+     * that choosing it keeps as candidates (Core's `setsAside`). */
+    mark: (courseId: string, title: string, state: PlanState, aside = "") =>
       run(
         { kind: "mark", courseId, termId: term, state },
-        t(PLAN_STATES.find((item) => item.state === state)!.done, { title }),
+        aside
+          ? t("courses.chosenInstead", { title, others: aside })
+          : t(PLAN_STATES.find((item) => item.state === state)!.done, {
+              title,
+            }),
       ),
     /** Makes trial drafts drafts of their own year's classes, each with its
      * state and note. */

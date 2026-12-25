@@ -17,6 +17,33 @@ export const taken = (row: FinderRowView) =>
   row.standing === "planned" ||
   row.standing === "awaiting";
 
+/** The catalog the year on screen is planned from (Core's `catalogYears`),
+ * once the quarter on screen's page is in. */
+export const catalogOf = (finder: Finder) =>
+  finder.stale ? undefined : finder.page?.catalogYears.join();
+
+/** A result as the finder has it now (credits, clashes and standing follow
+ * the plan); one that has left the results reads as it was picked. */
+export const latest = (finder: Finder, row: FinderRowView) =>
+  finder.rows.find((shown) => shown.course.id === row.course.id) ?? row;
+
+/** Picked from another catalog than the one the year is planned from now,
+ * and not among the results: the year's own timetable replaced it, so it is
+ * picked again. A result that only left the results for another search is
+ * still one of the year's classes. */
+export const replacedSince = (
+  finder: Finder,
+  row: FinderRowView,
+  then: string | undefined,
+) => {
+  const now = catalogOf(finder);
+  return (
+    now !== undefined &&
+    then !== now &&
+    !finder.rows.some((shown) => shown.course.id === row.course.id)
+  );
+};
+
 /** An add the row shows before Core confirms it. `after` is the last
  * request sent when it settled; a page sent later is authoritative. */
 type Mark = { placed: boolean; saving: boolean; after: number };
@@ -54,14 +81,9 @@ export function useFinderSelection(
       update(next);
       return new Map(all).set(year, next);
     });
-  // The catalog the year on screen is planned from, once its page is in.
-  const catalog = finder.stale ? undefined : finder.page?.catalogYears.join();
-  const current = (row: FinderRowView) =>
-    finder.rows.find((shown) => shown.course.id === row.course.id);
-  // Ticked before the year's own timetable came out, and not among the
-  // results now: Core plans the year from the new one, so it is picked again.
+  const catalog = catalogOf(finder);
   const outdated = [...selected.values()].flatMap(({ row, catalog: then }) =>
-    catalog !== undefined && then !== catalog && !current(row) ? [row] : [],
+    replacedSince(finder, row, then) ? [row] : [],
   );
   // Of a subject one class is ticked: another replaces it.
   const keep = (ticks: Map<string, Pick>, row: FinderRowView) => {
@@ -78,10 +100,8 @@ export function useFinderSelection(
   const saving = (row: FinderRowView) =>
     Boolean(marks.get(row.course.id)?.saving);
 
-  // A pick reads as the finder has it now (credits and clashes follow the
-  // timetable); one that has left the results reads as it was picked.
   const chosen = [...selected.values()]
-    .flatMap(({ row }) => (outdated.includes(row) ? [] : [current(row) ?? row]))
+    .flatMap(({ row }) => (outdated.includes(row) ? [] : [latest(finder, row)]))
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
   const chosenClashes = chosen.filter((row) => row.standing === "clash").length;

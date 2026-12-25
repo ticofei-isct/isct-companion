@@ -509,6 +509,8 @@ export function OfferingPanel({
   placed,
   clashes,
   readOnly,
+  waiting,
+  blocked,
   close,
   add,
 }: {
@@ -517,6 +519,10 @@ export function OfferingPanel({
   /** What Add would put it beside. */
   clashes: FinderClash[];
   readOnly: boolean;
+  /** The results it came from are another quarter's, until this one's come. */
+  waiting: boolean;
+  /** Why it is not added, as the search says. */
+  blocked?: string;
   close: () => void;
   add: () => void;
 }) {
@@ -537,10 +543,15 @@ export function OfferingPanel({
       foot={
         !readOnly && (
           <>
-            {!placed && clashes.length > 0 && (
-              <span className="coursePanelNote">{clashText(clashes)}</span>
+            {!placed && (blocked || clashes.length > 0) && (
+              <span className="coursePanelNote">
+                {blocked ?? clashText(clashes)}
+              </span>
             )}
-            <Button disabled={placed} onClick={add}>
+            <Button
+              disabled={placed || waiting || Boolean(blocked)}
+              onClick={add}
+            >
               {placed ? t("courses.onTimetable") : t("common.add")}
             </Button>
           </>

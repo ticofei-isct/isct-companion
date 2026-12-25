@@ -9,6 +9,7 @@ use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{meet_together, recommendation, weekly, FinderPersonal};
+use crate::finder::subject_plan::chosen_beside;
 use crate::finder::Recommendation;
 use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
@@ -65,6 +66,10 @@ pub struct YearPlan {
     /// published, and this year's classes the school has moved to other
     /// quarters or dropped since they were planned.
     pub trials: BTreeMap<String, TrialDraft>,
+    /// The year's drafts that choosing sets other classes aside for, by
+    /// course id: the other classes of its course chosen in the year
+    /// (`chosen_beside`), which become candidates.
+    pub sets_aside: BTreeMap<String, Vec<String>>,
     /// Plan rows the planner could not read; the rest of the plan reads on
     /// without them.
     pub unreadable: Vec<UnreadablePlan>,
@@ -243,6 +248,16 @@ pub fn year_plan(
         unpaired: credits.unpaired,
         years: study_years(workspace, year).collect(),
         trials: trials(workspace, &rows, catalog, year),
+        sets_aside: rows
+            .of_year(year)
+            .map(|draft| draft.course_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|id| {
+                let beside = chosen_beside(workspace, &catalog.subjects, id, year);
+                (!beside.is_empty()).then(|| (id.to_owned(), beside))
+            })
+            .collect(),
         unreadable: rows.unreadable,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,

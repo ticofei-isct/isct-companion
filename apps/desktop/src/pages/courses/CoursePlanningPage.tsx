@@ -6,6 +6,8 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useFinder } from "./useFinder";
+import { catalogOf, latest } from "./useFinderSelection";
+import { addBlock } from "./FinderParts";
 import type { FinderRowView } from "../../platform/finder-query";
 import { notify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
@@ -32,6 +34,7 @@ import {
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
+import type { PlanState } from "../../generated/persistence";
 import { courseEditors } from "../../store/course-editors";
 import { deleteOwnedCourse } from "./CourseEditors";
 import { Trash2 } from "lucide-react";
@@ -109,16 +112,18 @@ export function CoursePlanningPage({
   // from them.
   const [clashesOpen, setClashesOpen] = useState(false);
   const [addingRequired, setAddingRequired] = useState(false);
-  // A search result opened from the syllabus panel, shown over the timetable.
-  const [offeringPanel, setOfferingPanel] = useState<FinderRowView | null>(
-    null,
-  );
-  // Shown as the finder has it now (a language change re-reads it); the row
-  // as clicked only once it has left the results.
-  const shownOffering =
-    offeringPanel &&
-    (finder.rows.find((row) => row.course.id === offeringPanel.course.id) ??
-      offeringPanel);
+  // A search result opened from the syllabus panel, shown over the timetable,
+  // with the catalog it was opened from.
+  const [offeringPanel, setOfferingPanel] = useState<{
+    row: FinderRowView;
+    catalog?: string;
+  } | null>(null);
+  const shownOffering = offeringPanel && latest(finder, offeringPanel.row);
+  // Its Add follows the list's: not while another quarter's results show,
+  // nor for what the list would not add. It stays open to read.
+  const offeringBlocked = offeringPanel
+    ? addBlock(finder, offeringPanel.row, offeringPanel.catalog)
+    : undefined;
 
   const finderView: SyncView | null =
     active && finderActive ? { kind: "finder", year: finderYear } : null;
@@ -217,7 +222,7 @@ export function CoursePlanningPage({
           label: t(short),
           section,
           current: state === placement?.planState,
-          run: () => plan.mark(courseId, block.title, state),
+          run: () => void markDraft(courseId, block.title, state),
         }))
       : [];
     return remove
@@ -231,6 +236,32 @@ export function CoursePlanningPage({
           },
         ]
       : states;
+  };
+  /** Gives a draft a state. Chosen, it keeps the other classes of its
+   * course chosen in the year as candidates (Core's `setsAside`), once the
+   * person confirms; Core does both in one step. */
+  const markDraft = async (
+    courseId: string,
+    title: string,
+    state: PlanState,
+  ) => {
+    const aside =
+      state === "planned"
+        ? (year?.setsAside[courseId] ?? [])
+            .map(
+              (id) => data.courses.find((item) => item.id === id)?.title ?? id,
+            )
+            .join(" / ")
+        : "";
+    if (
+      aside &&
+      !(await confirmAction(
+        t("courses.chooseInstead", { title, others: aside }),
+        t("courses.chooseThisClass"),
+      ))
+    )
+      return;
+    plan.mark(courseId, title, state, aside);
   };
   /** Deletes a course made by hand, once the person confirms. */
   const deleteMade = async (course: Course) => {
@@ -328,9 +359,9 @@ export function CoursePlanningPage({
             finder={finder}
             openCourse={(row) => {
               setPanelCourseId(null);
-              setOfferingPanel(row);
+              setOfferingPanel({ row, catalog: catalogOf(finder) });
             }}
-            activeId={offeringPanel?.course.id}
+            activeId={offeringPanel?.row.course.id}
             readOnly={readOnly}
             years={year?.years}
             add={plan.add}
@@ -349,8 +380,11 @@ export function CoursePlanningPage({
               placed={finder.placedOfferingIds.has(shownOffering.course.id)}
               clashes={shownOffering.clashes}
               readOnly={readOnly}
+              waiting={finder.stale}
+              blocked={offeringBlocked}
               close={() => setOfferingPanel(null)}
               add={() => {
+                if (finder.stale || offeringBlocked) return;
                 void plan.add([shownOffering]).catch(notify.error);
               }}
             />
@@ -418,7 +452,11 @@ export function CoursePlanningPage({
                           closePanel(panelCourse.id),
                         ),
                       mark: (state) =>
-                        plan.mark(panelCourse.id, panelCourse.title, state),
+                        void markDraft(
+                          panelCourse.id,
+                          panelCourse.title,
+                          state,
+                        ),
                       remove: () =>
                         plan.remove(
                           panelCourse.id,

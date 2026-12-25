@@ -1822,7 +1822,13 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  */
 ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
-export type PlanEdit = { "kind": "add", termId: string, offerings: Array<OfferingRef>, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
+export type PlanEdit = { "kind": "add", termId: string, offerings: Array<OfferingRef>, 
+/**
+ * The year of study on screen when they were picked, whichever
+ * year they go to: each is a class of the timetable that year is
+ * planned from, or is picked again (`serves`).
+ */
+pickedIn?: number, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
 
 export type AdoptedDraft = { courseId: string, offeringId: string, };
 
@@ -2113,6 +2119,12 @@ years: Array<number>,
  * quarters or dropped since they were planned.
  */
 trials: { [key in string]: TrialDraft }, 
+/**
+ * The year's drafts that choosing sets other classes aside for, by
+ * course id: the other classes of its course chosen in the year
+ * (`chosen_beside`), which become candidates.
+ */
+setsAside: { [key in string]: Array<string> }, 
 /**
  * Plan rows the planner could not read; the rest of the plan reads on
  * without them.

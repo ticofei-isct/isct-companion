@@ -74,7 +74,7 @@ impl Tool for PlanAdd {
                     )));
                 }
                 let offerings = vec![offering];
-                crate::workspace::one_class_each(write, latest_workspace, term, &offerings)?;
+                crate::workspace::check_new_classes(write, latest_workspace, term, &offerings)?;
                 let placements = crate::workspace::plan_catalog_courses(
                     write,
                     latest_workspace,

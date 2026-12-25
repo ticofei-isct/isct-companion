@@ -1,6 +1,6 @@
 use super::*;
 use app_rules::{
-    finder::{second_class, takes_over_trial},
+    finder::{add_refusal, serves, takes_over_trial},
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
     schedule::{course_scope::PlanState, plan_rows::plan_rows},
     text::locale::ContentLanguage,
@@ -32,15 +32,27 @@ fn catalog_offerings<'a>(
         .collect()
 }
 
-/// Adds the stored offerings of `ids` as new classes (`one_class_each`).
+/// Adds the stored offerings of `ids` to `term_id` (`check_new_classes`),
+/// each a class of the timetable the year they were picked in is planned
+/// from: one of a timetable since replaced is picked again.
 pub(super) fn add_catalog_courses<'a>(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    term_id: &str,
+    (term_id, picked_in): (&str, Option<i32>),
     ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<CatalogPlacement>, DataError> {
     let offerings = catalog_offerings(write, ids)?;
-    one_class_each(write, current, term_id, &offerings)?;
+    if let Some(year) = picked_in {
+        let year = u16::try_from(year).map_err(|_| "academic year is invalid")?;
+        let years = write.catalog_years(year)?;
+        if let Some(gone) = offerings.iter().find(|offering| !serves(&years, offering)) {
+            let code = string(gone, "code").unwrap_or_default();
+            return Err(DataError::InvalidInput(format!(
+                "{code} is a class of a timetable since replaced: pick it again from the new one."
+            )));
+        }
+    }
+    check_new_classes(write, current, term_id, &offerings)?;
     plan_catalog_courses(write, current, term_id, offerings)
 }
 
@@ -157,16 +169,17 @@ fn offering_course(
     ))
 }
 
-/// Refuses a second class of one subject, in one add or beside one the year
-/// plans already (`second_class`): another class replaces it, which a
+/// Refuses what a search does not offer to add (`add_refusal`): a course
+/// passed or awaiting its grade, and a second class of one subject, in one
+/// add or beside one planned. Another class replaces a planned one, which a
 /// Replace or an adopted trial does without coming here.
-pub(crate) fn one_class_each(
+pub(crate) fn check_new_classes(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     term_id: &str,
     offerings: &[Value],
 ) -> Result<(), DataError> {
-    match second_class(current, &write.subject_index()?, term_id, offerings)? {
+    match add_refusal(current, &write.subject_index()?, term_id, offerings)? {
         Some(message) => Err(DataError::InvalidInput(message)),
         None => Ok(()),
     }

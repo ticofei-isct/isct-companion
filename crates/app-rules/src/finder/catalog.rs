@@ -91,8 +91,9 @@ impl FinderCatalog {
                 let owned = |subjects: Vec<&str>| -> Vec<String> {
                     subjects.into_iter().map(str::to_owned).collect()
                 };
-                let named = owned(subjects.subjects_of(text(&course, "code")));
-                let one_class_of = owned(subjects.one_class_of(&course));
+                let code = text(&course, "code");
+                let named = owned(subjects.subjects_of(code));
+                let one_class_of = owned(subjects.one_class_of(code, &course["credits"]));
                 for subject in &named {
                     by_subject.entry(subject.clone()).or_default().push(index);
                 }

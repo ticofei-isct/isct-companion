@@ -533,7 +533,21 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
     assert_eq!(again["planItemId"], removed_id);
     assert_eq!(quarter_plan("2026-4Q"), other_quarter);
     // A year not published yet is planned from this one, as the finder does.
+    // Chosen in 2026, the course is not planned again in 2027; kept there as
+    // a candidate, it is.
+    let mark = |state| {
+        fixture.intent(crate::workspace::WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Mark {
+                course_id: ids[0].as_str().unwrap().to_owned(),
+                term_id: "2026-3Q".into(),
+                state,
+            },
+        })
+    };
     let next = json!({"offeringId":"202612346","term":"2027-3Q"});
+    mark(app_rules::schedule::course_scope::PlanState::Planned);
+    assert!(service.call("plan_add", next.clone()).is_err());
+    mark(app_rules::schedule::course_scope::PlanState::Candidate);
     let next = service.call("plan_add", next).unwrap();
     assert_eq!(next["terms"], json!(["2027-3Q", "2027-4Q"]));
     let past = json!({"offeringId":"202612346","term":"2025-3Q"});
