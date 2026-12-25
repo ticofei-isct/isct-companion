@@ -98,6 +98,7 @@ fn mark_plan(term: &str, course: &str, state: PlanState) -> WorkspaceIntent {
             course_id: course.into(),
             term_id: term.into(),
             state,
+            sets_aside: None,
         },
     }
 }
@@ -1758,8 +1759,9 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     assert_eq!(live_plans(&again), live_plans(&before.workspace));
 
     // Choosing a candidate sets the class chosen beside it aside, in one
-    // step Undo takes back. A practical's classes count in pairs: choosing
-    // one leaves the others as they are.
+    // step Undo takes back, once the person confirmed that class: what they
+    // confirmed, out of date, changes nothing. A practical's classes count
+    // in pairs: choosing one leaves the others as they are.
     let classes = ["202630401", "202630402"]
         .map(|id| offering(id, &format!("BBB.B400-0{}", &id[8..]), &["3Q"]));
     service.store.catalog_upsert_offerings(&classes).unwrap();
@@ -1767,7 +1769,21 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     run(&service, mark("202630401", "2028-3Q", PlanState::Candidate)).unwrap();
     run(&service, add_ids("2028-3Q", &["202630402"])).unwrap();
     run(&service, mark("202630402", "2028-3Q", PlanState::Planned)).unwrap();
-    run(&service, mark("202630401", "2028-3Q", PlanState::Planned)).unwrap();
+    let choose = |confirmed: &[&str]| WorkspaceIntent::EditPlan {
+        edit: PlanEdit::Mark {
+            course_id: course_of("202630401"),
+            term_id: "2028-3Q".into(),
+            state: PlanState::Planned,
+            sets_aside: Some(confirmed.iter().map(|id| course_of(id)).collect()),
+        },
+    };
+    let before = service.read_back().unwrap();
+    for stale in [&[][..], &["202630402", "202630301"]] {
+        let error = service.apply(choose(stale)).unwrap_err();
+        assert!(matches!(error, DataError::Conflict(_)));
+        assert_eq!(service.read_back().unwrap().seq, before.seq);
+    }
+    run(&service, choose(&["202630402"])).unwrap();
     let pair = || [states_of("202630401"), states_of("202630402")];
     assert_eq!(pair(), [["planned"], ["candidate"]]);
     run(&service, undo_step(&service)).unwrap();

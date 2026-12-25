@@ -388,6 +388,8 @@ export type ContextAction = {
   section?: string;
   /** Destroys something: set apart from the others, in the danger colour. */
   danger?: boolean;
+  /** Shown but not run, while what it acts on is still being read. */
+  disabled?: boolean;
   run: () => void;
 };
 /**
@@ -430,6 +432,7 @@ export function ContextMenu({
                 <ContextMenuPrimitive.Item
                   className="uiMenuItem"
                   data-danger={action.danger || undefined}
+                  disabled={action.disabled}
                   onSelect={action.run}
                 >
                   <span>

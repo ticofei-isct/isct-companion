@@ -9,7 +9,7 @@ use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{meet_together, recommendation, weekly, FinderPersonal};
-use crate::finder::subject_plan::chosen_beside;
+use crate::finder::subject_plan::sets_aside;
 use crate::finder::Recommendation;
 use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
@@ -248,16 +248,7 @@ pub fn year_plan(
         unpaired: credits.unpaired,
         years: study_years(workspace, year).collect(),
         trials: trials(workspace, &rows, catalog, year),
-        sets_aside: rows
-            .of_year(year)
-            .map(|draft| draft.course_id)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .filter_map(|id| {
-                let beside = chosen_beside(workspace, &catalog.subjects, id, year);
-                (!beside.is_empty()).then(|| (id.to_owned(), beside))
-            })
-            .collect(),
+        sets_aside: sets_aside(workspace, &catalog.subjects, &rows, year),
         unreadable: rows.unreadable,
         reads: crate::finder::FINDER_READS.to_vec(),
         seq: 0,

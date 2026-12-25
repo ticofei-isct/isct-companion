@@ -19,19 +19,19 @@ export const taken = (row: FinderRowView) =>
 
 /** The catalog the year on screen is planned from (Core's `catalogYears`),
  * once the quarter on screen's page is in. */
-export const catalogOf = (finder: Finder) =>
+const catalogOf = (finder: Finder) =>
   finder.stale ? undefined : finder.page?.catalogYears.join();
 
 /** A result as the finder has it now (credits, clashes and standing follow
  * the plan); one that has left the results reads as it was picked. */
-export const latest = (finder: Finder, row: FinderRowView) =>
+const latest = (finder: Finder, row: FinderRowView) =>
   finder.rows.find((shown) => shown.course.id === row.course.id) ?? row;
 
 /** Picked from another catalog than the one the year is planned from now,
  * and not among the results: the year's own timetable replaced it, so it is
  * picked again. A result that only left the results for another search is
  * still one of the year's classes. */
-export const replacedSince = (
+const replacedSince = (
   finder: Finder,
   row: FinderRowView,
   then: string | undefined,

@@ -190,13 +190,15 @@ fn of_year(row: &Value, year: Option<i32>) -> bool {
 /// Gives a course's drafts in the year of `term_id` the state `state`, from
 /// a quarter that has one. Chosen, it sets the other classes of its course
 /// chosen in the year aside as candidates (`chosen_beside`), in the same
-/// step: the year plans one class of a course.
+/// step: the year plans one class of a course. `confirmed`, the ones the
+/// person was asked about, must be those.
 pub(super) fn mark_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_id: &str,
     term_id: &str,
     state: PlanState,
+    confirmed: Option<&[String]>,
 ) -> Result<(), DataError> {
     let term = require_drafts(current, [course_id], term_id)?;
     let plans = |id: &str| -> Result<Vec<&Value>, DataError> {
@@ -206,7 +208,18 @@ pub(super) fn mark_course_plans(
     };
     if state == PlanState::Planned {
         let subjects = write.subject_index()?;
-        for other in app_rules::finder::chosen_beside(current, &subjects, course_id, term.year) {
+        let aside = app_rules::finder::chosen_beside(current, &subjects, course_id, term.year);
+        if confirmed.is_some_and(|confirmed| {
+            let mut confirmed = confirmed.to_vec();
+            confirmed.sort();
+            confirmed.dedup();
+            confirmed != aside
+        }) {
+            return Err(DataError::conflict(
+                "The classes choosing this one keeps as candidates have changed: choose it again.",
+            ));
+        }
+        for other in aside {
             mark_year_plans(write, plans(&other)?, term.year, PlanState::Candidate)?;
         }
     }

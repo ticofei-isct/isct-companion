@@ -189,6 +189,7 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   commitKey: null,
   pasteHandled: false,
   pasted: [],
+  opened: null,
   missingCodes: [],
   ineligibleCodes: [],
   levels: "all",

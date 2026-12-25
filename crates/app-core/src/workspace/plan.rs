@@ -49,6 +49,12 @@ pub enum PlanEdit {
         course_id: String,
         term_id: String,
         state: PlanState,
+        /// Chosen, the other classes of its course the person confirmed it
+        /// sets aside (`YearPlan::sets_aside`). When the year's plan now
+        /// names others, nothing changes and the person chooses again.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        sets_aside: Option<Vec<String>>,
     },
     /// Makes trial drafts of the year of `term_id`, planned from an earlier
     /// year's syllabus, drafts of their own year's classes: each keeps its
@@ -185,7 +191,15 @@ pub(super) fn edit_plan(
             course_id,
             term_id,
             state,
-        } => mark_course_plans(write, current, &course_id, &term_id, state)?,
+            sets_aside,
+        } => mark_course_plans(
+            write,
+            current,
+            &course_id,
+            &term_id,
+            state,
+            sets_aside.as_deref(),
+        )?,
         PlanEdit::Adopt { term_id, drafts } => {
             for draft in drafts {
                 adopt_trial_plan(write, current, &term_id, draft)?;

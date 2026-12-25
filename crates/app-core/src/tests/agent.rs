@@ -541,6 +541,7 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
                 course_id: ids[0].as_str().unwrap().to_owned(),
                 term_id: "2026-3Q".into(),
                 state,
+                sets_aside: None,
             },
         })
     };

@@ -188,13 +188,19 @@ export function usePlanActions(
         }),
         then,
       ),
-    /** Gives a draft a state; `aside` names the classes of its course
-     * that choosing it keeps as candidates (Core's `setsAside`). */
-    mark: (courseId: string, title: string, state: PlanState, aside = "") =>
+    /** Gives a draft a state. Choosing it names the classes of its course
+     * it keeps as candidates (Core's `setsAside`, as the person confirmed
+     * them), which Core checks before it does both. */
+    mark: (
+      courseId: string,
+      title: string,
+      state: PlanState,
+      aside?: { ids: string[]; names: string },
+    ) =>
       run(
-        { kind: "mark", courseId, termId: term, state },
-        aside
-          ? t("courses.chosenInstead", { title, others: aside })
+        { kind: "mark", courseId, termId: term, state, setsAside: aside?.ids },
+        aside?.names
+          ? t("courses.chosenInstead", { title, others: aside.names })
           : t(PLAN_STATES.find((item) => item.state === state)!.done, {
               title,
             }),

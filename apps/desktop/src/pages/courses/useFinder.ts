@@ -37,6 +37,10 @@ export type Finder = {
   stale: boolean;
   /** Its rows and the pages loaded after it. */
   rows: FinderRowView[];
+  /** Core's answer for the class open in the syllabus panel, with every
+   * page of this quarter: its row as it stands now, in the results or not,
+   * or none when the year's timetable has no such class. */
+  opened?: { id: string; row: FinderRowView | null };
   error?: string;
   /** Timetable slots of the time conditions, with local toggles applied. */
   slots: Set<string>;
@@ -67,6 +71,8 @@ type State = {
   page?: FinderPage;
   /** The quarter the shown page was searched for. */
   pageTerm?: string;
+  /** The class the shown page was asked about (`opened`). */
+  pageOpened?: string;
   rows: FinderRowView[];
   shown: number;
   /** Requests sent; a response that is not the latest is dropped. */
@@ -92,9 +98,12 @@ export function useFinder({
   session,
   enabled,
   defaultKeys,
+  opened,
 }: {
   year: number;
   term: string;
+  /** The class open in the syllabus panel, which Core answers for. */
+  opened?: string;
   /** A new session (a route visit) starts with no input or page. */
   session: string;
   enabled: boolean;
@@ -103,8 +112,8 @@ export function useFinder({
   defaultKeys: string[] | undefined;
 }): Finder {
   const [, render] = useReducer((count: number) => count + 1, 0);
-  const live = useRef({ year, term, enabled });
-  live.current = { year, term, enabled };
+  const live = useRef({ year, term, enabled, opened });
+  live.current = { year, term, enabled, opened };
   const state = useRef<State>(undefined as unknown as State);
   if (!state.current || state.current.identity !== session) {
     const previous = state.current;
@@ -141,6 +150,7 @@ export function useFinder({
     keys: s.keys,
     input: s.input,
     includeIneligible: s.includeIneligible,
+    opened: live.current.opened,
     offset: 0,
     limit,
   });
@@ -148,10 +158,11 @@ export function useFinder({
     page: FinderPage,
     sent: number,
     input: string,
-    term: string,
+    asked: { term: string; opened?: string },
   ) => {
     s.page = page;
-    s.pageTerm = term;
+    s.pageTerm = asked.term;
+    s.pageOpened = asked.opened;
     s.rows = page.rows;
     s.shown = sent;
     s.error = undefined;
@@ -181,7 +192,7 @@ export function useFinder({
     finderQuery(asked).then(
       (page) => {
         if (sent === s.sent && generation === s.generation)
-          show(page, sent, input, asked.term);
+          show(page, sent, input, asked);
       },
       (reason) => {
         if (sent === s.sent && generation === s.generation) fail(reason);
@@ -201,7 +212,7 @@ export function useFinder({
       const page = await finderQuery({ ...asked, action });
       if (generation !== s.generation) return undefined;
       s.keys = page.keys;
-      if (sent === s.sent) show(page, sent, input, asked.term);
+      if (sent === s.sent) show(page, sent, input, asked);
       return page;
     });
     s.tail = run.catch(() => undefined);
@@ -291,6 +302,10 @@ export function useFinder({
     if (last.readsKey === readsKey && last.revision !== revision)
       refresh.current();
   }, [readsKey, revision]);
+  // A class opened in the syllabus panel is asked about with the page.
+  useEffect(() => {
+    if (opened) refresh.current();
+  }, [opened]);
   useEffect(
     () =>
       desktopBridge?.onCatalogChanged?.((changed) => {
@@ -302,13 +317,18 @@ export function useFinder({
   );
 
   const slots = s.slots ?? new Set(s.page?.activeSlots ?? []);
+  const stale = s.page !== undefined && s.pageTerm !== term;
   return {
     keys: s.keys,
     pending: s.pending,
     input: s.input,
     page: s.page,
-    stale: s.page !== undefined && s.pageTerm !== term,
+    stale,
     rows: s.rows,
+    opened:
+      s.page && s.pageOpened && !stale
+        ? { id: s.pageOpened, row: s.page.opened }
+        : undefined,
     error: s.error,
     slots,
     placedOfferingIds: new Set(s.page?.placedOfferingIds ?? []),

@@ -184,6 +184,8 @@ type DraftActions = {
   move?: PlanMove;
   state: PlanState;
   busy: boolean;
+  /** The year's plan is read, so choosing can name what it sets aside. */
+  canChoose: boolean;
   changeClass: (course: FinderCourse) => void;
   moveTo: (termId: string) => void;
   mark: (state: PlanState) => void;
@@ -366,6 +368,7 @@ export function CoursePanel({
                     data={PLAN_STATES.map(({ state, short }) => ({
                       value: state,
                       label: t(short),
+                      disabled: state === "planned" && !draft.canChoose,
                     }))}
                   />
                 </Tooltip>

@@ -6,7 +6,6 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useFinder } from "./useFinder";
-import { catalogOf, latest } from "./useFinderSelection";
 import { addBlock } from "./FinderParts";
 import type { FinderRowView } from "../../platform/finder-query";
 import { notify } from "../../components/notifications/notify";
@@ -15,7 +14,8 @@ import { t } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { QueryState } from "../../platform/view-query";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
@@ -24,7 +24,7 @@ import { ClashPanel } from "./ClashPanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
 import { TrialNotice } from "./TrialNotice";
-import { Alert } from "../../components/ui";
+import { Alert, ErrorBanner } from "../../components/ui";
 import {
   PLAN_STATES,
   usePlanActions,
@@ -34,7 +34,7 @@ import {
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
 import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
-import type { PlanState } from "../../generated/persistence";
+import type { PlanState, YearPlan } from "../../generated/persistence";
 import { courseEditors } from "../../store/course-editors";
 import { deleteOwnedCourse } from "./CourseEditors";
 import { Trash2 } from "lucide-react";
@@ -96,6 +96,11 @@ export function CoursePlanningPage({
   );
   const finderActive = activeFinderSession === finderSession;
   const activateFinder = () => setActiveFinderSession(finderSession);
+  // A search result opened from the syllabus panel, shown over the
+  // timetable; the finder asks Core about it with every page.
+  const [offeringPanel, setOfferingPanel] = useState<FinderRowView | null>(
+    null,
+  );
   // The one finder owner: the search panel and the timetable's slot
   // highlight read the same Core request.
   const finder = useFinder({
@@ -105,6 +110,7 @@ export function CoursePlanningPage({
     enabled: Boolean(overview && active && finderActive),
     // The keys Core starts a search from, once its view is read.
     defaultKeys: termOverview?.defaultFinderKeys,
+    opened: offeringPanel?.course.id,
   });
   // A course opened from the Courses timetable, shown over the syllabus panel.
   const [panelCourseId, setPanelCourseId] = useState<string | null>(null);
@@ -112,18 +118,16 @@ export function CoursePlanningPage({
   // from them.
   const [clashesOpen, setClashesOpen] = useState(false);
   const [addingRequired, setAddingRequired] = useState(false);
-  // A search result opened from the syllabus panel, shown over the timetable,
-  // with the catalog it was opened from.
-  const [offeringPanel, setOfferingPanel] = useState<{
-    row: FinderRowView;
-    catalog?: string;
-  } | null>(null);
-  const shownOffering = offeringPanel && latest(finder, offeringPanel.row);
-  // Its Add follows the list's: not while another quarter's results show,
-  // nor for what the list would not add. It stays open to read.
-  const offeringBlocked = offeringPanel
-    ? addBlock(finder, offeringPanel.row, offeringPanel.catalog)
-    : undefined;
+  // Core's answer for the class open in the panel: its row as it stands
+  // now, in the results or not. Until the finder has it for this quarter,
+  // the panel shows the row as opened and adds nothing.
+  const opened =
+    offeringPanel && finder.opened?.id === offeringPanel.course.id
+      ? finder.opened
+      : undefined;
+  const shownOffering = opened?.row ?? offeringPanel;
+  const offeringBlocked =
+    opened && offeringPanel ? addBlock(opened.row, offeringPanel) : undefined;
 
   const finderView: SyncView | null =
     active && finderActive ? { kind: "finder", year: finderYear } : null;
@@ -149,6 +153,15 @@ export function CoursePlanningPage({
     quarter.refreshing || !!yearPlan.refreshing,
   );
   const trials = year?.trials;
+  // Choosing a draft sets the other classes of its course chosen in the
+  // year aside (Core's `setsAside`). It waits for the year's plan as read
+  // now: not while it loads or refreshes, nor once it failed (retried from
+  // its notice).
+  const yearNow = useRef(yearPlan);
+  yearNow.current = yearPlan;
+  const readNow = ({ pending, error, value }: QueryState<YearPlan>) =>
+    pending || error ? undefined : value;
+  const canChoose = readNow(yearPlan) !== undefined;
   const pickFinderTime = (key: string, append = false, slot?: string) => {
     activateFinder();
     finder.toggleTime(key, append, slot);
@@ -222,6 +235,7 @@ export function CoursePlanningPage({
           label: t(short),
           section,
           current: state === placement?.planState,
+          disabled: state === "planned" && !canChoose,
           run: () => void markDraft(courseId, block.title, state),
         }))
       : [];
@@ -238,30 +252,37 @@ export function CoursePlanningPage({
       : states;
   };
   /** Gives a draft a state. Chosen, it keeps the other classes of its
-   * course chosen in the year as candidates (Core's `setsAside`), once the
-   * person confirms; Core does both in one step. */
+   * course chosen in the year as candidates: the person confirms the ones
+   * the year's plan names now, and is asked again if they changed while
+   * asked. Core checks the same ones and does both in one step. */
   const markDraft = async (
     courseId: string,
     title: string,
     state: PlanState,
   ) => {
-    const aside =
-      state === "planned"
-        ? (year?.setsAside[courseId] ?? [])
-            .map(
-              (id) => data.courses.find((item) => item.id === id)?.title ?? id,
-            )
-            .join(" / ")
-        : "";
-    if (
-      aside &&
-      !(await confirmAction(
-        t("courses.chooseInstead", { title, others: aside }),
-        t("courses.chooseThisClass"),
-      ))
-    )
-      return;
-    plan.mark(courseId, title, state, aside);
+    if (state !== "planned") return plan.mark(courseId, title, state);
+    const asideNow = () => {
+      const year = readNow(yearNow.current);
+      return year && (year.setsAside[courseId] ?? []);
+    };
+    for (let ids = asideNow(); ids;) {
+      const names = ids
+        .map((id) => data.courses.find((item) => item.id === id)?.title ?? id)
+        .join(" / ");
+      if (
+        ids.length &&
+        !(await confirmAction(
+          t("courses.chooseInstead", { title, others: names }),
+          t("courses.chooseThisClass"),
+        ))
+      )
+        return;
+      const now = asideNow();
+      if (now?.join() === ids.join())
+        return plan.mark(courseId, title, state, { ids, names });
+      ids = now;
+    }
+    notify.info(t("courses.choiceWaits"));
   };
   /** Deletes a course made by hand, once the person confirms. */
   const deleteMade = async (course: Course) => {
@@ -359,9 +380,9 @@ export function CoursePlanningPage({
             finder={finder}
             openCourse={(row) => {
               setPanelCourseId(null);
-              setOfferingPanel({ row, catalog: catalogOf(finder) });
+              setOfferingPanel(row);
             }}
-            activeId={offeringPanel?.row.course.id}
+            activeId={offeringPanel?.course.id}
             readOnly={readOnly}
             years={year?.years}
             add={plan.add}
@@ -380,12 +401,12 @@ export function CoursePlanningPage({
               placed={finder.placedOfferingIds.has(shownOffering.course.id)}
               clashes={shownOffering.clashes}
               readOnly={readOnly}
-              waiting={finder.stale}
+              waiting={!opened}
               blocked={offeringBlocked}
               close={() => setOfferingPanel(null)}
               add={() => {
-                if (finder.stale || offeringBlocked) return;
-                void plan.add([shownOffering]).catch(notify.error);
+                if (!opened?.row || offeringBlocked) return;
+                void plan.add([opened.row]).catch(notify.error);
               }}
             />
           )
@@ -451,6 +472,7 @@ export function CoursePlanningPage({
                           to,
                           closePanel(panelCourse.id),
                         ),
+                      canChoose,
                       mark: (state) =>
                         void markDraft(
                           panelCourse.id,
@@ -556,6 +578,11 @@ export function CoursePlanningPage({
               busy={plan.busy}
               adopt={readOnly ? undefined : (drafts) => plan.adopt(drafts)}
             />
+            {yearPlan.error && (
+              <ErrorBanner onRetry={yearPlan.retry} className="plannerNotice">
+                {t("courses.yearPlanUnread", { reason: yearPlan.error })}
+              </ErrorBanner>
+            )}
             {!!year?.unreadable.length && (
               <Alert tone="warn" role="status" className="plannerNotice">
                 {t("courses.unreadablePlans", {

@@ -61,6 +61,7 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         action,
         offset: 0,
         limit: 100,
+        opened: None,
     };
 
     let default = finder(
@@ -252,21 +253,29 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     );
     passed["grades"] = json!([{"id":"g","code":science("202602451")["code"],"result":"80"}]);
     passed["memberships"] = json!([{"id":"m","courseId":"202602421","termId":"2026-1Q"}]);
-    let page = finder_page(
-        &passed,
-        [
+    // A search of 3Q, with what else it is asked.
+    let search = |asked: Value| {
+        let mut request = json!({"year":2026,"term":"2026-3Q"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(asked.as_object().unwrap().clone());
+        let offerings = [
             "202602451",
             "202602444",
             "202602427",
             "202602404",
             "202602421",
-        ]
-        .map(science)
-        .to_vec(),
-        SubjectIndex::default(),
-        serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap(),
-    )
-    .unwrap();
+        ];
+        finder_page(
+            &passed,
+            offerings.map(science).to_vec(),
+            SubjectIndex::default(),
+            serde_json::from_value(request).unwrap(),
+        )
+        .unwrap()
+    };
+    let page = search(json!({}));
     let standing = |row: &FinderRowView| {
         let id = text(&row.course, "id").to_owned();
         (id, row.standing, row.terms.clone())
@@ -292,6 +301,19 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     );
     let counts: Vec<_> = page.standings.iter().map(|group| group.count).collect();
     assert_eq!(counts, [1, 1, 1, 1, 1]);
+
+    // The class open in the syllabus panel stands as the list has it when a
+    // search leaves it out; one the year's timetable lacks is none.
+    for (id, standing) in [
+        ("202602421", RowStanding::Awaiting),
+        ("202602451", RowStanding::Passed),
+        ("202602427", RowStanding::Clash),
+    ] {
+        let page = search(json!({"input":"no such course","opened":id}));
+        assert!(page.rows.is_empty());
+        assert_eq!(page.opened.map(|row| row.standing), Some(standing));
+    }
+    assert!(search(json!({"opened":"202602999"})).opened.is_none());
 }
 
 /// A year with nothing published is planned from the one before: an empty 2027
@@ -789,6 +811,7 @@ fn plan(store: &DataStore, term: &str, offerings: Vec<Value>) {
                         course_id: text(plan, "courseId").to_owned(),
                         term_id: text(plan, "termId").to_owned(),
                         state: PlanState::Planned,
+                        sets_aside: None,
                     },
                 },
             );
@@ -899,6 +922,7 @@ fn a_wellness_practical_earns_its_credit_in_pairs_and_flags_a_class_alone() {
                 course_id: lecture.as_str().unwrap().to_owned(),
                 term_id: "2026-2Q".into(),
                 state: PlanState::Attending,
+                sets_aside: None,
             },
         },
     );
@@ -1440,6 +1464,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
             course_id: course_of("202600005"),
             term_id: "2026-2Q".into(),
             state,
+            sets_aside: None,
         },
     };
     mutate(&service, mark(PlanState::Candidate));
@@ -1580,6 +1605,7 @@ fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
             course_id: matched.clone(),
             term_id: "2027-1Q".into(),
             state: PlanState::Candidate,
+            sets_aside: None,
         }),
     );
     mutate(

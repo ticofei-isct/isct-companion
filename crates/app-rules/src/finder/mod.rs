@@ -90,6 +90,11 @@ pub struct FinderRequest {
     /// How many matching rows to return from `offset`.
     #[serde(default = "default_page_size")]
     pub limit: u32,
+    /// A class of the year's timetable, by offering id, to answer for
+    /// whatever the search finds: the one open in the syllabus panel.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub opened: Option<String>,
 }
 
 fn default_page_size() -> u32 {
@@ -146,6 +151,9 @@ pub struct FinderPage {
     pub commit_key: Option<String>,
     pub paste_handled: bool,
     pub pasted: Vec<FinderRowView>,
+    /// The asked class (`FinderRequest::opened`) as it stands now, in the
+    /// results or not; none when the year's timetable has no such class.
+    pub opened: Option<FinderRowView>,
     pub missing_codes: Vec<String>,
     pub ineligible_codes: Vec<String>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -366,6 +374,11 @@ pub fn page(
         commit_key,
         paste_handled,
         pasted,
+        opened: request
+            .opened
+            .as_deref()
+            .and_then(|id| catalog.courses.iter().find(|c| text(&c.course, "id") == id))
+            .map(row),
         missing_codes,
         ineligible_codes,
         catalog_version,

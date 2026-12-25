@@ -367,6 +367,8 @@
   "courses.candidateChosen": "已确定：{{title}}",
   "courses.chooseInstead": "确定「{{title}}」后，同一门课的「{{others}}」会改为候选。",
   "courses.chooseThisClass": "确定这个班",
+  "courses.choiceWaits": "本学年的计划正在更新，请稍后再确定这门课。",
+  "courses.yearPlanUnread": "读不到本学年的计划，暂时不能确定课程：{{reason}}",
   "courses.chosenInstead": "已确定：{{title}}；{{others}} 改为候选",
   "courses.candidateHint": "候选：不算学分，冲突只作提示",
   "courses.toggleFinder": "显示或隐藏课程搜索",

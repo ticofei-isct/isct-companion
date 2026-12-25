@@ -138,6 +138,13 @@ function finderPage(
         : {}),
     };
   };
+  // Core answers the class open in the syllabus panel from the year's
+  // catalog, whatever the search finds.
+  const opened = [
+    ...(options.byYear?.[Number(request.year)] ?? options.courses),
+    ...Object.values(options.byInput ?? {}).flat(),
+    ...(options.widened ?? []),
+  ].find((course) => course.id === request.opened);
   const offset = Number(request.offset ?? 0);
   const limit = Number(request.limit ?? 100);
   // Core lists the rows by how they stand and counts each group.
@@ -190,6 +197,7 @@ function finderPage(
     commitKey: null,
     pasteHandled: false,
     pasted: [],
+    opened: opened ? row(opened) : null,
     missingCodes: [],
     ineligibleCodes: [],
     levels: core.workspace.settings.finderLevels ?? "all",
@@ -1351,22 +1359,52 @@ describe("course eligibility", () => {
     );
     const panelAdd = () => buttonByText(panel, "Add")!;
     const note = () => panel.querySelector(".coursePanelNote")?.textContent;
+    await settled(() =>
+      expect(note()).toContain("Not available to regular first-year"),
+    );
     expect(panelAdd().disabled).toBe(true);
-    expect(note()).toContain("Not available to regular first-year");
     options.eligibility = {};
+    const reasons: Record<string, string | null | undefined> = {};
     for (const standing of ["open", "awaiting", "passed"] as const) {
       options.standings = { [eligible.id]: standing };
       await typeInto(input, `graph ${standing}`);
       await settled(() =>
         expect(panelAdd().disabled).toBe(standing !== "open"),
       );
-      if (standing !== "open")
-        expect(note()).toBe(
-          host.querySelector(`.finderRow .finderBadges .clash`)?.textContent,
-        );
+      if (standing === "open") continue;
+      reasons[standing] = note();
+      expect(reasons[standing]).toBe(
+        host.querySelector(`.finderRow .finderBadges .clash`)?.textContent,
+      );
     }
     await click(panelAdd());
     expect(planEdits(core, "add")).toEqual([]);
+    // A search that leaves it out does not open it again: Core answers the
+    // class open in the panel with every page, passed and then awaiting its
+    // grade, and once a grade lets it be taken again it is added.
+    const other = offering("202602422", "CSC.T253", "Graph Theory");
+    options.byInput = { theory: [other], theorem: [other], theories: [other] };
+    for (const [search, standing] of [
+      ["theory", "passed"],
+      ["theorem", "awaiting"],
+    ] as const) {
+      options.standings = { [eligible.id]: standing };
+      await typeInto(input, search);
+      await settled(() => expect(note()).toBe(reasons[standing]));
+      expect(host.querySelector(`#finder-${eligible.id}`)).toBeNull();
+      expect(panelAdd().disabled).toBe(true);
+      await click(panelAdd());
+      expect(planEdits(core, "add")).toEqual([]);
+    }
+    options.standings = {};
+    await typeInto(input, "theories");
+    await settled(() => expect(panelAdd().disabled).toBe(false));
+    await click(panelAdd());
+    await settled(() =>
+      expect(recordedEdit(core, "add")).toMatchObject({
+        offerings: [{ id: eligible.id }],
+      }),
+    );
   }, 60_000);
 
   it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {
@@ -1476,26 +1514,34 @@ describe("a clashing course", () => {
     const chosen = courseFor(
       offering("202602422", "CSC.T252", "Graph Algorithms, Other Class"),
     );
+    // The year's plan: unreadable at first, then held until released, and
+    // naming what choosing this one sets aside.
+    let unreadable = true;
+    let held: Promise<void> | undefined;
+    let aside: string[] = [];
     app = await mountPlanner({
       workspace: workspaceFixture({
         courses: [course, chosen],
         planItems: [planItemFor(course), planItemFor(chosen)],
       }),
-      handle: finderHandler({ courses: [eligible] }, (command) =>
-        command === "year_plan"
-          ? {
-              quarters: [],
-              attending: 0,
-              unpaired: [],
-              years: [],
-              trials: {},
-              setsAside: { [course.id]: [chosen.id] },
-              unreadable: [],
-              reads: FINDER_READS,
-              seq: 0,
-            }
-          : undefined,
-      ),
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) => {
+        if (command !== "year_plan") return undefined;
+        const answer = {
+          quarters: [],
+          attending: 0,
+          unpaired: [],
+          years: [],
+          trials: {},
+          setsAside: aside.length ? { [course.id]: aside } : {},
+          unreadable: [],
+          reads: FINDER_READS,
+          seq: core.seq,
+        };
+        return Promise.resolve(held).then(() => {
+          if (unreadable) throw new Error("the plan rows are locked");
+          return answer;
+        });
+      }),
       // Core's placement actions for a draft kept as a candidate.
       queries: plannerQueries([FALLBACK], {
         [course.id]: {
@@ -1546,6 +1592,49 @@ describe("a clashing course", () => {
       false,
       true,
     ]);
+    // Choosing waits for the year's plan, which names what it sets aside:
+    // not while it cannot be read (the notice says why and retries), nor
+    // while it loads, from the menu or the course's panel.
+    const chosenItem = () =>
+      menuItems().find((item) => item.textContent === "Chosen")!;
+    await settled(() =>
+      expect(document.body.textContent).toContain("the plan rows are locked"),
+    );
+    expect(chosenItem().hasAttribute("data-disabled")).toBe(true);
+    await click(chosenItem());
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await click(block);
+    const panelChosen = () =>
+      buttonByText(
+        document.querySelector<HTMLElement>(".coursePanel")!,
+        "Chosen",
+      )!;
+    await settled(() => expect(panelChosen().disabled).toBe(true));
+    let release = () => {};
+    held = new Promise((resolve) => (release = resolve));
+    unreadable = false;
+    await click(buttonByText(document.body, "Retry")!);
+    expect(panelChosen().disabled).toBe(true);
+    expect(planEdits(core, "mark")).toEqual([]);
+    held = undefined;
+    await act(async () => release());
+    // Read, with no other class chosen, it is chosen at once; the next read
+    // names the class chosen beside it.
+    await settled(() => expect(panelChosen().disabled).toBe(false));
+    aside = [chosen.id];
+    await click(panelChosen());
+    await settled(() =>
+      expect(recordedEdit(core, "mark")).toMatchObject({
+        courseId: course.id,
+        state: "planned",
+        setsAside: [],
+      }),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     // Choosing it keeps the class chosen beside it as a candidate, once the
     // person says so; Cancel changes nothing.
     const choose = async () => {
@@ -1562,12 +1651,38 @@ describe("a clashing course", () => {
       `Choosing ${course.title} keeps ${chosen.title}, another class of the same course, as a candidate.`,
     );
     await click(buttonByText(dialog, "Cancel")!);
-    expect(planEdits(core, "mark")).toEqual([]);
-    await click(buttonByText(await choose(), "Choose this class")!);
+    expect(planEdits(core, "mark")).toHaveLength(1);
+    // What it sets aside changes while the person is asked: they are asked
+    // again about what it sets aside now, and nothing is sent until then.
+    const asked = await choose();
+    held = new Promise((resolve) => (release = resolve));
+    aside = [chosen.id, "202602499"];
+    await act(async () => {
+      core.emit("workspace-changed", {
+        seq: core.commit().seq,
+        source: "school-pull",
+        changes: [...FINDER_READS],
+      });
+    });
+    await settled(() => expect(panelChosen().disabled).toBe(true));
+    held = undefined;
+    await act(async () => release());
+    await settled(() => expect(panelChosen().disabled).toBe(false));
+    await click(buttonByText(asked, "Choose this class")!);
+    const again = await required(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+          (node) => node.textContent?.includes("202602499"),
+        ),
+      "the confirmation, asked again",
+    );
+    expect(planEdits(core, "mark")).toHaveLength(1);
+    await click(buttonByText(again, "Choose this class")!);
     await settled(() =>
-      expect(recordedEdit(core, "mark")).toMatchObject({
+      expect(planEdits(core, "mark").at(-1)).toMatchObject({
         courseId: course.id,
         state: "planned",
+        setsAside: [chosen.id, "202602499"],
       }),
     );
     await click(

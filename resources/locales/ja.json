@@ -367,6 +367,8 @@
   "courses.candidateChosen": "確定しました：{{title}}",
   "courses.chooseInstead": "「{{title}}」を確定すると、同じ科目の「{{others}}」は候補になります。",
   "courses.chooseThisClass": "この授業を確定",
+  "courses.choiceWaits": "今年度の計画を更新中です。少し待ってから確定してください。",
+  "courses.yearPlanUnread": "今年度の計画を読み込めないため、授業を確定できません：{{reason}}",
   "courses.chosenInstead": "確定しました：{{title}}（{{others}} は候補にしました）",
   "courses.candidateHint": "候補は単位に数えず、重なりはヒントのみです",
   "courses.toggleFinder": "授業検索の表示を切り替え",

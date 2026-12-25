@@ -6,12 +6,12 @@ use crate::error::RuleError;
 use crate::finder::contracts::RowStanding;
 use crate::schedule::course_scope::{course_ids_by_term, enrolled_courses, plan_states, PlanState};
 use crate::schedule::grades::{grade_terms, passed};
-use crate::schedule::plan_rows::plan_rows;
+use crate::schedule::plan_rows::{plan_rows, PlanRows};
 use crate::school::subjects::SubjectIndex;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text, visible};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One subject, or the subjects of one code merged (`SubjectPlans::of`).
 #[derive(Clone, Debug, Default)]
@@ -206,31 +206,83 @@ pub fn chosen_beside(
     course_id: &str,
     year: i32,
 ) -> Vec<String> {
-    let courses: HashMap<&str, &Value> = array(workspace, "courses")
-        .iter()
-        .filter(|course| visible(course))
-        .map(|course| (text(course, "id"), course))
-        .collect();
-    let one_class_of = |id: &str| {
-        courses.get(id).map_or_else(Vec::new, |course| {
-            subjects.one_class_of(text(course, "code"), &course["creditSplit"])
+    ChosenInYear::new(workspace, subjects, &plan_rows(workspace), year).beside(course_id)
+}
+
+/// `chosen_beside` for each draft of `year` that sets a class aside, read in
+/// one pass over the year's plan.
+pub(crate) fn sets_aside(
+    workspace: &Value,
+    subjects: &SubjectIndex,
+    rows: &PlanRows,
+    year: i32,
+) -> BTreeMap<String, Vec<String>> {
+    let chosen = ChosenInYear::new(workspace, subjects, rows, year);
+    rows.of_year(year)
+        .map(|draft| draft.course_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|id| {
+            let beside = chosen.beside(id);
+            (!beside.is_empty()).then(|| (id.to_owned(), beside))
         })
-    };
-    let own = one_class_of(course_id);
-    if own.is_empty() {
-        return Vec::new();
-    }
-    let mut beside: Vec<String> = plan_rows(workspace)
-        .of_year(year)
-        .filter(|draft| draft.course_id != course_id && draft.state == PlanState::Planned)
-        .filter(|draft| {
-            one_class_of(draft.course_id)
+        .collect()
+}
+
+/// A year's chosen classes by the subjects they are a class of.
+struct ChosenInYear<'a> {
+    courses: HashMap<&'a str, &'a Value>,
+    subjects: &'a SubjectIndex,
+    by_subject: HashMap<&'a str, BTreeSet<&'a str>>,
+}
+
+impl<'a> ChosenInYear<'a> {
+    fn new(
+        workspace: &'a Value,
+        subjects: &'a SubjectIndex,
+        rows: &PlanRows<'a>,
+        year: i32,
+    ) -> Self {
+        let mut chosen = Self {
+            courses: array(workspace, "courses")
                 .iter()
-                .any(|subject| own.contains(subject))
+                .filter(|course| visible(course))
+                .map(|course| (text(course, "id"), course))
+                .collect(),
+            subjects,
+            by_subject: HashMap::new(),
+        };
+        for draft in rows
+            .of_year(year)
+            .filter(|draft| draft.state == PlanState::Planned)
+        {
+            for subject in chosen.one_class_of(draft.course_id) {
+                chosen
+                    .by_subject
+                    .entry(subject)
+                    .or_default()
+                    .insert(draft.course_id);
+            }
+        }
+        chosen
+    }
+
+    fn one_class_of(&self, id: &str) -> Vec<&'a str> {
+        self.courses.get(id).map_or_else(Vec::new, |course| {
+            self.subjects
+                .one_class_of(text(course, "code"), &course["creditSplit"])
         })
-        .map(|draft| draft.course_id.to_owned())
-        .collect();
-    beside.sort();
-    beside.dedup();
-    beside
+    }
+
+    fn beside(&self, course_id: &str) -> Vec<String> {
+        self.one_class_of(course_id)
+            .iter()
+            .filter_map(|subject| self.by_subject.get(subject))
+            .flatten()
+            .filter(|id| **id != course_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|id| (*id).to_owned())
+            .collect()
+    }
 }

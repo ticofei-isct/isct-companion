@@ -367,6 +367,8 @@
   "courses.candidateChosen": "Chosen: {{title}}",
   "courses.chooseInstead": "Choosing {{title}} keeps {{others}}, another class of the same course, as a candidate.",
   "courses.chooseThisClass": "Choose this class",
+  "courses.choiceWaits": "This year's plan is being updated; choose the class again in a moment.",
+  "courses.yearPlanUnread": "This year's plan could not be read, so classes cannot be chosen yet: {{reason}}",
   "courses.chosenInstead": "Chosen: {{title}}; {{others}} kept as a candidate",
   "courses.candidateHint": "A candidate adds no credits; its clashes are only hints",
   "courses.toggleFinder": "Show or hide course search",

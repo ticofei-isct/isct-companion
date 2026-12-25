@@ -189,6 +189,7 @@ impl FinderCache {
                 action: None,
                 offset: 0,
                 limit: 0,
+                opened: None,
             },
         )?;
         Ok(())

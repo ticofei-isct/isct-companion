@@ -1828,7 +1828,13 @@ export type PlanEdit = { "kind": "add", termId: string, offerings: Array<Offerin
  * year they go to: each is a class of the timetable that year is
  * planned from, or is picked again (`serves`).
  */
-pickedIn?: number, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
+pickedIn?: number, } | { "kind": "remove", courseIds: Array<string>, termId: string, } | { "kind": "replace", courseId: string, termId: string, offeringId: string, toTermId: string, } | { "kind": "mark", courseId: string, termId: string, state: PlanState, 
+/**
+ * Chosen, the other classes of its course the person confirmed it
+ * sets aside (`YearPlan::sets_aside`). When the year's plan now
+ * names others, nothing changes and the person chooses again.
+ */
+setsAside?: Array<string>, } | { "kind": "adopt", termId: string, drafts: Array<AdoptedDraft>, };
 
 export type AdoptedDraft = { courseId: string, offeringId: string, };
 
@@ -1936,7 +1942,12 @@ offset: number,
 /**
  * How many matching rows to return from `offset`.
  */
-limit: number, };
+limit: number, 
+/**
+ * A class of the year's timetable, by offering id, to answer for
+ * whatever the search finds: the one open in the syllabus panel.
+ */
+opened?: string, };
 
 export type FinderAction = { "kind": "commit", key: string, } | { "kind": "toggleTime", key: string, append: boolean, } | { "kind": "paste", text: string, };
 
@@ -1970,7 +1981,12 @@ levels: FinderLevels, activeSlots: Array<string>,
 /**
  * Catalog offering IDs on the timetable an add would put them on.
  */
-placedOfferingIds: Array<string>, commitKey: string | null, pasteHandled: boolean, pasted: Array<FinderRowView>, missingCodes: Array<string>, ineligibleCodes: Array<string>, catalogVersion: number, contentRevision: string, 
+placedOfferingIds: Array<string>, commitKey: string | null, pasteHandled: boolean, pasted: Array<FinderRowView>, 
+/**
+ * The asked class (`FinderRequest::opened`) as it stands now, in the
+ * results or not; none when the year's timetable has no such class.
+ */
+opened: FinderRowView | null, missingCodes: Array<string>, ineligibleCodes: Array<string>, catalogVersion: number, contentRevision: string, 
 /**
  * The changes the page reads besides the catalog (`FINDER_READS`); a
  * change of the shown year's catalog arrives as its own event.
